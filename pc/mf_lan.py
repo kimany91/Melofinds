@@ -26,7 +26,7 @@ import mf_core as C
 
 PORT = 47833
 EV_MAX = 300
-FILES_MAX = 60_000_000
+FILES_MAX = 150_000_000  # vidéos Promo comprises
 ACTIVE = 45      # s : le téléphone a relevé il y a moins de 45 s → on lui parle en direct
 RESEND = 90      # s : réponse pas relevée → elle repart par ntfy.sh
 WAIT_MAX = 25    # s : attente d'une réponse (le téléphone relève en continu)
@@ -207,6 +207,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if not r:
             return
         code, rest, _ = r
+        if len(rest) == 5 and rest[0] == "up":  # morceau de fichier pour Promo (signé, voir mf_promo_remote)
+            self._upload(code, rest[1:])
+            return
         if rest != ["send"]:
             self._send(404, {"err": "?"})
             return
@@ -225,6 +228,28 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return
         HUB.seen[code] = time.time()
         self._send(200, {"ok": True, "v": C.VERSION})
+
+
+    def _upload(self, code, parts):
+        import mf_promo_remote as PR
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            uid, i, of, sig = parts[0], int(parts[1]), int(parts[2]), parts[3]
+        except ValueError:
+            self._send(400, {"err": "envoi refusé"})
+            return
+        if n <= 0 or n > PR.LAN_CHUNK + 1024:
+            self._send(413, {"err": "morceau trop gros"})
+            return
+        key = next((d.get("cle") for d in C.load_config().get("devices") or [] if d.get("code") == code), "")
+        data = self.rfile.read(n)
+        try:
+            PR.save_part(key, uid, i, of, sig, data)
+        except (ValueError, OSError):
+            self._send(403, {"err": "morceau refusé"})
+            return
+        HUB.seen[code] = time.time()
+        self._send(200, {"ok": True})
 
 
 def start(port=PORT):

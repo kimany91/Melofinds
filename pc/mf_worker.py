@@ -23,6 +23,7 @@ import mf_core as C
 import mf_flmake as FM
 import mf_lan as LAN
 import mf_library as L
+import mf_promo_remote as PR
 import mf_keybpm as K
 import mf_tunebat as T
 import mf_ytlogin as Y
@@ -596,6 +597,7 @@ class Remote:
         self.checked = 0.0
         self.listen = None       # écoute sur le PC (créée à la première demande)
         self.tba = None          # Tunebat Analyzer pour l'app (créé à la première demande)
+        self.promo = None        # Promo depuis le site / l'appli (créé à la première demande)
         # (heure, octets) envoyés en pièces jointes ces 3 dernières heures : gardé dans l'état,
         # pour ne pas l'oublier à un redémarrage ou une mise à jour (ntfy.sh, lui, s'en souvient)
         self.audio = [tuple(x) for x in (st.get("uploads") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
@@ -734,6 +736,11 @@ class Remote:
             if self.tba is None:
                 self.tba = Tba()
             self.tba.request(code, msg, cfg)
+            return
+        if cmd == "promo":  # onglet Promo du site / de l'appli : le PC écrit les paroles et fait la vidéo
+            if self.promo is None:
+                self.promo = PR.PromoRemote()
+            self.promo.request(code, msg)
             return
         if cmd == "listen":  # bouton PC de l'onglet Téléphone : jouer la prod sur le PC
             if self.listen is None:
@@ -1143,6 +1150,13 @@ def worker(once=False):
                             log(f"Envoi ignoré (« {d.get('name', '?')} ») : signature absente ou fausse.")
                             continue
                         if msg["n"] in seen:
+                            continue
+                        if msg.get("up"):  # morceau d'un fichier envoyé pour Promo (son, vidéo)
+                            seen.add(msg["n"])
+                            try:
+                                PR.part_from_ntfy(code, key, ev, msg)
+                            except Exception as e:
+                                log(f"Promo : morceau de fichier refusé ({e})")
                             continue
                         if msg.get("cancel"):  # « Annuler » dans la file d'attente de l'app
                             seen.add(msg["n"])

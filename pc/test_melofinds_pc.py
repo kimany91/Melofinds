@@ -2859,8 +2859,135 @@ class WifiDirect(unittest.TestCase):
         mpc.reply(self.CODE, {"v": "def"})
         self.assertEqual(len(self.posted), 2)  # plus relevé en direct : ntfy.sh
 
+    def test_morceau_de_fichier_par_le_wifi(self):
+        import mf_promo_remote as PR
+        part = b"morceau" * 1000
+        uid = "0123456789abcdef"
+        good = PR.up_sig(KEY, uid, 0, 1, hashlib.sha256(part).hexdigest())
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+        def up(sig):
+            try:
+                with opener.open(urllib.request.Request(f"{self.base}/mf/{self.CODE}/up/{uid}/0/1/{sig}", data=part), timeout=10) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                return e.code
+        self.assertEqual(up("0" * 64), 403)
+        self.assertEqual(up(good), 200)
+        self.assertEqual((PR.up_dir() / uid / "000.part").read_bytes(), part)
+
     def test_qr_code_avec_adresses(self):
         url = mpc.pairing_url(self.CODE, KEY, ["192.168.1.20:47833"])
         self.assertTrue(url.endswith(f"#pair={self.CODE}.{KEY}&lan=192.168.1.20:47833"))
         self.assertTrue(mpc.pairing_url(self.CODE, KEY).endswith(f"#pair={self.CODE}.{KEY}"))
 
+
+
+class PromoDepuisLeTelephone(unittest.TestCase):
+    """Onglet Promo du site / de l'appli : le PC fait le travail, répond en direct ou par ntfy.sh."""
+    CODE = "melofinds-" + "e" * 32
+
+    def setUp(self):
+        import mf_promo as PM
+        import mf_promo_remote as PR
+        self.PM, self.PR = PM, PR
+        self.d = Path(tempfile.mkdtemp(prefix="mf-promo-tel-"))
+        mpc.P.set(self.d)
+        cfg = mpc.load_config()
+        inst.add_device(cfg, f"{self.CODE}.{KEY}", "Téléphone")
+        cfg["dossier"] = str(self.d / "Projets")
+        mpc.save_config(cfg)
+        self.replies, self.files = [], []
+        self.p1 = mock.patch.object(mpc, "reply", lambda code, payload, timeout=15: self.replies.append(payload) or True)
+        self.p2 = mock.patch.object(mpc, "publish_attachment", lambda code, data, name, meta, timeout=60: self.files.append((name, meta, data)) or True)
+        self.p1.start()
+        self.p2.start()
+
+    def tearDown(self):
+        self.p1.stop()
+        self.p2.stop()
+
+    def test_paroles_collees_alignees(self):
+        PM = self.PM
+        heard = [{"w": w, "s": i * 0.4, "e": i * 0.4 + 0.3} for i, w in enumerate("elle veut que j'la capte sous la lune on fais des billets".split())]
+        text = "[Couplet]\nOuais ouais\nElle veut que j'la capte, sous la lune\nOn fait des billets, on compte jamais\nLe reste c'est pour plus tard"
+        words, q = PM.align_text(heard, text)
+        self.assertEqual([w["w"] for w in words], "Elle veut que j'la capte, sous la lune On fait des billets,".split())
+        self.assertGreater(q, 0.9)
+        self.assertEqual(words[8]["s"], 3.2)  # « On » : au moment où il est dit
+        lines = PM.lines_from_words(words)
+        self.assertFalse(any("lune On" in ln["t"] for ln in lines))  # une ligne de ton texte ne déborde jamais sur l'autre
+        # un mot raté par Whisper : placé entre ses voisins
+        heard2 = [w for w in heard if w["w"] != "sous"]
+        words2, _ = PM.align_text(heard2, text)
+        sous = next(w for w in words2 if w["w"] == "sous")
+        self.assertTrue(1.9 <= sous["s"] <= 2.4)
+        self.assertEqual(PM.align_text(heard, "rien à voir du tout avec ce morceau")[1] < 0.3, True)
+
+    def test_commandes_autorisees_seulement(self):
+        r = self.PR.PromoRemote()
+        with self.assertRaises(self.PM.PromoError):
+            r.handle(self.CODE, "a1b2c3d4", "pick", {})
+        with self.assertRaises(self.PM.PromoError):
+            r.handle(self.CODE, "a1b2c3d4", "reveal", {})
+        r.handle(self.CODE, "a1b2c3d4", "hello", {})
+        self.assertEqual(self.replies[-1]["pr"], "a1b2c3d4")
+        self.assertTrue(self.replies[-1]["r"]["remote"])
+
+    def test_grosse_reponse_en_piece_jointe(self):
+        r = self.PR.PromoRemote()
+        r.answer(self.CODE, "a1b2c3d4", {"x": "y" * 5000})
+        self.assertEqual(self.replies, [])
+        name, meta, data = self.files[-1]
+        self.assertEqual(meta, {"pr": "a1b2c3d4", "att": 1})
+        self.assertEqual(json.loads(data)["r"]["x"], "y" * 5000)
+
+    def test_fichier_du_telephone_signe(self):
+        PR = self.PR
+        data = (b"RIFF" + b"\0" * 4 + b"WAVE") * 1000
+        uid, of = "0123456789abcdef", 2
+        halves = [data[:7000], data[7000:]]
+        for i, part in enumerate(halves):
+            dg = hashlib.sha256(part).hexdigest()
+            with self.assertRaises(ValueError):  # mauvaise signature
+                PR.save_part(KEY, uid, i, of, "0" * 64, part)
+            self.assertTrue(PR.save_part(KEY, uid, i, of, PR.up_sig(KEY, uid, i, of, dg), part))
+        with mock.patch.object(PR, "_probe_kind", lambda p: "audio"):
+            with self.assertRaises(self.PM.PromoError):
+                PR.assemble(uid, of, "son.exe", "audio", wait=0)  # pas un son
+            out = PR.assemble(uid, of, "Mon son.wav", "audio", wait=0)
+        self.assertEqual(out.read_bytes(), data)
+        self.assertEqual(out.suffix, ".wav")
+        with mock.patch.object(PR, "_probe_kind", lambda p: None):
+            for i, part in enumerate(halves):
+                PR.save_part(KEY, "fedcba9876543210", i, of, PR.up_sig(KEY, "fedcba9876543210", i, of, hashlib.sha256(part).hexdigest()), part)
+            with self.assertRaises(self.PM.PromoError):  # contenu pas lisible : refusé, effacé
+                PR.assemble("fedcba9876543210", of, "faux.wav", "audio", wait=0)
+        with self.assertRaises(self.PM.PromoError):  # morceau manquant
+            PR.assemble("aaaaaaaaaaaaaaaa", 1, "x.wav", "audio", wait=0)
+
+    def test_fichier_envoye_au_telephone_en_morceaux(self):
+        PR = self.PR
+        f = self.d / "promo.mp4"
+        f.write_bytes(os.urandom(4_500_000))
+        with mock.patch.object(mpc, "lan_active", lambda code: False):
+            PR.PromoRemote().send_media(self.CODE, "a1b2c3d4", f)
+        parts = [(m, d) for _, m, d in self.files if m.get("prf") == "a1b2c3d4"]
+        self.assertEqual([m["i"] for m, _ in parts], [0, 1, 2])  # 1,9 Mo par morceau (ntfy.sh)
+        self.assertEqual(b"".join(d for _, d in parts), f.read_bytes())
+        self.assertEqual(self.replies[-1]["r"]["of"], 3)
+        self.files.clear()
+        with mock.patch.object(mpc, "lan_active", lambda code: True):
+            PR.PromoRemote().send_media(self.CODE, "b1b2c3d4", f)
+        self.assertEqual(len(self.files), 1)  # Wi-Fi : un seul gros morceau
+        big = self.d / "gros.wav"
+        big.write_bytes(b"\0" * 9_000_000)
+        with mock.patch.object(mpc, "lan_active", lambda code: False), self.assertRaises(self.PM.PromoError):
+            PR.PromoRemote().send_media(self.CODE, "c1b2c3d4", big)  # sans Wi-Fi : trop gros
+
+    def test_le_programme_en_ligne_route_la_commande(self):
+        r = W.Remote(mpc.load_state())
+        got = []
+        with mock.patch.object(self.PR.PromoRemote, "request", lambda self_, code, msg: got.append((code, msg["c"]))):
+            r.command(self.CODE, {"cmd": "promo", "id": "a1b2c3d4", "c": "hello", "a": {}}, mpc.load_config())
+        self.assertEqual(got, [(self.CODE, "hello")])

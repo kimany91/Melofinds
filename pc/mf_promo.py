@@ -11,6 +11,7 @@
   (polices libres Anton / Silkscreen / Archivo Black, licence OFL, de Google Fonts).
 """
 
+import difflib
 import hashlib
 import json
 import os
@@ -20,6 +21,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 import zipfile
@@ -171,9 +173,13 @@ def forget_word(word):
     return keep
 
 
-def prompt_for(title=""):
-    """Consigne donnée à Whisper : rap français + le titre + tes mots (≈ 150 mots au plus)."""
+def prompt_for(title="", text=""):
+    """Consigne donnée à Whisper : rap français + le titre + tes mots (≈ 150 mots au plus).
+    Avec tes paroles collées (courtes) : elles-mêmes, pour qu'il entende exactement tes mots."""
     p = PROMPT
+    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    if t and len(t) <= 600:
+        return f"{p} {t}"
     t = re.sub(r"\s+", " ", re.sub(r"[\[\]()_]", " ", str(title or ""))).strip()[:60]
     if t:
         p += f" Titre : {t}."
@@ -444,6 +450,106 @@ def lines_from_words(words, mode="court", hold=1.2):
     return out
 
 
+# ---------- Tes paroles collées : placées au moment où tu les dis
+def _key(w):
+    w = unicodedata.normalize("NFKD", _fix_text(str(w or "")).lower())
+    return re.sub(r"[^a-z0-9]", "", "".join(c for c in w if not unicodedata.combining(c)))
+
+
+def text_words(text):
+    """Paroles collées → mots (avec leur ponctuation) ; « g » = numéro de la ligne (jamais deux
+    lignes de ton texte dans le même sous-titre)."""
+    out = []
+    for li, line in enumerate(str(text or "").replace("\r", "").split("\n")):
+        line = re.sub(r"^\s*[\[(].*?[\])]\s*$", "", line)  # « [Refrain] », « (x2) » : pas des paroles
+        for tok in re.findall(r"\S+", line):
+            k = _key(tok)
+            if k:
+                out.append({"w": tok[:40], "k": k, "g": li})
+            elif out and out[-1]["g"] == li:
+                out[-1]["w"] = (out[-1]["w"] + tok)[:40]  # « , » ou « ! » isolé : collé au mot d'avant
+    return out
+
+
+def _sim(a, b):
+    if a == b:
+        return 1.0
+    if not a or not b:
+        return 0.0
+    if len(a) >= 3 and len(b) >= 3 and (a.startswith(b) or b.startswith(a)):
+        return 0.8
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+def align_text(heard, text):
+    """Mots entendus par Whisper (datés) + tes paroles (le morceau entier ou juste l'extrait) →
+    tes mots, datés. Alignement global des deux suites (programmation dynamique) : on retrouve la
+    partie de ton texte chantée dans l'extrait, chaque mot prend le moment du mot entendu qui lui
+    correspond ; un mot que Whisper a raté prend une place entre ses voisins. Renvoie (mots, part
+    des mots entendus retrouvés dans ton texte)."""
+    T = text_words(text)
+    R = [dict(w, k=_key(w["w"])) for w in heard if _key(w.get("w"))]
+    n, m = len(R), len(T)
+    if not n or not m:
+        return [], 0.0
+    GAP_R, GAP_T = -1.0, -0.6
+    H = [[0.0] * (m + 1) for _ in range(n + 1)]
+    B = [[0] * (m + 1) for _ in range(n + 1)]  # 1 : diagonale, 2 : mot entendu en trop, 3 : mot du texte sauté
+    for i in range(1, n + 1):
+        H[i][0], B[i][0] = H[i - 1][0] + GAP_R, 2
+        for j in range(1, m + 1):
+            sim = _sim(R[i - 1]["k"], T[j - 1]["k"])
+            d = H[i - 1][j - 1] + (2.0 * sim if sim >= 0.6 else -1.0)
+            u = H[i - 1][j] + GAP_R
+            left = H[i][j - 1] + GAP_T
+            best = max(d, u, left)
+            H[i][j], B[i][j] = best, (1 if best == d else 2 if best == u else 3)
+    j = max(range(m + 1), key=lambda x: H[n][x])  # le texte peut continuer après l'extrait
+    pairs, i = {}, n
+    while i > 0 and j > 0:
+        b = B[i][j]
+        if b == 1:
+            pairs[j - 1] = i - 1
+            i, j = i - 1, j - 1
+        elif b == 2:
+            i -= 1
+        else:
+            j -= 1
+    if not pairs:
+        return [], 0.0
+    lo, hi = min(pairs), max(pairs)
+    out = []
+    good = 0
+    for t in range(lo, hi + 1):
+        w = {"w": T[t]["w"], "g": T[t]["g"]}
+        if t in pairs:
+            r = R[pairs[t]]
+            w["s"], w["e"] = round(r["s"], 2), round(r["e"], 2)
+            good += _sim(r["k"], T[t]["k"]) >= 0.6
+        out.append(w)
+    # mots ratés par Whisper : répartis entre le mot d'avant et celui d'après (selon leur longueur)
+    k = 0
+    while k < len(out):
+        if "s" in out[k]:
+            k += 1
+            continue
+        a = k
+        while k < len(out) and "s" not in out[k]:
+            k += 1
+        t0 = out[a - 1]["e"] if a > 0 else out[k]["s"] - 0.25 * (k - a)
+        t1 = out[k]["s"] if k < len(out) else t0 + 0.25 * (k - a)
+        t0, t1 = min(t0, t1), max(t0, t1)
+        lens = [max(1, len(x["w"])) for x in out[a:k]]
+        tot, acc = sum(lens), 0
+        for x, ln in zip(out[a:k], lens):
+            x["s"] = round(t0 + (t1 - t0) * acc / tot, 2)
+            acc += ln
+            x["e"] = round(t0 + (t1 - t0) * acc / tot, 2)
+    for x in out:
+        x["s"] = round(max(0.0, x["s"]), 2)
+    return out, good / max(1, len(out), len(R))  # part des mots entendus retrouvés dans ton texte
+
+
 def snap_to_voice(lines, vocals, start, dur):
     """Avec la voix seule : chaque ligne commence exactement quand ta voix reprend (montée du
     niveau de la piste voix près du moment donné par Whisper, ±0,35 s)."""
@@ -533,7 +639,7 @@ def audio_duration(path):
 
 
 def transcribe(audio, start=0.0, dur=None, vocals=None, progress=None, lang="fr", threads=None, mode="court",
-               isolate=True, snap=True, quality=None, title="", slow=None):
+               isolate=True, snap=True, quality=None, title="", slow=None, text=""):
     """Paroles de l'extrait [start, start+dur] : {words, lines} (temps depuis le début de l'extrait).
 
     Whisper écoute TA VOIX SEULE : ta piste voix si tu l'as donnée, sinon ta voix séparée du beat
@@ -575,7 +681,7 @@ def transcribe(audio, start=0.0, dur=None, vocals=None, progress=None, lang="fr"
         say("Écoute des paroles…", 0)
         base = [str(exe), "-m", str(model), "-f", str(wav), "-l", lang, "-ojf", "-of", str(Path(tmp) / "paroles"),
                 "-t", str(threads or max(2, min(8, (os.cpu_count() or 4)))), "-pp", "--dtw", MODELS[quality]["dtw"],
-                "-bs", "5", "-bo", "5", "--prompt", prompt_for(title)]
+                "-bs", "5", "-bo", "5", "--prompt", prompt_for(title, text)]
         out = Path(tmp) / "paroles.json"
         # « -nfa » : l'alignement mot à mot (DTW) ne marche pas avec l'accélération « flash attention »
         # (activée d'office dans les versions récentes) ; sans cette option si la version ne la connaît pas
@@ -599,11 +705,19 @@ def transcribe(audio, start=0.0, dur=None, vocals=None, progress=None, lang="fr"
         if dtw:  # retard de Whisper corrigé (les mots restent dans l'ordre)
             for w in words:
                 w["s"] = round(max(0.0, w["s"] - DTW_SHIFTS.get(quality, DTW_SHIFT)), 2)
+        aligned = None
+        if str(text or "").strip():  # tes paroles collées : tes mots, au moment où Whisper les a entendus
+            mine, q = align_text(words, text)
+            if not mine or q < 0.3:
+                raise PromoError("tes paroles ne correspondent pas à cet extrait : vérifie le début choisi, "
+                                 "ou laisse le champ vide pour les écrire automatiquement")
+            aligned = {"retrouves": round(q, 2), "mots": len(mine)}
+            words = mine
         if how != "mix" and snap:  # voix seule : chaque mot recalé sur l'attaque réelle de la voix
             say("Calage des mots sur ta voix…", None)
             words = snap_words(words, voice, off + pad, dur)
     lines = lines_from_words(words, mode)
-    return {"words": words, "lines": lines, "dur": round(dur, 2), "dtw": dtw, "voice": how, "quality": quality}
+    return {"words": words, "lines": lines, "dur": round(dur, 2), "dtw": dtw, "voice": how, "quality": quality, "aligned": aligned}
 
 
 def _voice_env(voice, off, dur):
@@ -1221,8 +1335,8 @@ class Service:
             if p.suffix.lower() not in AUDIO_EXT:
                 raise PromoError("son .wav, .mp3, .m4a ou .flac attendu")
             return {**self.media(p), "title": p.stem, "dur": audio_duration(p)}
-        if cmd == "info":
-            p = self.path_of(args.get("token"), AUDIO_EXT)
+        if cmd == "info":  # durée d'un son ou d'un visuel
+            p = self.path_of(args.get("token"), AUDIO_EXT | VIDEO_EXT)
             return {"dur": audio_duration(p), "title": p.stem}
         if cmd == "prepare":
             ensure_whisper(progress)
@@ -1232,7 +1346,7 @@ class Service:
             audio = self.path_of(args.get("audio"), AUDIO_EXT)
             vocals = self.path_of(args["vocals"], AUDIO_EXT) if args.get("vocals") else None
             return transcribe(audio, float(args.get("start") or 0), float(args.get("dur") or 0) or None, vocals, progress,
-                              quality=args.get("quality"), title=str(args.get("title") or "")[:80])
+                              quality=args.get("quality"), title=str(args.get("title") or "")[:80], text=str(args.get("text") or "")[:20000])
         if cmd == "render":
             audio = self.path_of(args.get("audio"), AUDIO_EXT)
             bg = self.path_of(args.get("bg"), VIDEO_EXT)

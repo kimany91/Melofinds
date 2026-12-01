@@ -1064,7 +1064,8 @@ body.mobile .chan-txt b { font-size: 17px; }
 .pr-n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--panel-3); color: var(--accent); font: 700 12px var(--f-mono); }
 .pr-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pr-inline { display: flex; gap: 8px; flex: 1 1 260px; min-width: 0; }
-.pr-inline .pc-input { padding: 9px 12px; font-size: 14px; }
+.pr-inline .pc-input { padding: 9px 12px; font-size: 14px; flex: 1 1 auto; min-width: 0; width: auto; }
+.pr-card > * { min-width: 0; max-width: 100%; }
 .pr-projs { display: grid; gap: 6px; max-height: 520px; overflow: auto; padding-right: 4px; }
 .pr-proj { display: grid; gap: 7px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2); }
 .pr-ptop { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
@@ -1114,6 +1115,11 @@ body.mobile .chan-txt b { font-size: 17px; }
 .pr-tx { border: 0; background: none; color: inherit; padding: 0 0 0 2px; font-size: 15px; line-height: 1; }
 .pr-keep { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 .pr-keep input { accent-color: var(--accent); }
+.pr-cut { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 10px; padding: 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--bg-2); }
+.pr-cut input[type=range] { width: 100%; min-width: 0; accent-color: var(--accent); }
+.pr-cut .seg { flex-wrap: wrap; }
+.pr-lbl { display: block; font-size: 13px; color: var(--muted); margin-top: 4px; }
+.pr-text { margin: 4px 0 10px; }
 .pr-desc { width: 100%; resize: vertical; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg-2); color: var(--text); font: 500 14px/1.5 var(--f-body); }
 .pr-result { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 14px; align-items: start; }
 .pr-result video { width: 150px; aspect-ratio: 9 / 16; border-radius: 9px; background: #000; }

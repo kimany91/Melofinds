@@ -17,8 +17,8 @@ import java.util.regex.Pattern;
 final class LanHttp {
     static final Pattern HOST = Pattern.compile(
         "^(10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|192\\.168\\.\\d{1,3}\\.\\d{1,3}|172\\.(1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3})$");
-    static final Pattern PATH = Pattern.compile("^/mf/melofinds-[a-f0-9]{32}/(send|recv(\\?since=\\d{1,12}&wait=\\d{1,2})?|file/[a-f0-9]{24})$");
-    static final int MAX = 20_000_000;
+    static final Pattern PATH = Pattern.compile("^/mf/melofinds-[a-f0-9]{32}/(send|recv(\\?since=\\d{1,12}&wait=\\d{1,2})?|file/[a-f0-9]{24}|up/[a-f0-9]{16}/\\d{1,3}/\\d{1,3}/[a-f0-9]{64})$");
+    static final int MAX = 40_000_000;
 
     static final class Res {
         int status;

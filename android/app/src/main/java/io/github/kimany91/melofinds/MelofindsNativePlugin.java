@@ -90,6 +90,8 @@ public class MelofindsNativePlugin extends Plugin {
         features.put("ytPlaylist");
         features.put("phone");
         features.put("wifiPc");
+        features.put("wifiUp");
+        features.put("saveMedia");
         r.put("features", features);
         call.resolve(r);
     }
@@ -152,14 +154,17 @@ public class MelofindsNativePlugin extends Plugin {
         int port = call.getInt("port", 0);
         String path = call.getString("path", "");
         String body = call.getString("body", null);
-        int timeout = Math.max(1000, Math.min(35000, call.getInt("timeout", 8000)));
+        String b64 = call.getString("b64", null);  // morceau de fichier (Promo : ton son, ta vidéo)
+        int timeout = Math.max(1000, Math.min(120000, call.getInt("timeout", 8000)));
         boolean bin = Boolean.TRUE.equals(call.getBoolean("bin", false));
         if (!LanHttp.allowed(host, port, path)) { call.reject("Adresse refusée", "refused"); return; }
         if (body != null && body.length() > 20000) { call.reject("Envoi trop gros", "refused"); return; }
+        if (b64 != null && (b64.length() > 8_200_000 || !path.contains("/up/"))) { call.reject("Envoi trop gros", "refused"); return; }
         LAN.submit(() -> {
             try {
-                LanHttp.Res r = LanHttp.request(host, port, body != null ? "POST" : "GET", path,
-                    body != null ? body.getBytes(java.nio.charset.StandardCharsets.UTF_8) : null, timeout);
+                byte[] data = b64 != null ? android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                    : body != null ? body.getBytes(java.nio.charset.StandardCharsets.UTF_8) : null;
+                LanHttp.Res r = LanHttp.request(host, port, data != null ? "POST" : "GET", path, data, timeout);
                 JSObject o = new JSObject();
                 o.put("status", r.status);
                 if (bin) o.put("b64", android.util.Base64.encodeToString(r.body, android.util.Base64.NO_WRAP));
@@ -167,6 +172,46 @@ public class MelofindsNativePlugin extends Plugin {
                 call.resolve(o);
             } catch (Exception e) {
                 call.reject("PC injoignable sur le Wi-Fi", "net");
+            }
+        });
+    }
+
+    /**
+     * Vidéo Promo finie → galerie du téléphone (Films/Melofinds), sans aucune autorisation :
+     * Android 10+ : MediaStore ; avant : dossier Films de l'appli. { b64, name } → { where }.
+     */
+    @PluginMethod
+    public void saveMedia(PluginCall call) {
+        String b64 = call.getString("b64", "");
+        String name = call.getString("name", "promo.mp4").replaceAll("[^\\w .()\\[\\]#-]", "_");
+        if (name.length() > 120) name = name.substring(0, 120);
+        if (!name.toLowerCase().endsWith(".mp4")) name = name + ".mp4";
+        final String fname = name;
+        LAN.submit(() -> {
+            try {
+                byte[] data = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+                String where;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    android.content.ContentValues v = new android.content.ContentValues();
+                    v.put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, fname);
+                    v.put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+                    v.put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Melofinds");
+                    android.content.ContentResolver cr = getContext().getContentResolver();
+                    Uri uri = cr.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+                    if (uri == null) throw new java.io.IOException("galerie indisponible");
+                    try (java.io.OutputStream out = cr.openOutputStream(uri)) { out.write(data); }
+                    where = "Films/Melofinds";
+                } else {
+                    File dir = new File(getContext().getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Melofinds");
+                    if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException("dossier impossible");
+                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(new File(dir, fname))) { out.write(data); }
+                    where = dir.getAbsolutePath();
+                }
+                JSObject o = new JSObject();
+                o.put("where", where);
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject("Vidéo pas enregistrée : " + e.getMessage(), "fail");
             }
         });
     }

@@ -223,6 +223,15 @@ def promotest(out):
                         "normale_recalee": PM.transcribe(song2, 0, dur2, None, lambda *a: None, lang="en", slow=1)["words"]}
             res["precision"] = {k: err(v) for k, v in variants.items()}
             res["voice"] = r.get("voice")
+            # Paroles collées (texte connu, avec des retours à la ligne et une ligne en trop au début) :
+            # chaque mot doit revenir, dans l'ordre, au bon moment
+            ref = [t["w"] for t in truth]
+            pasted = "Intro (x2)\n" + "\n".join(" ".join(ref[i:i + 6]) for i in range(0, len(ref), 6))
+            rt = PM.transcribe(song2, 0, dur2, None, lambda *a: None, lang="en", text=pasted)
+            got = [re.sub(r"[^\w']", "", w["w"].lower()) for w in rt["words"]]
+            res["texte"] = {**err(rt["words"]), "mots": got == ref, "aligne": rt.get("aligned"),
+                            "lignes": [ln["t"] for ln in rt["lines"]][:12]}
+            res["ok_texte"] = bool(got == ref and res["texte"]["moy"] is not None and res["texte"]["moy"] <= 0.1)
             p = res["precision"]["separee_recalee"]  # le réglage par défaut : doit rester précis
             res["ok_precision"] = bool(p["moy"] is not None and p["moy"] <= 0.08 and p["n"] >= p["sur"] * 0.8)
         # Compréhension : une voix TRÈS rapide sur un beat, texte connu → part des mots bien écrits
@@ -268,7 +277,7 @@ def promotest(out):
         import traceback
         res["ok"] = False
         res["err"] = traceback.format_exc()[-1500:]
-    if res.get("ok_precision") is False or res.get("ok_comprehension") is False:
+    if res.get("ok_precision") is False or res.get("ok_comprehension") is False or res.get("ok_texte") is False:
         res["ok"] = False
     Path(out).write_text(json.dumps(res, indent=1, ensure_ascii=False), encoding="utf-8")
     return 0 if res["ok"] else 1

@@ -75,7 +75,7 @@ def build(ctx):
           "ig_url": None, "accounts": list(cfg0.get("promo_accounts") or PM.ACCOUNTS), "tags": cfg0.get("promo_tags", DEFAULT_TAGS),
           "keep": cfg0.get("promo_keep_tags", True), "frame": None, "playing": False, "cur": -1, "thumbs": {}, "fonts": False,
           # partie du visuel : début dans la vidéo, durée utilisée (None : jusqu'à la fin), vitesse
-          "vis": {"start": 0.0, "len": None, "speed": 1.0}, "vdur": 0.0, "pclip": None, "vstream": None, "vimg": None}
+          "vis": {"start": 0.0, "len": None, "speed": 1.0}, "text": "", "vdur": 0.0, "pclip": None, "vstream": None, "vimg": None}
     q = queue.Queue()
     tmpdir = Path(tempfile.mkdtemp(prefix="melofinds-promo-ui-"))
 
@@ -491,9 +491,14 @@ def build(ctx):
             if not st["lines"]:
                 ctx.toast("Aucune parole entendue sur cet extrait : choisis un autre début, ou ajoute la voix seule")
             render_all()
-        mode, quality, title = st["mode"], st["quality"], st["title"]
-        bg(lambda: PM.transcribe(audio, start, dur, vocals, progress, mode=mode, quality=quality, title=title), done,
-           busy="Écoute des paroles…")
+        mode, quality, title, text = st["mode"], st["quality"], st["title"], st["text"].strip()
+
+        def done2(r):
+            done(r)
+            if text and r.get("aligned"):
+                ctx.toast(f"Tes paroles sont placées : {int(r['aligned']['retrouves'] * 100)} % des mots entendus tels quels")
+        bg(lambda: PM.transcribe(audio, start, dur, vocals, progress, mode=mode, quality=quality, title=title, text=text), done2,
+           busy="Placement de tes paroles…" if text else "Écoute des paroles…")
 
     def set_quality(q):
         st["quality"] = q
@@ -520,9 +525,25 @@ def build(ctx):
             return
         top = tk.Frame(s_lyr, bg=PANEL)
         top.pack(fill="x")
-        b = Btn(top, "Réécouter les paroles" if st["lines"] else "Écrire les paroles automatiquement", transcribe, kind="primary", padx=14, pady=6)
+        mine = bool(st["text"].strip())
+        b = Btn(top, ("Replacer mes paroles" if st["lines"] else "Placer mes paroles au bon moment") if mine else
+                ("Réécouter les paroles" if st["lines"] else "Écrire les paroles automatiquement"), transcribe, kind="primary", padx=14, pady=6)
         b.pack(side="left")
         st["busy_btns"] = [b]
+        label(s_lyr, "Tes paroles (facultatif) : colle le texte, tout le morceau ou juste ce passage. Elles seront placées au moment "
+                     "exact où tu les dis. Vide : Whisper les écrit tout seul.", 9, MUTED, wrap=390).pack(anchor="w", pady=(8, 2))
+        tb = tk.Text(s_lyr, height=4, bg=PANEL2, fg=FG, insertbackground=FG, relief="flat", font=(FONT, 10), wrap="word",
+                     highlightthickness=1, highlightbackground=LINE, padx=6, pady=4, undo=True)
+        tb.insert("1.0", st["text"])
+        tb.pack(fill="x")
+
+        def on_text(e=None):
+            old = bool(st["text"].strip())
+            st["text"] = tb.get("1.0", "end-1c")[:20000]
+            if old != bool(st["text"].strip()):
+                b.configure(text=("Placer mes paroles au bon moment" if st["text"].strip() else "Écrire les paroles automatiquement"))
+        tb.bind("<KeyRelease>", on_text)
+        tb.bind("<<Paste>>", lambda e: root.after(10, on_text))
         label(s_lyr, "Whisper, sur ton PC : chaque phrase arrive au moment où tu la dis. Corrige un mot ou recale une ligne si besoin : "
                      "les mots que tu corriges sont retenus pour la prochaine fois.",
               9, MUTED, wrap=390).pack(anchor="w", pady=(6, 0))

@@ -1070,7 +1070,8 @@ body.mobile .chan-txt b { font-size: 17px; }
 .pr-n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--panel-3); color: var(--accent); font: 700 12px var(--f-mono); }
 .pr-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pr-inline { display: flex; gap: 8px; flex: 1 1 260px; min-width: 0; }
-.pr-inline .pc-input { padding: 9px 12px; font-size: 14px; }
+.pr-inline .pc-input { padding: 9px 12px; font-size: 14px; flex: 1 1 auto; min-width: 0; width: auto; }
+.pr-card > * { min-width: 0; max-width: 100%; }
 .pr-projs { display: grid; gap: 6px; max-height: 520px; overflow: auto; padding-right: 4px; }
 .pr-proj { display: grid; gap: 7px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2); }
 .pr-ptop { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
@@ -1120,6 +1121,11 @@ body.mobile .chan-txt b { font-size: 17px; }
 .pr-tx { border: 0; background: none; color: inherit; padding: 0 0 0 2px; font-size: 15px; line-height: 1; }
 .pr-keep { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 .pr-keep input { accent-color: var(--accent); }
+.pr-cut { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 10px; padding: 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--bg-2); }
+.pr-cut input[type=range] { width: 100%; min-width: 0; accent-color: var(--accent); }
+.pr-cut .seg { flex-wrap: wrap; }
+.pr-lbl { display: block; font-size: 13px; color: var(--muted); margin-top: 4px; }
+.pr-text { margin: 4px 0 10px; }
 .pr-desc { width: 100%; resize: vertical; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg-2); color: var(--text); font: 500 14px/1.5 var(--f-body); }
 .pr-result { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 14px; align-items: start; }
 .pr-result video { width: 150px; aspect-ratio: 9 / 16; border-radius: 9px; background: #000; }
@@ -1263,7 +1269,7 @@ body.mobile .chan-txt b { font-size: 17px; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 26/11/2026 à 18:54</p>
+    <p class="build-stamp">Version du 01/12/2026 à 09:39</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -4385,6 +4391,8 @@ if (isNative()) {
       nativeYt.playlist = f.includes('ytPlaylist');
       nativeYt.phone = f.includes('phone');
       nativeYt.wifi = f.includes('wifiPc');
+      nativeYt.wifiUp = f.includes('wifiUp');
+      nativeYt.saveMedia = f.includes('saveMedia');
       if (nativeYt.phone) phoneSetup();
       if (nativeYt.wifi) wifiStart();
     } catch { /* ancienne version de l'APK */ }
@@ -8585,6 +8593,7 @@ function handlePcMsg(d) {
     return;
   }
   if (Array.isArray(m.lan)) wifiLearn(m.lan);
+  if (m.pr || m.prf) { onPromoRemote(d, m); return; }  // onglet Promo (réponses du PC)
   if (m.pc === 'online' || m.pc === 'alive' || m.pc === 'offline' || m.pong) {
     const at = (d.time || 0) * 1000;
     if (at >= (pc.info?.at || 0)) {
@@ -8644,12 +8653,12 @@ function wifiLearn(list, first = false) {
   local.set('pcWifi', wifi.addrs);
   wifiStart();
 }
-async function wifiCall(path, body, timeout, bin = false) {
+async function wifiCall(path, body, timeout, bin = false, b64 = null) {
   if (!nativeYt.wifi || !wifi.addrs.length) return null;
   for (const a of [...wifi.addrs]) {
     const [host, port] = a.split(':');
     try {
-      const r = await mfn().wifiPc({ host, port: Number(port), path, ...(body != null ? { body } : {}), timeout, bin });
+      const r = await mfn().wifiPc({ host, port: Number(port), path, ...(body != null ? { body } : {}), ...(b64 != null ? { b64 } : {}), timeout, bin });
       if (wifi.addrs[0] !== a) { wifi.addrs = [a, ...wifi.addrs.filter((x) => x !== a)]; local.set('pcWifi', wifi.addrs); }
       return r;
     } catch { /* adresse suivante */ }
@@ -9741,6 +9750,7 @@ function setupTarget() {
   if (WEB) {
     $('#navRecs').hidden = false;
     $('#navPc').hidden = false;
+    $('#navPromo').hidden = false;
     $('#pcLibSearch').addEventListener('input', (e) => { pcLib.q = e.target.value; renderPcView(); });
     $$('#pcLibSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { pcLib.filter = b.dataset.f; local.set('pcLibFilter', pcLib.filter); renderPcView(); }));
     $('#pcLibRefresh').addEventListener('click', () => askPcLib(true));
@@ -9779,7 +9789,8 @@ function setupTarget() {
 // Promo (dans Melofinds PC) : vidéo TikTok / Reels avec tes paroles en sous-titres, calées
 // mot à mot (Whisper sur le PC), sur le visuel choisi (ta vidéo ou une vidéo Instagram),
 // et la description à copier (tes # et « visuel : @compte »). Le PC fait le travail lourd
-// (transcription, vidéo) : cet onglet n'existe que dans la fenêtre du logiciel.
+// (transcription, vidéo). Dans la fenêtre du logiciel : directement. Sur le site ou l'appli :
+// par messages signés au programme du PC (en direct sur le même Wi-Fi, sinon par ntfy.sh).
 
 const PROMO_STYLE_PX = { impact: 150, pixel: 72, bold: 92 };
 const PROMO_DURS = [10, 15, 20, 30, 45, 60];
@@ -9789,6 +9800,7 @@ const promo = {
   job: null, result: null, igUrl: null, desc: null,
   tags: local.get('promoTags', ['#rap', '#rapfr', '#spotify']), keepTags: local.get('promoKeepTags', true) !== false,
   accounts: local.get('promoAccounts', null), raf: 0, cur: -1,
+  text: local.get('promoText', ''), vis: { start: 0, len: null, speed: 1 }, vdur: 0,
 };
 const prFill = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const pcBridge = () => (typeof window.mfPc === 'object' && window.mfPc ? window.mfPc : null);
@@ -9798,9 +9810,117 @@ const parseSec = (s) => { const m = String(s || '').trim().match(/^(?:(\d+):)?(\
 
 async function prCall(cmd, args, label) {
   const b = pcBridge();
-  if (!b) throw new Error('Ouvre Promo depuis Melofinds PC');
   if (label) { promo.job = { cmd, text: label, pct: null }; renderPromoJob(); }
-  try { return await b.call(cmd, args || {}); } finally { if (label && promo.job?.cmd === cmd) { promo.job = null; renderPromoJob(); } }
+  try { return b ? await b.call(cmd, args || {}) : await prRemote(cmd, args || {}); } finally { if (label && promo.job?.cmd === cmd) { promo.job = null; renderPromoJob(); } }
+}
+
+// --- Promo à distance (site, appli) : commande signée « promo » → le programme du PC répond
+// (réponse courte, ou en pièce jointe ; fichiers en morceaux).
+const prRem = { pend: new Map(), parts: new Map(), media: new Map() };
+const PR_LONG = new Set(['prepare', 'transcribe', 'render', 'ig.use', 'upload', 'vclip', 'media', 'preview']);
+const prRemoteOk = () => WEB && Boolean(pcCode() && pcKey() && (pc.info || wifiOn()));
+function prRemote(cmd, args) {
+  if (!prRemoteOk()) return Promise.reject(new Error('Relie d’abord ton PC (onglet Mon PC)'));
+  const id = randHex(8);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { prRem.pend.delete(id); reject(new Error(pcOn() ? 'Le PC ne répond pas : réessaie' : 'PC éteint ou hors ligne : allume-le et mets-le en ligne')); },
+      PR_LONG.has(cmd) ? 40 * 60e3 : 3 * 60e3);
+    prRem.pend.set(id, { resolve, reject, timer, cmd });
+    ntfyPublish({ cmd: 'promo', id, c: cmd, a: args }).catch((e) => { clearTimeout(timer); prRem.pend.delete(id); reject(new Error(netMsg(e))); });
+  });
+}
+async function onPromoRemote(d, m) {
+  if (m.prf) {  // morceau d'un fichier (son, aperçu, vidéo)
+    const url = pcAttachment(d);
+    const i = Number(m.i);
+    const of = Number(m.of);
+    if (!url || !(of >= 1 && of <= 40 && i >= 0 && i < of)) return;
+    const e = prRem.parts.get(m.prf) || { urls: Array(of).fill(null), mime: String(m.mime || ''), at: Date.now() };
+    e.urls[i] = url;
+    prRem.parts.set(m.prf, e);
+    return;
+  }
+  const job = prRem.pend.get(String(m.pr));
+  if (!job) return;
+  if (m.p) {  // avancement (sur le Wi-Fi seulement)
+    if (promo.job) { promo.job.text = String(m.p[0] || promo.job.text); promo.job.pct = m.p[1] == null ? null : Number(m.p[1]); renderPromoJob(); }
+    return;
+  }
+  prRem.pend.delete(String(m.pr));
+  clearTimeout(job.timer);
+  if (m.err) { job.reject(new Error(String(m.err).slice(0, 300))); return; }
+  try {
+    let r = m.r;
+    if (m.att) { const res = await pcGet(pcAttachment(d)); if (!res.ok) throw new Error('Réponse du PC pas récupérée'); r = (await res.json()).r; }
+    if (r && r.of && (job.cmd === 'media' || job.cmd === 'preview' || job.cmd === 'vclip')) r = await prAssemble(String(m.pr), r);
+    job.resolve(r);
+  } catch (e) { job.reject(e); }
+}
+async function prAssemble(id, info) {
+  let e = prRem.parts.get(id);
+  for (let k = 0; k < 60 && !(e && e.urls.every(Boolean)); k++) { await new Promise((r) => setTimeout(r, 500)); e = prRem.parts.get(id); }
+  if (!e || !e.urls.every(Boolean)) throw new Error('Fichier du PC incomplet : réessaie');
+  prRem.parts.delete(id);
+  const blobs = [];
+  for (const u of e.urls) { const r = await pcGet(u); if (!r.ok) throw new Error('Fichier du PC pas récupéré'); blobs.push(await r.blob()); }
+  const blob = new Blob(blobs, { type: info.mime || e.mime || 'application/octet-stream' });
+  return { blob, url: URL.createObjectURL(blob), name: info.name || 'promo', mime: info.mime };
+}
+// Un fichier du PC sur ce téléphone (son en léger, aperçu du visuel, vidéo finie) : gardé le temps de la page
+async function prFetch(cmd, args, key, label) {
+  if (prRem.media.has(key)) return prRem.media.get(key);
+  const r = await prCall(cmd, args, label);
+  prRem.media.set(key, r);
+  return r;
+}
+
+// Fichier du téléphone → PC (ton son, ta vidéo) : morceaux signés, en direct sur le Wi-Fi si possible
+async function hmacHex(text) {
+  const raw = new Uint8Array(pcKey().match(/../g).map((x) => parseInt(x, 16)));
+  const key = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+const hexOf = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+function b64Of(buf) {
+  const u = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+async function prUpload(file, kind) {
+  const viaWifi = nativeYt.wifi && wifiOn() && nativeYt.wifiUp;
+  const max = viaWifi ? 80e6 : 6e6;
+  if (file.size > max) throw new Error(viaWifi ? 'Fichier trop gros (80 Mo au plus)' : 'Fichier trop gros sans Wi-Fi (6 Mo au plus) : mets le téléphone sur le même Wi-Fi que le PC, ou envoie un .mp3');
+  const size = viaWifi ? 6e6 : 1.9e6;
+  const of = Math.max(1, Math.ceil(file.size / size));
+  const uid = randHex(8);  // 16 caractères
+  for (let i = 0; i < of; i++) {
+    if (promo.job) { promo.job.text = `Envoi au PC… ${i + 1}/${of}`; promo.job.pct = Math.round((i / of) * 100); renderPromoJob(); }
+    const buf = await file.slice(i * size, Math.min(file.size, (i + 1) * size)).arrayBuffer();
+    const dg = hexOf(await crypto.subtle.digest('SHA-256', buf));
+    if (viaWifi) {
+      const sig = await hmacHex(`up:${uid}:${i}:${of}:${dg}`);
+      const r = await wifiCall(`/mf/${pcCode()}/up/${uid}/${i}/${of}/${sig}`, null, 90000, false, b64Of(buf));
+      if (r?.status !== 200) throw new Error('Envoi au PC raté (Wi-Fi) : réessaie');
+    } else {
+      const msg = await signed({ up: uid, i, of, h: dg });
+      const res = await fetch(`${NTFY}/${pcCode()}?filename=part.bin&message=${encodeURIComponent(msg)}`, { method: 'POST', body: new Blob([buf]) });
+      if (!res.ok) throw new Error(res.status === 429 ? NTFY_LIMIT_MSG : `Envoi au PC raté (ntfy.sh ${res.status})`);
+    }
+  }
+  return prCall('upload', { uid, of, name: file.name || (kind === 'video' ? 'video.mp4' : 'son.wav'), kind });
+}
+// Vidéo finie → téléphone (galerie Films/Melofinds dans l'appli, téléchargement sur le site)
+async function prSave(media, name) {
+  if (isNative() && nativeYt.saveMedia) {
+    const r = await mfn().saveMedia({ b64: b64Of(await media.blob.arrayBuffer()), name });
+    toast(`Vidéo enregistrée : ${r?.where || 'Films/Melofinds'}`);
+    return;
+  }
+  const a = h('a', { href: media.url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
 }
 
 function promoInit() {
@@ -9825,12 +9945,17 @@ window.addEventListener('mfpc-ready', promoInit);
 function renderPromo() {
   const root = $('#promoRoot');
   if (!root) return;
-  if (!pcBridge()) {
-    prFill(root, h('div', { class: 'pr-card' }, h('h3', {}, 'Promo se fait dans Melofinds PC'),
-      h('p', { class: 'muted' }, 'Ouvre Melofinds PC, puis « Promo » dans le menu : le PC écrit les paroles de ton son (mot à mot) et crée la vidéo avec le visuel.')));
+  if (!pcBridge() && !prRemoteOk()) {
+    delete root.dataset.built;
+    prFill(root, h('div', { class: 'pr-card' }, h('h3', {}, 'Relie d’abord ton PC'),
+      h('p', { class: 'muted' }, 'Promo utilise Melofinds PC : il écrit les paroles de ton son (mot à mot, Whisper) et crée la vidéo. Relie ce téléphone ou ce navigateur à ton PC, puis reviens ici.'),
+      h('div', { class: 'pr-row' }, h('button', { type: 'button', class: 'primary', onclick: () => openPcSetup() }, icon('down'), 'Relier mon PC'))));
     return;
   }
   if (root.dataset.built) { renderPromoAll(); return; }
+  if (!pcBridge() && !promo.hello) {
+    prCall('hello').then((r) => { promo.hello = r; if (!promo.accounts) promo.accounts = (r.accounts || []).slice(); renderPromoAll(); }).catch(prErr);
+  }
   root.dataset.built = '1';
   prFill(root, 
     h('div', { class: 'pr-cols' },
@@ -9849,6 +9974,7 @@ function renderPromo() {
           h('span', { class: 'hint', id: 'prTime' }, '')),
         h('div', { class: 'pr-job', id: 'prJob', hidden: true }))));
   $('#prBg').muted = true;
+  $('#prBg').addEventListener('timeupdate', promoBgLoop);
   $('#prAudio').addEventListener('pause', () => { $('#prBg').pause(); syncPromoPlay(); });
   $('#prAudio').addEventListener('play', syncPromoPlay);
   renderPromoAll();
@@ -9873,9 +9999,37 @@ function setPromoAudio(a) {
   promo.result = null;
   promo.desc = null;
   promo.start = Math.min(promo.start, Math.max(0, (a.dur || 0) - promo.dur));
-  if (a.dur == null) prCall('info', { token: a.token }).then((r) => { promo.audio.dur = r.dur; renderPromoSound(); }).catch(() => {});
-  $('#prAudio').src = prUrl(a.token);
+  if (a.dur == null) prCall('info', { token: a.token }).then((r) => { if (promo.audio === a) { a.dur = r.dur; renderPromoSound(); } }).catch(() => {});
+  const au = $('#prAudio');
+  if (pcBridge()) au.src = prUrl(a.token);
+  else if (a.local) au.src = a.local;  // ton son envoyé depuis ce téléphone : déjà là
+  else {
+    au.removeAttribute('src');
+    prFetch('preview', { token: a.token }, `pv:${a.token}`, 'Ton son arrive sur ce téléphone…')
+      .then((m) => { if (promo.audio === a) au.src = m.url; }).catch(prErr);
+  }
   renderPromoAll();
+}
+// Choisir un fichier : dans le logiciel, la fenêtre du PC ; ailleurs, un fichier de ce téléphone envoyé au PC
+function chooseLocalFile(accept) {
+  return new Promise((resolve) => {
+    const i = h('input', { type: 'file', accept, style: 'display:none' });
+    i.addEventListener('change', () => { resolve(i.files?.[0] || null); i.remove(); });
+    document.body.append(i);
+    i.click();
+  });
+}
+async function prPick(kind) {
+  if (pcBridge()) return prCall('pick', { kind }, kind === 'video' ? 'Ajout de ta vidéo…' : null);
+  const f = await chooseLocalFile(kind === 'video' ? 'video/*,.mp4,.mov,.webm,.mkv' : 'audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aac');
+  if (!f) return null;
+  promo.job = { cmd: 'upload', text: 'Envoi au PC…', pct: 0 };
+  renderPromoJob();
+  try {
+    const r = await prUpload(f, kind);
+    if (kind === 'audio' && r) r.local = URL.createObjectURL(f);
+    return r;
+  } finally { promo.job = null; renderPromoJob(); }
 }
 function renderPromoSound() {
   const el = $('#prSound');
@@ -9902,7 +10056,7 @@ function renderPromoSound() {
       h('div', { class: 'pr-voc' }, promo.vocals
         ? [h('span', {}, 'Voix seule : ', h('b', {}, promo.vocals.title)), h('button', { type: 'button', class: 'link', onclick: () => { promo.vocals = null; renderPromoSound(); } }, 'Retirer')]
         : h('button', { type: 'button', class: 'link', onclick: async () => {
-          try { const v = await prCall('pick', { kind: 'audio' }); if (v) { promo.vocals = v; renderPromoSound(); } } catch (e) { prErr(e); }
+          try { const v = await prPick('audio'); if (v) { promo.vocals = v; renderPromoSound(); } } catch (e) { prErr(e); }
         } }, '+ Voix seule (facultatif : export de ta piste voix, paroles encore plus justes)')));
     return;
   }
@@ -9925,9 +10079,10 @@ function renderPromoSound() {
     } });
   prFill(el, head,
     h('p', { class: 'hint' }, 'Choisis la version de ton son (le .wav avec ta voix) : les paroles seront écrites à partir d’elle.'),
-    h('div', { class: 'pr-row' }, search, h('button', { type: 'button', class: 'ghost', onclick: async () => {
-      try { const f = await prCall('pick', { kind: 'audio' }); if (f) setPromoAudio({ ...f, voice: true }); } catch (e) { prErr(e); }
-    } }, icon('plus'), 'Autre fichier…')),
+    h('div', { class: 'pr-row' }, search, h('button', { type: 'button', class: 'ghost', 'data-busy': '1', onclick: async () => {
+      try { const f = await prPick('audio'); if (f) setPromoAudio({ ...f, voice: true }); } catch (e) { prErr(e); }
+    } }, icon('plus'), pcBridge() ? 'Autre fichier…' : 'Envoyer un son de ce téléphone…')),
+    pcBridge() ? null : h('p', { class: 'hint' }, 'Ou choisis un son de tes projets FL ci-dessous (il reste sur le PC, ton téléphone en reçoit une copie légère pour l’écouter).'),
     promo.projects == null ? h('p', { class: 'hint' }, 'Lecture de tes projets FL…')
       : h('div', { class: 'pr-projs' }, cards.length ? cards : h('p', { class: 'hint' }, q ? 'Aucun projet trouvé.' : 'Aucun son dans tes projets FL.')),
     promo.projects && list.length > 60 && !promo.more ? h('button', { type: 'button', class: 'link', onclick: () => { promo.more = true; renderPromoSound(); } }, `Voir les ${list.length} projets`) : null,
@@ -9946,15 +10101,24 @@ function normLines() {
 async function promoTranscribe() {
   if (!promo.audio) return;
   try {
+    if (!promo.hello) promo.hello = await prCall('hello');
     const rd = promo.hello?.ready || {};
-    if (!rd.model || !rd.whisper) { promo.hello.ready = await prCall('prepare', {}, 'Installation du moteur de paroles (une seule fois)…'); }
-    const r = await prCall('transcribe', { audio: promo.audio.token, vocals: promo.vocals?.token, start: promo.start, dur: promo.dur }, 'Écoute des paroles…');
+    if (!rd.model || !rd.whisper) { promo.hello.ready = await prCall('prepare', {}, 'Installation du moteur de paroles sur le PC (une seule fois, ~3 Go)…'); }
+    const text = String(promo.text || '').trim();
+    const r = await prCall('transcribe', { audio: promo.audio.token, vocals: promo.vocals?.token, start: promo.start, dur: promo.dur, title: promo.audio.title, text },
+      text ? 'Placement de tes paroles…' : 'Écoute des paroles…');
     promo.lines = (r.lines || []).map((l) => ({ ...l }));
     normLines();
     promo.result = null;
     if (!promo.lines.length) toast('Aucune parole entendue sur cet extrait : choisis un autre début, ou ajoute la voix seule');
+    else if (text && r.aligned) toast(`Tes paroles sont placées (${Math.round(r.aligned.retrouves * 100)} % des mots entendus tels quels)`);
     renderPromoAll();
   } catch (e) { prErr(e); }
+}
+function promoGoLabel() {
+  const mine = Boolean(String(promo.text || '').trim());
+  return mine ? (promo.lines.length ? 'Replacer mes paroles' : 'Placer mes paroles au bon moment')
+    : (promo.lines.length ? 'Réécouter les paroles' : 'Écrire les paroles automatiquement');
 }
 function renderPromoLyrics() {
   const el = $('#prLyrics');
@@ -9968,9 +10132,18 @@ function renderPromoLyrics() {
     h('button', { type: 'button', class: 'pr-nudge', title: 'Supprimer', onclick: () => { promo.lines.splice(i, 1); normLines(); renderPromoLyrics(); } }, icon('x'))));
   prFill(el, 
     h('h3', {}, h('span', { class: 'pr-n' }, '2'), 'Les paroles'),
-    !promo.audio ? h('p', { class: 'hint' }, 'Choisis d’abord ton son.') : h('div', { class: 'pr-row' },
-      h('button', { type: 'button', class: 'primary', 'data-busy': '1', onclick: promoTranscribe }, icon('mic'), promo.lines.length ? 'Réécouter les paroles' : 'Écrire les paroles automatiquement'),
-      h('span', { class: 'hint' }, 'Whisper, sur ton PC : chaque phrase arrive au moment exact où tu la dis.')),
+    !promo.audio ? h('p', { class: 'hint' }, 'Choisis d’abord ton son.') : [
+      h('label', { class: 'pr-lbl', for: 'prText' }, 'Tes paroles (facultatif)'),
+      h('textarea', { class: 'pr-desc pr-text', id: 'prText', rows: 4, placeholder: 'Colle ton texte : tout le morceau ou juste ce passage. Il sera placé au moment exact où tu le dis. Vide : Whisper écrit les paroles tout seul.',
+        oninput: (e) => {
+          const had = Boolean(String(promo.text || '').trim());
+          promo.text = e.target.value.slice(0, 20000);
+          local.set('promoText', promo.text);
+          if (had !== Boolean(promo.text.trim())) { const b = $('#prGo'); if (b) b.lastChild.textContent = promoGoLabel(); }
+        } }, promo.text || ''),
+      h('div', { class: 'pr-row' },
+        h('button', { type: 'button', class: 'primary', id: 'prGo', 'data-busy': '1', onclick: promoTranscribe }, icon('mic'), h('span', {}, promoGoLabel())),
+        h('span', { class: 'hint' }, 'Whisper, sur ton PC : chaque phrase arrive au moment exact où tu la dis.'))],
     rows.length ? h('div', { class: 'pr-lines' }, rows) : null,
     promo.audio ? h('button', { type: 'button', class: 'link', onclick: () => {
       const last = promo.lines[promo.lines.length - 1];
@@ -9988,8 +10161,8 @@ async function promoUseIg(url) {
   try {
     const v = await prCall('ig.use', { url }, 'Téléchargement du visuel Instagram…');
     promo.visuals = [v, ...(promo.visuals || []).filter((x) => x.file !== v.file)];
-    promo.bg = v; promo.igUrl = null; promo.desc = null; promo.result = null;
-    renderPromoAll();
+    promo.igUrl = null;
+    promoChooseVisual(v);
     toast(v.user ? `Visuel de @${v.user} prêt` : 'Visuel prêt');
   } catch (e) { prErr(e); }
 }
@@ -9997,10 +10170,10 @@ function renderPromoVisual() {
   const el = $('#prVisual');
   if (!el) return;
   const cards = (promo.visuals || []).map((v) => {
-    const vid = h('video', { muted: true, loop: true, playsinline: true, preload: 'none', poster: v.thumb ? prUrl(v.thumb) : null });
+    const vid = h('video', { muted: true, loop: true, playsinline: true, preload: 'none', poster: v.thumb_data || (v.thumb ? prUrl(v.thumb) : null) });
     const card = h('button', { type: 'button', class: `pr-vcard${promo.bg?.file === v.file ? ' on' : ''}`, title: v.user ? `@${v.user}` : v.name,
-      onclick: () => { promo.bg = v; promo.desc = null; promo.result = null; renderPromoAll(); },
-      onpointerenter: () => { if (!vid.src) vid.src = prUrl(v.token); vid.muted = true; vid.play().catch(() => {}); },
+      onclick: () => promoChooseVisual(v),
+      onpointerenter: () => { if (!pcBridge()) return; if (!vid.src) vid.src = prUrl(v.token); vid.muted = true; vid.play().catch(() => {}); },
       onpointerleave: () => vid.pause() }, vid, h('span', { class: 'pr-vuser' }, v.user ? `@${v.user}` : 'Ma vidéo'));
     const del = h('span', { class: 'pr-vdel', role: 'button', title: 'Retirer', onclick: async (e) => {
       e.stopPropagation();
@@ -10016,16 +10189,19 @@ function renderPromoVisual() {
     promo.igUrl ? h('div', { class: 'pr-ig' }, h('span', {}, 'Vidéo ouverte dans Instagram'),
       h('button', { type: 'button', class: 'primary', 'data-busy': '1', onclick: () => promoUseIg(promo.igUrl) }, icon('down'), 'Utiliser cette vidéo')) : null,
     h('div', { class: 'pr-vgrid' }, promo.visuals == null ? h('p', { class: 'hint' }, 'Chargement…') : cards.length ? cards : h('p', { class: 'hint' }, 'Tes visuels s’afficheront ici.')),
+    promo.bg ? promoCutBox() : null,
     h('div', { class: 'pr-row' },
-      h('button', { type: 'button', class: 'ghost', onclick: async () => {
-        try { const v = await prCall('pick', { kind: 'video' }, 'Ajout de ta vidéo…'); if (v) { promo.visuals = [v, ...(promo.visuals || [])]; promo.bg = v; promo.desc = null; renderPromoAll(); } } catch (e) { prErr(e); }
-      } }, icon('plus'), 'Ma vidéo…'),
+      h('button', { type: 'button', class: 'ghost', 'data-busy': '1', onclick: async () => {
+        try { const v = await prPick('video'); if (v) { promo.visuals = [v, ...(promo.visuals || [])]; promoChooseVisual(v); } } catch (e) { prErr(e); }
+      } }, icon('plus'), pcBridge() ? 'Ma vidéo…' : 'Envoyer une vidéo de ce téléphone…'),
       h('form', { class: 'pr-inline', onsubmit: (e) => { e.preventDefault(); if (linkIn.value.trim()) promoUseIg(linkIn.value.trim()); } }, linkIn,
         h('button', { type: 'submit', class: 'ghost', 'data-busy': '1' }, 'Utiliser'))),
-    h('p', { class: 'hint' }, 'Comptes de visualizers : ouvre-en un, choisis une vidéo, puis « Utiliser cette vidéo ». Le nom du compte est mis dans la description.'),
+    h('p', { class: 'hint' }, pcBridge() ? 'Comptes de visualizers : ouvre-en un, choisis une vidéo, puis « Utiliser cette vidéo ». Le nom du compte est mis dans la description.'
+      : 'Comptes de visualizers : ouvre-en un dans Instagram, copie le lien d’une vidéo et colle-le au-dessus. Le nom du compte est mis dans la description.'),
     h('div', { class: 'pr-acc' }, promoAccounts().map((u) => h('div', { class: 'pr-acard' },
       h('span', { class: 'pr-av' }, u[0].toUpperCase()), h('b', {}, `@${u}`),
-      h('button', { type: 'button', class: 'ghost sm', onclick: () => prCall('ig.open', { user: u }).catch(prErr) }, 'Voir ses vidéos'),
+      pcBridge() ? h('button', { type: 'button', class: 'ghost sm', onclick: () => prCall('ig.open', { user: u }).catch(prErr) }, 'Voir ses vidéos')
+        : h('a', { class: 'ghost sm', href: `https://www.instagram.com/${u}/reels/`, target: '_blank', rel: 'noopener' }, 'Voir ses vidéos'),
       h('button', { type: 'button', class: 'pr-x', title: 'Retirer ce compte', onclick: () => { promo.accounts = promoAccounts().filter((x) => x !== u); saveAccounts(); } }, icon('x'))))),
     h('form', { class: 'pr-inline', onsubmit: (e) => {
       e.preventDefault();
@@ -10035,6 +10211,40 @@ function renderPromoVisual() {
   renderPromoPreview();
   renderPromoExport();
   renderPromoDesc();
+}
+
+// Visuel choisi : la partie utilisée (moment, durée, vitesse) repart de zéro
+function promoChooseVisual(v) {
+  promo.bg = v; promo.desc = null; promo.result = null;
+  promo.vis = { start: 0, len: null, speed: 1 };
+  promo.vdur = 0;
+  renderPromoAll();
+  prCall('info', { token: v.token }).then((r) => { if (promo.bg === v) { promo.vdur = Number(r.dur) || 0; renderPromoVisual(); } }).catch(() => {});
+}
+function promoCutBox() {
+  const vd = promo.vdur;
+  const v = promo.vis;
+  const box = h('div', { class: 'pr-cut' }, h('b', {}, 'Partie du visuel'));
+  if (!vd) { box.append(h('p', { class: 'hint' }, 'Lecture de la vidéo…')); return box; }
+  const left = () => Math.max(0.3, vd - v.start);
+  const used = () => Math.min(v.len || left(), left());
+  const t1 = h('span', {}, '');
+  const t2 = h('span', {}, '');
+  const texts = () => {
+    t1.textContent = `Commence à ${fmtSec(v.start).slice(0, -2)} de la vidéo (sur ${fmtSec(vd).slice(0, -2)})`;
+    const loop = used() / (v.speed || 1);
+    t2.textContent = `Durée utilisée : ${used().toFixed(1)} s${v.len ? '' : ' (jusqu’à la fin)'}${loop < promo.dur ? ` · en boucle toutes les ${loop.toFixed(1)} s` : ''}`;
+  };
+  const changed = () => { promo.result = null; texts(); clearTimeout(promo.visT); promo.visT = setTimeout(() => renderPromoPreview(), 400); };
+  box.append(
+    h('label', { class: 'pr-lbl' }, t1),
+    h('input', { type: 'range', min: 0, max: Math.max(0.1, vd - 0.3), step: 0.1, value: v.start, oninput: (e) => { v.start = Number(e.target.value); changed(); } }),
+    h('label', { class: 'pr-lbl' }, t2),
+    h('input', { type: 'range', min: 0.5, max: Math.max(0.6, vd), step: 0.1, value: v.len || vd, oninput: (e) => { const x = Number(e.target.value); v.len = x >= vd - 0.05 ? null : x; changed(); } }),
+    h('div', { class: 'seg' }, [0.5, 0.75, 1, 1.25, 1.5, 2].map((k) => h('button', { type: 'button', class: `seg-btn${v.speed === k ? ' active' : ''}`,
+      onclick: () => { v.speed = k; promo.result = null; renderPromoVisual(); } }, `x${k}`))));
+  texts();
+  return box;
 }
 
 // ----- 4. Le style
@@ -10056,8 +10266,7 @@ function renderPromoStyle() {
 function renderPromoPreview() {
   const bg = $('#prBg');
   if (!bg) return;
-  const want = promo.bg ? prUrl(promo.bg.token) : '';
-  if (bg.dataset.src !== want) { bg.dataset.src = want; if (want) { bg.src = want; bg.muted = true; bg.play().catch(() => {}); } else bg.removeAttribute('src'); }
+  promoBgSource(bg);
   $('#prEmpty').hidden = Boolean(promo.bg);
   const sub = $('#prSub');
   const w = $('#prPhone').clientWidth || 300;
@@ -10065,6 +10274,34 @@ function renderPromoPreview() {
   sub.style.fontSize = `${(PROMO_STYLE_PX[promo.style] || 120) * promo.scale * w / 1080}px`;
   sub.style.setProperty('--ow', `${(promo.style === 'impact' ? 7 : 6) * 2 * w / 1080}px`);
   promoTick(true);
+}
+// Le visuel derrière l'aperçu : dans le logiciel, la vidéo entière (la partie choisie est rejouée
+// en boucle ici) ; ailleurs, la partie choisie déjà découpée par le PC, en petit.
+function promoBgSource(bg) {
+  if (!promo.bg) { if (bg.dataset.src) { bg.dataset.src = ''; bg.removeAttribute('src'); } return; }
+  const v = promo.vis;
+  if (pcBridge()) {
+    const want = prUrl(promo.bg.token);
+    if (bg.dataset.src !== want) { bg.dataset.src = want; bg.src = want; bg.muted = true; }
+    bg.playbackRate = v.speed || 1;
+    if (bg.currentTime < v.start - 0.05 || bg.currentTime > v.start + (v.len || 1e9)) { try { bg.currentTime = v.start; } catch { /* pas prêt */ } }
+    bg.play().catch(() => {});
+    return;
+  }
+  const key = `vc:${promo.bg.token}:${v.start}:${v.len}:${v.speed}`;
+  if (bg.dataset.src === key) return;
+  bg.dataset.src = key;
+  bg.playbackRate = 1;
+  prFetch('vclip', { token: promo.bg.token, vis: { ...v } }, key, 'Aperçu du visuel…')
+    .then((m) => { if (bg.dataset.src === key) { bg.src = m.url; bg.muted = true; bg.play().catch(() => {}); } })
+    .catch((e) => { if (bg.dataset.src === key) bg.dataset.src = ''; prErr(e); });
+}
+function promoBgLoop() {
+  const bg = $('#prBg');
+  if (!bg || !pcBridge() || !promo.bg) return;
+  const v = promo.vis;
+  const end = v.start + (v.len || 1e9);
+  if (bg.currentTime >= end - 0.03 || bg.currentTime < v.start - 0.3) bg.currentTime = v.start;
 }
 function promoNow() { const a = $('#prAudio'); return a && !a.paused ? a.currentTime - promo.start : (promo.lastT || 0); }
 function promoTick(once) {
@@ -10114,16 +10351,23 @@ function renderPromoExport() {
         try {
           const lines = promo.lines.filter((l) => l.t.trim()).map((l) => ({ t: l.t.trim(), s: l.s, e: l.e }));
           promo.result = await prCall('render', { audio: promo.audio.token, bg: promo.bg.token, start: promo.start, dur: promo.dur, lines,
-            style: promo.style, pos: promo.pos, scale: promo.scale, title: promo.audio.title }, 'Création de la vidéo…');
+            style: promo.style, pos: promo.pos, scale: promo.scale, title: promo.audio.title, visual: { ...promo.vis } }, 'Création de la vidéo…');
           renderPromoExport();
-          toast('Vidéo prête : dans le dossier Promo de tes projets');
+          toast(pcBridge() ? 'Vidéo prête : dans le dossier Promo de tes projets' : 'Vidéo prête sur ton PC : récupère-la sur ce téléphone');
         } catch (e) { prErr(e); }
       } }, icon('down'), 'Créer la vidéo (1080x1920)'),
       h('span', { class: 'hint' }, ok ? `${promo.dur} s · ${promo.lines.length} lignes` : 'Son, paroles et visuel d’abord.')),
-    r ? h('div', { class: 'pr-result' },
+    r && pcBridge() ? h('div', { class: 'pr-result' },
       h('video', { src: prUrl(r.token), controls: true, playsinline: true, preload: 'metadata' }),
       h('div', {}, h('b', {}, r.name), h('p', { class: 'hint' }, r.path),
-        h('button', { type: 'button', class: 'ghost', onclick: () => prCall('reveal', { token: r.token }).catch(prErr) }, 'Montrer dans le dossier'))) : null);
+        h('button', { type: 'button', class: 'ghost', onclick: () => prCall('reveal', { token: r.token }).catch(prErr) }, 'Montrer dans le dossier'))) : null,
+    r && !pcBridge() ? h('div', { class: 'pr-result' },
+      r.media ? h('video', { src: r.media.url, controls: true, playsinline: true, preload: 'metadata' }) : null,
+      h('div', {}, h('b', {}, r.name), h('p', { class: 'hint' }, `Gardée sur ton PC : ${r.path}`),
+        r.media ? h('button', { type: 'button', class: 'primary', onclick: () => prSave(r.media, r.name).catch(prErr) }, icon('down'), isNative() ? 'Enregistrer dans la galerie' : 'Télécharger')
+          : h('button', { type: 'button', class: 'primary', 'data-busy': '1', onclick: async () => {
+            try { r.media = await prFetch('media', { token: r.token, kind: 'video' }, `vid:${r.token}`, 'La vidéo arrive sur ce téléphone…'); renderPromoExport(); } catch (e) { prErr(e); }
+          } }, icon('down'), 'Récupérer la vidéo sur ce téléphone'))) : null);
   renderPromoJob();
 }
 
