@@ -1,0 +1,35 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { alignText, linesFromWords, textWords, lyricGlue } from '../src/core/lyrics.js';
+
+const heard = "elle veut que j'la capte sous la lune on fais des billets".split(' ').map((w, i) => ({ w, s: i * 0.4, e: i * 0.4 + 0.3 }));
+const text = "[Couplet]\nOuais ouais\nElle veut que j'la capte, sous la lune\nOn fait des billets, on compte jamais\nLe reste c'est pour plus tard";
+
+test('paroles collées : la partie chantée est retrouvée et datée', () => {
+  const { words, q } = alignText(heard, text);
+  assert.deepEqual(words.map((w) => w.w), "Elle veut que j'la capte, sous la lune On fait des billets,".split(' '));
+  assert.ok(q > 0.9);
+  assert.equal(words[8].s, 3.2);
+  assert.ok(!linesFromWords(words).some((l) => l.t.includes('lune On')));
+});
+
+test('mot raté par Whisper : placé entre ses voisins', () => {
+  const { words } = alignText(heard.filter((w) => w.w !== 'sous'), text);
+  const sous = words.find((w) => w.w === 'sous');
+  assert.ok(sous.s >= 1.9 && sous.s <= 2.4);
+});
+
+test('texte sans rapport : refusé (peu de mots retrouvés)', () => {
+  assert.ok(alignText(heard, 'rien à voir du tout avec ce morceau').q < 0.3);
+});
+
+test('lignes [Refrain] ignorées, ponctuation isolée collée au mot', () => {
+  assert.deepEqual(textWords('[Refrain]\nça va ?\n(x2)').map((w) => w.w), ['ça', 'va?']);
+});
+
+test('jamais un petit mot seul en fin de ligne', () => {
+  const ws = 'je suis dans la ville avec mes gars de la zone ce soir'.split(' ').map((w, i) => ({ w, s: i * 0.3, e: i * 0.3 + 0.25, g: 0 }));
+  const lines = linesFromWords(ws, 'court');
+  for (const l of lines.slice(0, -1)) assert.ok(!lyricGlue(l.t.split(' ').pop()), l.t);
+  assert.ok(lines.every((l, i) => i === 0 || l.s >= lines[i - 1].s));
+});

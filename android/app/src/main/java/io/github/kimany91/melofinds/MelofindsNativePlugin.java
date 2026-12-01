@@ -185,8 +185,10 @@ public class MelofindsNativePlugin extends Plugin {
         String b64 = call.getString("b64", "");
         String name = call.getString("name", "promo.mp4").replaceAll("[^\\w .()\\[\\]#-]", "_");
         if (name.length() > 120) name = name.substring(0, 120);
-        if (!name.toLowerCase().endsWith(".mp4")) name = name + ".mp4";
+        boolean webm = name.toLowerCase().endsWith(".webm");  // vidéo faite sur le téléphone (navigateur sans MP4)
+        if (!webm && !name.toLowerCase().endsWith(".mp4")) name = name + ".mp4";
         final String fname = name;
+        final String mime = webm ? "video/webm" : "video/mp4";
         LAN.submit(() -> {
             try {
                 byte[] data = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
@@ -194,7 +196,7 @@ public class MelofindsNativePlugin extends Plugin {
                 if (Build.VERSION.SDK_INT >= 29) {
                     android.content.ContentValues v = new android.content.ContentValues();
                     v.put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, fname);
-                    v.put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+                    v.put(android.provider.MediaStore.Video.Media.MIME_TYPE, mime);
                     v.put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Melofinds");
                     android.content.ContentResolver cr = getContext().getContentResolver();
                     Uri uri = cr.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);

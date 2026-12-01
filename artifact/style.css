@@ -368,13 +368,15 @@ body.mobile .verify-btn { margin-left: auto; padding: 9px; border-radius: 8px; }
 body.mobile .nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; margin: 0; justify-content: space-around;
   padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-  padding-left: max(10px, env(safe-area-inset-left, 0px)); padding-right: max(10px, env(safe-area-inset-right, 0px));
+  padding-left: max(4px, env(safe-area-inset-left, 0px)); padding-right: max(4px, env(safe-area-inset-right, 0px)); gap: 0;
   background: var(--panel); border-top: 1px solid var(--line);
 }
 /* le flou de l'en-tête ferait de lui le repère de la barre fixe du bas */
 body.mobile .top { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--bg); }
-body.mobile .nav-item { flex: 1; flex-direction: column; gap: 3px; font-size: 11.5px; padding: 6px 4px; }
-body.mobile .nav-item svg { width: 21px; height: 21px; }
+/* jusqu'à 7 onglets : chacun prend la même part, le libellé ne dépasse jamais */
+body.mobile .nav-item { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 4px; font-size: 10.5px; letter-spacing: -.1px; padding: 6px 1px; }
+body.mobile .nav-item span:not(.nav-lg) { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.mobile .nav-item svg { width: 21px; height: 21px; flex: none; }
 body.mobile .nav-item.active { background: none; color: var(--accent); }
 body.mobile .nav-item .dot { right: calc(50% - 24px); }
 body.mobile main { padding-block: 4px calc(96px + env(safe-area-inset-bottom, 0px)); }

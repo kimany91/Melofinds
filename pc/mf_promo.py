@@ -1346,7 +1346,8 @@ class Service:
             audio = self.path_of(args.get("audio"), AUDIO_EXT)
             vocals = self.path_of(args["vocals"], AUDIO_EXT) if args.get("vocals") else None
             return transcribe(audio, float(args.get("start") or 0), float(args.get("dur") or 0) or None, vocals, progress,
-                              quality=args.get("quality"), title=str(args.get("title") or "")[:80], text=str(args.get("text") or "")[:20000])
+                              quality=args.get("quality"), title=str(args.get("title") or "")[:80], text=str(args.get("text") or "")[:20000],
+                              mode=str(args.get("mode") or "court") if str(args.get("mode") or "") in MODES else "court")
         if cmd == "render":
             audio = self.path_of(args.get("audio"), AUDIO_EXT)
             bg = self.path_of(args.get("bg"), VIDEO_EXT)

@@ -26,6 +26,7 @@ const MODULES = [
   'src/core/usedby.js',
   'src/core/prodname.js',
   'src/core/prodtags.js',
+  'src/core/lyrics.js',
   'src/youtube/demo.js',
 ];
 

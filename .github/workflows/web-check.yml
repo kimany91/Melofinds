@@ -8,6 +8,7 @@ on:
       - 'artifact/**'
       - 'src/**'
       - 'test/**'
+      - 'scripts/**'
       - '.github/workflows/web-check.yml'
   workflow_dispatch:
 
@@ -27,3 +28,26 @@ jobs:
           node-version: '22'
       - name: Tests du moteur (licences, recherche, analyse BPM / clé du son)
         run: npm test
+
+  # L'onglet Promo sans PC, dans un vrai navigateur : Whisper dans la page (modèle téléchargé),
+  # paroles écrites / collées et vidéo créée sur place.
+  promo-telephone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Outils (voix de synthèse, ffmpeg, navigateur)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.56.1
+          npx playwright install --with-deps chromium > /dev/null
+      - name: Promo sur le téléphone (Whisper web + vidéo)
+        run: |
+          node scripts/build-artifact.mjs
+          (cd docs && python3 -m http.server 8080 --bind 127.0.0.1 > /dev/null 2>&1 &)
+          sleep 2
+          node scripts/ci-promo-phone.mjs "$RUNNER_TEMP/promo-phone"

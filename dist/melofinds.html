@@ -374,13 +374,15 @@ body.mobile .verify-btn { margin-left: auto; padding: 9px; border-radius: 8px; }
 body.mobile .nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; margin: 0; justify-content: space-around;
   padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-  padding-left: max(10px, env(safe-area-inset-left, 0px)); padding-right: max(10px, env(safe-area-inset-right, 0px));
+  padding-left: max(4px, env(safe-area-inset-left, 0px)); padding-right: max(4px, env(safe-area-inset-right, 0px)); gap: 0;
   background: var(--panel); border-top: 1px solid var(--line);
 }
 /* le flou de l'en-tête ferait de lui le repère de la barre fixe du bas */
 body.mobile .top { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--bg); }
-body.mobile .nav-item { flex: 1; flex-direction: column; gap: 3px; font-size: 11.5px; padding: 6px 4px; }
-body.mobile .nav-item svg { width: 21px; height: 21px; }
+/* jusqu'à 7 onglets : chacun prend la même part, le libellé ne dépasse jamais */
+body.mobile .nav-item { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 4px; font-size: 10.5px; letter-spacing: -.1px; padding: 6px 1px; }
+body.mobile .nav-item span:not(.nav-lg) { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.mobile .nav-item svg { width: 21px; height: 21px; flex: none; }
 body.mobile .nav-item.active { background: none; color: var(--accent); }
 body.mobile .nav-item .dot { right: calc(50% - 24px); }
 body.mobile main { padding-block: 4px calc(96px + env(safe-area-inset-bottom, 0px)); }
@@ -1185,11 +1187,11 @@ body.mobile .chan-txt b { font-size: 17px; }
 <header class="top">
   <button type="button" class="brand" id="brand" aria-label="Accueil Melofinds"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>Melofinds</span></button>
   <nav class="nav" role="tablist" aria-label="Sections">
-    <button class="nav-item active" type="button" data-view="search" role="tab"><svg><use href="#i-search"/></svg><span>Rechercher</span></button>
+    <button class="nav-item active" type="button" data-view="search" role="tab"><svg><use href="#i-search"/></svg><span class="nav-lg">Rechercher</span><span class="nav-sm">Chercher</span></button>
     <button class="nav-item" type="button" data-view="saved" role="tab"><svg><use href="#i-heart"/></svg><span>Favoris</span><em class="dot" id="savedDot" hidden></em></button>
-    <button class="nav-item" type="button" data-view="history" role="tab"><svg><use href="#i-clock"/></svg><span>Historique</span></button>
+    <button class="nav-item" type="button" data-view="history" role="tab"><svg><use href="#i-clock"/></svg><span class="nav-lg">Historique</span><span class="nav-sm">Récents</span></button>
     <button class="nav-item" type="button" data-view="recs" role="tab" id="navRecs" hidden><svg><use href="#i-mic"/></svg><span>Recs</span></button>
-    <button class="nav-item" type="button" data-view="phone" role="tab" id="navPhone" hidden><svg><use href="#i-phone"/></svg><span>Téléphone</span></button>
+    <button class="nav-item" type="button" data-view="phone" role="tab" id="navPhone" hidden><svg><use href="#i-phone"/></svg><span class="nav-lg">Téléphone</span><span class="nav-sm">Mobile</span></button>
     <button class="nav-item" type="button" data-view="pc" role="tab" id="navPc" hidden><svg><use href="#i-down"/></svg><span class="nav-lg">File d’attente</span><span class="nav-sm">File</span><em class="dot" id="pcNavDot" hidden></em></button>
     <button class="nav-item" type="button" data-view="promo" role="tab" id="navPromo" hidden><svg><use href="#i-spark"/></svg><span>Promo</span></button>
   </nav>
@@ -1269,7 +1271,7 @@ body.mobile .chan-txt b { font-size: 17px; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 01/12/2026 à 09:39</p>
+    <p class="build-stamp">Version du 01/12/2026 à 10:35</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -3988,6 +3990,192 @@ function prodTags({ title = '', description = '', bpm = null } = {}) {
   if (n >= 150 && !out.includes(MOODS.fast.label) && !out.includes(MOODS.slow.label)) add(MOODS.fast.label);
   if (n > 0 && n <= 85 && !out.includes(MOODS.slow.label) && !out.includes(MOODS.fast.label)) add(MOODS.slow.label);
   return out.slice(0, 10);
+}
+
+
+// ===== src/core/lyrics.js =====
+// Paroles → sous-titres (même logique que Melofinds PC, mf_promo.py) : utilisé quand la vidéo
+// Promo se fait sur le téléphone. Mots datés → lignes logiques (jamais deux phrases dans une
+// ligne, durées régulières, jamais un petit mot seul en fin de ligne) ; paroles collées alignées
+// sur les mots entendus (chaque mot de ton texte prend le moment où tu le dis).
+
+const LYRIC_GLUE = new Set(`le la les l' un une des du de d' au aux à a en dans sur sous pour par avec sans chez vers entre et ou mais donc
+ni car que qu' qui quoi dont où je j' tu il elle on nous vous ils elles me m' te t' se s' ne n' mon ma mes ton ta tes son sa ses
+notre nos votre vos leur leurs ce c' cet cette ces y si comme quand plus très trop pas the a an to of and or but in on at for
+with my your his her our their i you we they is are was it that this tout tous toute toutes chaque même quelques`.split(/\s+/));
+const LYRIC_STARTERS = new Set(`avec mais et quand pour dans sur sous comme parce puisque alors donc ou si sans depuis pendant chez vers
+que qui où dont moi toi lui eux but and when because cause if with so then`.split(/\s+/));
+const LYRIC_MODES = {
+  deux: { label: '2 mots', words: 2, chars: 16, target: 0.55, min: 0.3 },
+  court: { label: 'Phrases courtes', words: 4, chars: 24, target: 1.0, min: 0.5 },
+  phrase: { label: 'Phrase entière', words: 8, chars: 38, target: 2.0, min: 0.8 },
+};
+
+const lyrBare = (w) => String(w || '').toLowerCase().replace(/’/g, "'").replace(/[^\p{L}\p{N}']/gu, '');
+
+function lyricGlue(word) {
+  const w = lyrBare(word);
+  if (!w || w.endsWith("'") || LYRIC_GLUE.has(w)) return true;
+  const parts = w.split("'").filter(Boolean);
+  return parts.length > 1 && parts.every((p) => LYRIC_GLUE.has(`${p}'`) || LYRIC_GLUE.has(p));
+}
+
+// durée probable d'un mot dit (rap) : sert à repérer les respirations
+const lyrSay = (w) => 0.06 + 0.055 * String(w.w || '').replace(/[^\p{L}\p{N}_]/gu, '').length;
+
+function lyrPhrases(words) {
+  const out = [];
+  let cur = [];
+  for (const w of words) {
+    if (cur.length) {
+      const prev = cur[cur.length - 1];
+      const gap = w.s - (prev.s + lyrSay(prev));
+      if (w.g !== prev.g || /[.!?;:…,]$/.test(prev.w) || gap > 0.6) { out.push(cur); cur = []; }
+    }
+    cur.push(w);
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+function lyrSplit(ph, m) {
+  const n = ph.length;
+  const ends = ph.map((w, i) => (i + 1 < n ? ph[i + 1].s : w.s + Math.max(lyrSay(w), 0.25)));
+  const best = [0, ...Array(n).fill(Infinity)];
+  const back = Array(n + 1).fill(0);
+  for (let i = 1; i <= n; i++) {
+    for (let j = Math.max(0, i - m.words * 2); j < i; j++) {
+      const chunk = ph.slice(j, i);
+      const k = i - j;
+      const text = chunk.map((x) => x.w).join(' ');
+      if (k > m.words + 1 || (text.length > m.chars + 6 && k > 1)) continue;
+      const dur = ends[i - 1] - chunk[0].s;
+      let cost = ((dur - m.target) / m.target) ** 2 + 0.35;
+      if (k > m.words || text.length > m.chars) cost += 1.5;
+      if (dur < m.min) cost += (3.0 * (m.min - dur)) / m.min + 1.0;
+      if (i < n && lyricGlue(chunk[k - 1].w)) cost += 4.0;
+      if (k === 1 && chunk[0].w.replace(/[^\p{L}\p{N}_]/gu, '').length <= 3 && n > 1) cost += 1.5;
+      if (i < n && LYRIC_STARTERS.has(ph[i].w.toLowerCase().replace(/[^\p{L}\p{N}_]/gu, ''))) cost -= 0.6;
+      if (i < n) {
+        const gap = ph[i].s - (chunk[k - 1].s + lyrSay(chunk[k - 1]));
+        if (gap > 0.2) cost -= Math.min(0.8, gap);
+        if (/,$/.test(chunk[k - 1].w)) cost -= 0.5;
+      }
+      if (best[j] + cost < best[i]) { best[i] = best[j] + cost; back[i] = j; }
+    }
+  }
+  const cuts = [];
+  for (let i = n; i > 0; i = back[i]) cuts.push([back[i], i]);
+  return cuts.reverse().map(([a, b]) => ph.slice(a, b));
+}
+
+const lyrR2 = (x) => Math.round(x * 100) / 100;
+
+/** Mots datés [{w, s, e, g}] → lignes [{t, s, e}] (pas de trou sauf vrai silence > hold s). */
+function linesFromWords(words, mode = 'court', hold = 1.2) {
+  const m = LYRIC_MODES[mode] || LYRIC_MODES.court;
+  const groups = [];
+  for (const ph of lyrPhrases(words.filter((w) => w.w))) groups.push(...lyrSplit(ph, m));
+  return groups.map((g, k) => {
+    const s = g[0].s;
+    const last = g[g.length - 1].s + Math.max(lyrSay(g[g.length - 1]), 0.25);
+    const nxt = k + 1 < groups.length ? groups[k + 1][0].s : null;
+    const e = nxt != null && nxt - last <= hold ? nxt : last + 0.3;
+    const t = g.map((x) => x.w).join(' ').replace(/\s+/g, ' ').trim().replace(/[,;:.…]+$/, '');
+    return { t, s: lyrR2(s), e: lyrR2(Math.max(e, s + 0.3)) };
+  });
+}
+
+// ---------- paroles collées
+const lyricKey = (w) => String(w || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Texte collé → mots (avec leur ponctuation) ; g = numéro de la ligne. « [Refrain] », « (x2) » ignorés. */
+function textWords(text) {
+  const out = [];
+  String(text || '').replace(/\r/g, '').split('\n').forEach((raw, li) => {
+    const line = /^\s*[[(].*?[\])]\s*$/.test(raw) ? '' : raw;
+    for (const tok of line.match(/\S+/g) || []) {
+      const k = lyricKey(tok);
+      if (k) out.push({ w: tok.slice(0, 40), k, g: li });
+      else if (out.length && out[out.length - 1].g === li) out[out.length - 1].w = (out[out.length - 1].w + tok).slice(0, 40);
+    }
+  });
+  return out;
+}
+
+function lyrRatio(a, b) {  // ressemblance de deux mots (comme difflib : 2 × communs / total)
+  const n = a.length;
+  const m = b.length;
+  const d = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) d[i][j] = a[i - 1] === b[j - 1] ? d[i - 1][j - 1] + 1 : Math.max(d[i - 1][j], d[i][j - 1]);
+  return (2 * d[n][m]) / (n + m || 1);
+}
+function lyricSim(a, b) {
+  if (a === b) return 1;
+  if (!a || !b) return 0;
+  if (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a))) return 0.8;
+  return lyrRatio(a, b);
+}
+
+/** Mots entendus (datés) + tes paroles → { words: tes mots datés, q: part des mots entendus retrouvés }. */
+function alignText(heard, text) {
+  const T = textWords(text);
+  const R = heard.map((w) => ({ ...w, k: lyricKey(w.w) })).filter((w) => w.k);
+  const n = R.length;
+  const m = T.length;
+  if (!n || !m) return { words: [], q: 0 };
+  const GAP_R = -1.0;
+  const GAP_T = -0.6;
+  const H = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
+  const B = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
+  for (let i = 1; i <= n; i++) {
+    H[i][0] = H[i - 1][0] + GAP_R; B[i][0] = 2;
+    for (let j = 1; j <= m; j++) {
+      const sim = lyricSim(R[i - 1].k, T[j - 1].k);
+      const d = H[i - 1][j - 1] + (sim >= 0.6 ? 2 * sim : -1);
+      const u = H[i - 1][j] + GAP_R;
+      const l = H[i][j - 1] + GAP_T;
+      const b = Math.max(d, u, l);
+      H[i][j] = b;
+      B[i][j] = b === d ? 1 : b === u ? 2 : 3;
+    }
+  }
+  let j = 0;
+  for (let x = 1; x <= m; x++) if (H[n][x] > H[n][j]) j = x;  // le texte peut continuer après l'extrait
+  const pairs = new Map();
+  let i = n;
+  while (i > 0 && j > 0) {
+    const b = B[i][j];
+    if (b === 1) { pairs.set(j - 1, i - 1); i--; j--; } else if (b === 2) i--; else j--;
+  }
+  if (!pairs.size) return { words: [], q: 0 };
+  const lo = Math.min(...pairs.keys());
+  const hi = Math.max(...pairs.keys());
+  const out = [];
+  let good = 0;
+  for (let t = lo; t <= hi; t++) {
+    const w = { w: T[t].w, g: T[t].g };
+    if (pairs.has(t)) {
+      const r = R[pairs.get(t)];
+      w.s = lyrR2(r.s); w.e = lyrR2(r.e);
+      if (lyricSim(r.k, T[t].k) >= 0.6) good++;
+    }
+    out.push(w);
+  }
+  for (let k = 0; k < out.length;) {  // mots ratés : répartis entre leurs voisins (selon leur longueur)
+    if (out[k].s != null) { k++; continue; }
+    const a = k;
+    while (k < out.length && out[k].s == null) k++;
+    let t0 = a > 0 ? out[a - 1].e : out[k].s - 0.25 * (k - a);
+    let t1 = k < out.length ? out[k].s : t0 + 0.25 * (k - a);
+    if (t0 > t1) [t0, t1] = [t1, t0];
+    const lens = out.slice(a, k).map((x) => Math.max(1, x.w.length));
+    const tot = lens.reduce((x, y) => x + y, 0);
+    let acc = 0;
+    out.slice(a, k).forEach((x, q) => { x.s = lyrR2(t0 + ((t1 - t0) * acc) / tot); acc += lens[q]; x.e = lyrR2(t0 + ((t1 - t0) * acc) / tot); });
+  }
+  out.forEach((x) => { x.s = lyrR2(Math.max(0, x.s)); });
+  return { words: out, q: good / Math.max(1, out.length, R.length) };
 }
 
 
@@ -9801,7 +9989,81 @@ const promo = {
   tags: local.get('promoTags', ['#rap', '#rapfr', '#spotify']), keepTags: local.get('promoKeepTags', true) !== false,
   accounts: local.get('promoAccounts', null), raf: 0, cur: -1,
   text: local.get('promoText', ''), vis: { start: 0, len: null, speed: 1 }, vdur: 0,
+  mode: local.get('promoMode', 'court'), asrModel: local.get('promoAsr', 'leger'), localVisuals: [],
 };
+// Où ça se fait : dans le logiciel → le PC ; ailleurs → ce téléphone (par défaut), ou le PC relié au choix
+const promoPcOk = () => Boolean(pcBridge()) || prRemoteOk();
+function promoEngine() {
+  if (pcBridge()) return 'pc';
+  return prRemoteOk() && local.get('promoEngine', 'phone') === 'pc' ? 'pc' : 'phone';
+}
+function promoStep(text, pct) {
+  if (!promo.job) promo.job = { cmd: 'local', text, pct };
+  promo.job.text = text || promo.job.text;
+  promo.job.pct = pct;
+  renderPromoJob();
+}
+async function promoRunLocal(label, fn) {
+  promo.job = { cmd: 'local', text: label, pct: null };
+  renderPromoJob();
+  try { return await fn(); } finally { promo.job = null; renderPromoJob(); }
+}
+function mediaDur(url, kind) {
+  return new Promise((resolve) => {
+    const m = document.createElement(kind === 'video' ? 'video' : 'audio');
+    m.preload = 'metadata';
+    m.muted = true;
+    m.onloadedmetadata = () => resolve(Number.isFinite(m.duration) ? Math.round(m.duration * 100) / 100 : 0);
+    m.onerror = () => resolve(0);
+    m.src = url;
+  });
+}
+async function videoPoster(url) {
+  try {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+    await once(v, 'loadedmetadata');
+    v.currentTime = Math.min(0.5, (v.duration || 1) / 2);
+    await once(v, 'seeked');
+    const c = document.createElement('canvas');
+    c.width = 180; c.height = 320;
+    drawCover(c.getContext('2d'), 180, 320, v);
+    return c.toDataURL('image/jpeg', 0.7);
+  } catch { return ''; }
+}
+// Fichier de ce téléphone utilisé sur le PC (moteur « PC ») : envoyé une seule fois
+async function prOnPc(item, kind) {
+  if (item.token) return item.token;
+  if (!item.blob) throw new Error('Fichier introuvable : choisis-le à nouveau');
+  promo.job = { cmd: 'upload', text: 'Envoi au PC…', pct: 0 };
+  renderPromoJob();
+  try { const r = await prUpload(item.blob, kind); item.token = r.token; if (r.file && kind === 'video') item.pcFile = r.file; return r.token; } finally { promo.job = null; renderPromoJob(); }
+}
+// Ton son pour le moteur du téléphone : ton fichier, sinon la copie légère reçue du PC
+async function promoAudioBlob(a) {
+  if (a.blob) return a.blob;
+  if (a.token) return (await prFetch('preview', { token: a.token }, `pv:${a.token}`, 'Ton son arrive sur ce téléphone…')).blob;
+  throw new Error('Choisis d’abord ton son');
+}
+function renderPromoEngine() {
+  const el = $('#prEngine');
+  if (!el) return;
+  el.hidden = Boolean(pcBridge());
+  if (pcBridge()) return;
+  const eng = promoEngine();
+  const set = (k) => { local.set('promoEngine', k); promo.result = null; renderPromoAll(); };
+  prFill(el,
+    h('div', { class: 'pr-row' }, h('b', {}, 'Ça se fait'),
+      h('div', { class: 'seg' },
+        h('button', { type: 'button', class: `seg-btn${eng === 'phone' ? ' active' : ''}`, onclick: () => set('phone') }, 'Sur ce téléphone'),
+        prRemoteOk() ? h('button', { type: 'button', class: `seg-btn${eng === 'pc' ? ' active' : ''}`, onclick: () => set('pc') }, 'Sur mon PC (plus précis)') : null)),
+    h('p', { class: 'hint' }, eng === 'phone'
+      ? (prRemoteOk() ? 'Tout se fait ici, sans ton PC. Il sert juste à piocher dans tes projets FL et tes visuels si tu veux.' : 'Tout se fait ici, sans PC. Relie ton PC (onglet File) seulement si tu veux piocher dans tes projets FL.')
+      : 'Ton PC écrit les paroles avec son gros modèle (et ta voix séparée du beat) puis crée la vidéo ; tes fichiers de ce téléphone lui sont envoyés.'),
+    eng === 'phone' ? h('div', { class: 'pr-row' }, h('span', { class: 'hint' }, 'Écoute des paroles :'),
+      h('div', { class: 'seg' }, Object.entries(ASR_MODELS).map(([k, m]) => h('button', { type: 'button', class: `seg-btn${promo.asrModel === k ? ' active' : ''}`,
+        onclick: () => { promo.asrModel = k; local.set('promoAsr', k); renderPromoEngine(); } }, `${m.label} (${m.size})`)))) : null);
+}
 const prFill = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const pcBridge = () => (typeof window.mfPc === 'object' && window.mfPc ? window.mfPc : null);
 const prUrl = (token) => pcBridge()?.url(token) || '';
@@ -9910,6 +10172,235 @@ async function prUpload(file, kind) {
   }
   return prCall('upload', { uid, of, name: file.name || (kind === 'video' ? 'video.mp4' : 'son.wav'), kind });
 }
+// ===== Promo sur le téléphone, sans PC =====
+// Les paroles : Whisper tourne dans le navigateur (transformers.js, modèle téléchargé une fois puis
+// gardé par le navigateur), dans un fil à part pour que l'appli reste fluide. La vidéo : dessinée
+// image par image (canvas 1080x1920, mêmes styles que le PC) et enregistrée avec ton son.
+const ASR_LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.1/dist/transformers.min.js';
+const ASR_MODELS = {
+  leger: { id: 'onnx-community/whisper-base_timestamped', label: 'Léger', size: '~80 Mo' },
+  precis: { id: 'onnx-community/whisper-small_timestamped', label: 'Précis', size: '~250 Mo' },
+};
+const PHONE_SHIFT = 0;  // décalage mesuré des mots (CI) : à ajuster si Whisper web est en retard
+const ASR_WORKER_SRC = `
+let pipe = null, cur = '';
+self.onmessage = async (e) => {
+  const { id, model, audio, language } = e.data;
+  try {
+    const T = await import('${ASR_LIB}');
+    T.env.allowLocalModels = false;
+    if (!pipe || cur !== model) {
+      const progress_callback = (p) => { if (p && p.status === 'progress') self.postMessage({ id, type: 'dl', file: p.file, loaded: p.loaded || 0, total: p.total || 0 }); };
+      let last = null;
+      for (const dtype of [{ encoder_model: 'q8', decoder_model_merged: 'q8' }, 'fp32']) {
+        try { pipe = await T.pipeline('automatic-speech-recognition', model, { dtype, device: 'wasm', progress_callback }); last = null; break; } catch (err) { last = err; }
+      }
+      if (last) throw last;
+      cur = model;
+    }
+    self.postMessage({ id, type: 'run' });
+    const out = await pipe(audio, { language, task: 'transcribe', return_timestamps: 'word', ...(audio.length > 16000 * 29 ? { chunk_length_s: 30, stride_length_s: 5 } : {}) });
+    self.postMessage({ id, type: 'done', chunks: out.chunks || [], text: out.text || '' });
+  } catch (err) { self.postMessage({ id, type: 'err', msg: String((err && err.message) || err) }); }
+};`;
+const asr = { worker: null, jobs: new Map() };
+function asrWorker() {
+  if (asr.worker) return asr.worker;
+  const w = new Worker(URL.createObjectURL(new Blob([ASR_WORKER_SRC], { type: 'text/javascript' })), { type: 'module' });
+  w.onmessage = (e) => { const j = asr.jobs.get(e.data.id); if (j) j(e.data); };
+  w.onerror = (e) => { for (const j of asr.jobs.values()) j({ type: 'err', msg: e.message || 'Whisper indisponible' }); };
+  asr.worker = w;
+  return w;
+}
+// Ton son → 16 kHz mono (l'extrait choisi) pour Whisper
+async function decodeExtract(blob, start, dur, rate = 16000) {
+  const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = new AC(1, rate, rate);
+  const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+  const a = Math.max(0, Math.floor(start * rate));
+  const b = Math.min(buf.length, Math.floor((start + dur) * rate));
+  const out = new Float32Array(Math.max(0, b - a));
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < out.length; i++) out[i] += d[a + i] / buf.numberOfChannels;
+  }
+  return { samples: out, total: buf.duration };
+}
+async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'leger', onStep } = {}) {
+  const step = onStep || (() => {});
+  step('Lecture de ton son…', null);
+  const { samples } = await decodeExtract(blob, start, dur);
+  const id = randHex(6);
+  const files = {};
+  const res = await new Promise((resolve, reject) => {
+    asr.jobs.set(id, (m) => {
+      if (m.type === 'dl') {
+        files[m.file] = [m.loaded, m.total];
+        const v = Object.values(files);
+        const tot = v.reduce((x, y) => x + y[1], 0);
+        step(`Téléchargement de Whisper (une seule fois, ${ASR_MODELS[model].size})…`, tot ? Math.round((v.reduce((x, y) => x + y[0], 0) / tot) * 100) : null);
+      } else if (m.type === 'run') step('Écoute des paroles sur ce téléphone…', null);
+      else if (m.type === 'done') { asr.jobs.delete(id); resolve(m); } else if (m.type === 'err') { asr.jobs.delete(id); reject(new Error(`Whisper sur ce téléphone : ${m.msg}`.slice(0, 260))); }
+    });
+    asrWorker().postMessage({ id, model: (ASR_MODELS[model] || ASR_MODELS.leger).id, audio: samples, language: 'french' }, [samples.buffer]);
+  });
+  let words = (res.chunks || []).map((c) => ({ w: String(c.text || '').trim(), s: Math.max(0, Number(c.timestamp?.[0]) - PHONE_SHIFT), e: Number(c.timestamp?.[1] ?? c.timestamp?.[0]) + 0.01, g: 0 }))
+    .filter((w) => w.w && Number.isFinite(w.s) && w.s < dur && !/amara\.org|sous-titr|merci d'avoir regard|abonnez-vous/i.test(w.w));
+  words.forEach((w) => { if (!(w.e > w.s)) w.e = w.s + 0.25; w.s = Math.round(w.s * 100) / 100; w.e = Math.round(Math.min(dur, w.e) * 100) / 100; });
+  let aligned = null;
+  if (String(text || '').trim()) {
+    const r = alignText(words, text);
+    if (!r.words.length || r.q < 0.3) throw new Error('Tes paroles ne correspondent pas à cet extrait : vérifie le début choisi, ou laisse le champ vide pour les écrire automatiquement');
+    aligned = { retrouves: Math.round(r.q * 100) / 100, mots: r.words.length };
+    words = r.words;
+  }
+  return { words, lines: linesFromWords(words, mode), aligned };
+}
+
+// --- la vidéo, dessinée sur ce téléphone
+const PROMO_STYLES = {
+  impact: { font: 'Anton', weight: 400, size: 150, outline: 7, shadow: 3, kase: 'upper', spacing: 1 },
+  pixel: { font: 'Silkscreen', weight: 700, size: 72, outline: 6, shadow: 0, kase: 'lower', spacing: 0 },
+  bold: { font: 'Archivo Black', weight: 400, size: 92, outline: 6, shadow: 2, kase: '', spacing: 0 },
+};
+function promoWrap(g, text, maxW) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    const t = cur ? `${cur} ${w}` : w;
+    if (cur && g.measureText(t).width > maxW) { lines.push(cur); cur = w; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  if (lines.length === 2) {  // deux lignes équilibrées (comme les sous-titres de la vidéo du PC)
+    const all = words;
+    let best = null;
+    for (let k = 1; k < all.length; k++) {
+      const a = all.slice(0, k).join(' ');
+      const b = all.slice(k).join(' ');
+      const wa = g.measureText(a).width;
+      const wb = g.measureText(b).width;
+      if (wa <= maxW && wb <= maxW && (!best || Math.abs(wa - wb) < best[0])) best = [Math.abs(wa - wb), [a, b]];
+    }
+    if (best) return best[1];
+  }
+  return lines;
+}
+function drawPromoSub(g, W, H, text, style, pos, scale, pop = 1) {
+  const st = PROMO_STYLES[style] || PROMO_STYLES.impact;
+  const size = st.size * Math.max(0.6, Math.min(1.6, Number(scale) || 1));
+  const t = st.kase === 'upper' ? text.toUpperCase() : st.kase === 'lower' ? text.toLowerCase() : text;
+  g.save();
+  g.font = `${st.weight} ${size}px "${st.font}"`;
+  try { g.letterSpacing = `${st.spacing}px`; } catch { /* ancien navigateur */ }
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  const lines = promoWrap(g, t, W - 180);
+  const lh = size * 1.18;
+  const block = lh * lines.length;
+  const top = pos === 'bas' ? H - 430 - block : pos === 'haut' ? 360 : H / 2 - block / 2;
+  const cy = top + block / 2;
+  g.translate(W / 2, cy);
+  g.scale(pop, pop);
+  lines.forEach((ln, i) => {
+    const y = -block / 2 + lh * (i + 0.5);
+    if (st.shadow) { g.fillStyle = 'rgba(0,0,0,.53)'; g.lineWidth = st.outline * 2; g.strokeStyle = 'rgba(0,0,0,.53)'; g.strokeText(ln, st.shadow, y + st.shadow); g.fillText(ln, st.shadow, y + st.shadow); }
+    g.lineWidth = st.outline * 2;
+    g.strokeStyle = '#000';
+    g.strokeText(ln, 0, y);
+    g.fillStyle = '#fff';
+    g.fillText(ln, 0, y);
+  });
+  g.restore();
+}
+function drawCover(g, W, H, v) {
+  const vw = v.videoWidth || W;
+  const vh = v.videoHeight || H;
+  const k = Math.max(W / vw, H / vh);
+  const w = vw * k;
+  const h2 = vh * k;
+  g.drawImage(v, (W - w) / 2, (H - h2) / 2, w, h2);
+}
+function recorderMime() {
+  for (const m of ['video/mp4;codecs=avc1.42E028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']) {
+    try { if (window.MediaRecorder?.isTypeSupported?.(m)) return m; } catch { /* suivant */ }
+  }
+  return '';
+}
+const once = (el, ev) => new Promise((resolve, reject) => { el.addEventListener(ev, resolve, { once: true }); el.addEventListener('error', () => reject(new Error('Visuel illisible sur ce téléphone')), { once: true }); });
+async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title }, onStep) {
+  const step = onStep || (() => {});
+  const mime = recorderMime();
+  if (!mime || !HTMLCanvasElement.prototype.captureStream) throw new Error('Ce navigateur ne sait pas créer de vidéo : utilise l’appli, Chrome, ou ton PC');
+  const st = PROMO_STYLES[style] || PROMO_STYLES.impact;
+  try { await document.fonts.load(`${st.weight} 100px "${st.font}"`); } catch { /* police du système */ }
+  const W = 1080;
+  const H = 1920;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'; v.src = bgUrl;
+  await once(v, 'loadedmetadata');
+  const vs = Math.max(0, Math.min(Number(vis?.start) || 0, (v.duration || 1) - 0.3));
+  const vlen = vis?.len ? Number(vis.len) : (v.duration || 1) - vs;
+  v.currentTime = vs;
+  await once(v, 'seeked');
+  v.playbackRate = Number(vis?.speed) || 1;
+  step('Préparation de ton son…', null);
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  const buf = await ac.decodeAudioData(await audioBlob.arrayBuffer());
+  const dest = ac.createMediaStreamDestination();
+  const src = ac.createBufferSource();
+  src.buffer = buf;
+  const gain = ac.createGain();
+  src.connect(gain).connect(dest);
+  const stream = new MediaStream([...cv.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8e6, audioBitsPerSecond: 192e3 });
+  const parts = [];
+  rec.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
+  const stopped = new Promise((resolve) => { rec.onstop = resolve; });
+  const clean = lines.filter((l) => String(l.t || '').trim());
+  const frame = (t) => {
+    if (v.currentTime >= vs + vlen - 0.04 || v.ended) { try { v.currentTime = vs; v.play().catch(() => {}); } catch { /* boucle */ } }
+    drawCover(g, W, H, v);
+    const l = clean.find((x) => t >= x.s && t < x.e);
+    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, t - l.s < 0.09 ? 1.12 - ((t - l.s) / 0.09) * 0.12 : 1);
+  };
+  frame(0);
+  if (ac.state === 'suspended') await ac.resume();
+  await v.play().catch(() => {});
+  rec.start(1000);
+  const t0 = ac.currentTime + 0.08;
+  gain.gain.setValueAtTime(0, t0);
+  gain.gain.linearRampToValueAtTime(1, t0 + 0.03);
+  gain.gain.setValueAtTime(1, t0 + Math.max(0.05, dur - 0.4));
+  gain.gain.linearRampToValueAtTime(0, t0 + dur);
+  src.start(t0, start, dur);
+  await new Promise((resolve) => {
+    let last = -1;
+    const tick = () => {
+      const t = ac.currentTime - t0;
+      if (t >= dur) { resolve(); return; }
+      frame(Math.max(0, t));
+      const pct = Math.round((Math.max(0, t) / dur) * 100);
+      if (pct !== last) { last = pct; step('Création de la vidéo sur ce téléphone (garde l’écran allumé)…', pct); }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  rec.stop();
+  await stopped;
+  v.pause();
+  ac.close().catch(() => {});
+  const type = mime.split(';')[0];
+  const blob = new Blob(parts, { type });
+  if (!blob.size) throw new Error('Vidéo vide : réessaie en gardant l’écran allumé');
+  const name = `${String(title || 'promo').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'promo'} - promo.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
+  return { blob, url: URL.createObjectURL(blob), name, mime: type };
+}
+
 // Vidéo finie → téléphone (galerie Films/Melofinds dans l'appli, téléchargement sur le site)
 async function prSave(media, name) {
   if (isNative() && nativeYt.saveMedia) {
@@ -9945,21 +10436,15 @@ window.addEventListener('mfpc-ready', promoInit);
 function renderPromo() {
   const root = $('#promoRoot');
   if (!root) return;
-  if (!pcBridge() && !prRemoteOk()) {
-    delete root.dataset.built;
-    prFill(root, h('div', { class: 'pr-card' }, h('h3', {}, 'Relie d’abord ton PC'),
-      h('p', { class: 'muted' }, 'Promo utilise Melofinds PC : il écrit les paroles de ton son (mot à mot, Whisper) et crée la vidéo. Relie ce téléphone ou ce navigateur à ton PC, puis reviens ici.'),
-      h('div', { class: 'pr-row' }, h('button', { type: 'button', class: 'primary', onclick: () => openPcSetup() }, icon('down'), 'Relier mon PC'))));
-    return;
-  }
   if (root.dataset.built) { renderPromoAll(); return; }
-  if (!pcBridge() && !promo.hello) {
+  if (!pcBridge() && prRemoteOk() && !promo.hello) {
     prCall('hello').then((r) => { promo.hello = r; if (!promo.accounts) promo.accounts = (r.accounts || []).slice(); renderPromoAll(); }).catch(prErr);
   }
   root.dataset.built = '1';
   prFill(root, 
     h('div', { class: 'pr-cols' },
       h('div', { class: 'pr-steps' },
+        h('div', { class: 'pr-card', id: 'prEngine' }),
         h('div', { class: 'pr-card', id: 'prSound' }), h('div', { class: 'pr-card', id: 'prLyrics' }),
         h('div', { class: 'pr-card', id: 'prVisual' }), h('div', { class: 'pr-card', id: 'prStyle' }),
         h('div', { class: 'pr-card', id: 'prExport' }), h('div', { class: 'pr-card', id: 'prDesc' })),
@@ -9978,10 +10463,12 @@ function renderPromo() {
   $('#prAudio').addEventListener('pause', () => { $('#prBg').pause(); syncPromoPlay(); });
   $('#prAudio').addEventListener('play', syncPromoPlay);
   renderPromoAll();
-  prCall('projects').then((p) => { promo.projects = p || []; renderPromoSound(); }).catch(() => { promo.projects = []; renderPromoSound(); });
-  prCall('visuals').then((v) => { promo.visuals = v || []; renderPromoVisual(); }).catch(() => { promo.visuals = []; renderPromoVisual(); });
+  if (promoPcOk()) {  // tes projets FL et tes visuels du PC (facultatif)
+    prCall('projects').then((p) => { promo.projects = p || []; renderPromoSound(); }).catch(() => { promo.projects = []; renderPromoSound(); });
+    prCall('visuals').then((v) => { promo.visuals = v || []; renderPromoVisual(); }).catch(() => { promo.visuals = []; renderPromoVisual(); });
+  } else { promo.projects = []; promo.visuals = []; }
 }
-function renderPromoAll() { renderPromoSound(); renderPromoLyrics(); renderPromoVisual(); renderPromoStyle(); renderPromoExport(); renderPromoDesc(); renderPromoPreview(); }
+function renderPromoAll() { renderPromoEngine(); renderPromoSound(); renderPromoLyrics(); renderPromoVisual(); renderPromoStyle(); renderPromoExport(); renderPromoDesc(); renderPromoPreview(); }
 
 function renderPromoJob() {
   const el = $('#prJob');
@@ -9999,10 +10486,10 @@ function setPromoAudio(a) {
   promo.result = null;
   promo.desc = null;
   promo.start = Math.min(promo.start, Math.max(0, (a.dur || 0) - promo.dur));
-  if (a.dur == null) prCall('info', { token: a.token }).then((r) => { if (promo.audio === a) { a.dur = r.dur; renderPromoSound(); } }).catch(() => {});
+  if (a.dur == null && a.token) prCall('info', { token: a.token }).then((r) => { if (promo.audio === a) { a.dur = r.dur; renderPromoSound(); } }).catch(() => {});
   const au = $('#prAudio');
   if (pcBridge()) au.src = prUrl(a.token);
-  else if (a.local) au.src = a.local;  // ton son envoyé depuis ce téléphone : déjà là
+  else if (a.local) au.src = a.local;  // ton son de ce téléphone : déjà là
   else {
     au.removeAttribute('src');
     prFetch('preview', { token: a.token }, `pv:${a.token}`, 'Ton son arrive sur ce téléphone…')
@@ -10021,15 +10508,12 @@ function chooseLocalFile(accept) {
 }
 async function prPick(kind) {
   if (pcBridge()) return prCall('pick', { kind }, kind === 'video' ? 'Ajout de ta vidéo…' : null);
+  // un fichier de ce téléphone : il reste ici (envoyé au PC seulement si tu choisis « Sur mon PC »)
   const f = await chooseLocalFile(kind === 'video' ? 'video/*,.mp4,.mov,.webm,.mkv' : 'audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aac');
   if (!f) return null;
-  promo.job = { cmd: 'upload', text: 'Envoi au PC…', pct: 0 };
-  renderPromoJob();
-  try {
-    const r = await prUpload(f, kind);
-    if (kind === 'audio' && r) r.local = URL.createObjectURL(f);
-    return r;
-  } finally { promo.job = null; renderPromoJob(); }
+  const url = URL.createObjectURL(f);
+  if (kind === 'audio') return { local: url, blob: f, title: f.name.replace(/\.[^.]+$/, '').slice(0, 120), dur: await mediaDur(url, 'audio'), voice: true };
+  return { local: url, blob: f, file: `tel:${randHex(6)}`, name: f.name, user: '', thumb_data: await videoPoster(url) };
 }
 function renderPromoSound() {
   const el = $('#prSound');
@@ -10053,7 +10537,7 @@ function renderPromoSound() {
         h('div', { class: 'seg' }, PROMO_DURS.map((d) => h('button', { type: 'button', class: `seg-btn${promo.dur === d ? ' active' : ''}`, onclick: () => {
           promo.dur = d; if (promo.lines.length) promo.lines = promo.lines.filter((l) => l.s < d); renderPromoAll();
         } }, `${d} s`)))),
-      h('div', { class: 'pr-voc' }, promo.vocals
+      promoEngine() !== 'pc' ? null : h('div', { class: 'pr-voc' }, promo.vocals
         ? [h('span', {}, 'Voix seule : ', h('b', {}, promo.vocals.title)), h('button', { type: 'button', class: 'link', onclick: () => { promo.vocals = null; renderPromoSound(); } }, 'Retirer')]
         : h('button', { type: 'button', class: 'link', onclick: async () => {
           try { const v = await prPick('audio'); if (v) { promo.vocals = v; renderPromoSound(); } } catch (e) { prErr(e); }
@@ -10077,12 +10561,18 @@ function renderPromoSound() {
       const i = $('#prSound input[type=search]');
       if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
     } });
+  const pickBtn = h('button', { type: 'button', class: pcBridge() ? 'ghost' : 'primary', 'data-busy': '1', onclick: async () => {
+    try { const f = await prPick('audio'); if (f) setPromoAudio({ ...f, voice: true }); } catch (e) { prErr(e); }
+  } }, icon('plus'), pcBridge() ? 'Autre fichier…' : 'Choisir un son sur ce téléphone');
+  if (!promoPcOk()) {  // pas de PC relié : tes sons de ce téléphone
+    prFill(el, head, h('p', { class: 'hint' }, 'Choisis ton son (la version avec ta voix) : .wav, .mp3, .m4a…'), h('div', { class: 'pr-row' }, pickBtn),
+      h('p', { class: 'hint' }, 'Tes projets FL du PC peuvent aussi apparaître ici : relie ton PC (onglet File). C’est facultatif.'));
+    return;
+  }
   prFill(el, head,
     h('p', { class: 'hint' }, 'Choisis la version de ton son (le .wav avec ta voix) : les paroles seront écrites à partir d’elle.'),
-    h('div', { class: 'pr-row' }, search, h('button', { type: 'button', class: 'ghost', 'data-busy': '1', onclick: async () => {
-      try { const f = await prPick('audio'); if (f) setPromoAudio({ ...f, voice: true }); } catch (e) { prErr(e); }
-    } }, icon('plus'), pcBridge() ? 'Autre fichier…' : 'Envoyer un son de ce téléphone…')),
-    pcBridge() ? null : h('p', { class: 'hint' }, 'Ou choisis un son de tes projets FL ci-dessous (il reste sur le PC, ton téléphone en reçoit une copie légère pour l’écouter).'),
+    h('div', { class: 'pr-row' }, search, pickBtn),
+    pcBridge() ? null : h('p', { class: 'hint' }, 'Ou un son de tes projets FL ci-dessous (ton téléphone en reçoit une copie légère).'),
     promo.projects == null ? h('p', { class: 'hint' }, 'Lecture de tes projets FL…')
       : h('div', { class: 'pr-projs' }, cards.length ? cards : h('p', { class: 'hint' }, q ? 'Aucun projet trouvé.' : 'Aucun son dans tes projets FL.')),
     promo.projects && list.length > 60 && !promo.more ? h('button', { type: 'button', class: 'link', onclick: () => { promo.more = true; renderPromoSound(); } }, `Voir les ${list.length} projets`) : null,
@@ -10101,12 +10591,21 @@ function normLines() {
 async function promoTranscribe() {
   if (!promo.audio) return;
   try {
-    if (!promo.hello) promo.hello = await prCall('hello');
-    const rd = promo.hello?.ready || {};
-    if (!rd.model || !rd.whisper) { promo.hello.ready = await prCall('prepare', {}, 'Installation du moteur de paroles sur le PC (une seule fois, ~3 Go)…'); }
     const text = String(promo.text || '').trim();
-    const r = await prCall('transcribe', { audio: promo.audio.token, vocals: promo.vocals?.token, start: promo.start, dur: promo.dur, title: promo.audio.title, text },
-      text ? 'Placement de tes paroles…' : 'Écoute des paroles…');
+    let r;
+    if (promoEngine() === 'phone') {
+      const a = promo.audio;
+      r = await promoRunLocal('Lecture de ton son…', async () => transcribeOnPhone(await promoAudioBlob(a), promo.start, promo.dur,
+        { mode: promo.mode, text, model: promo.asrModel, onStep: promoStep }));
+    } else {
+      if (!promo.hello) promo.hello = await prCall('hello');
+      const rd = promo.hello?.ready || {};
+      if (!rd.model || !rd.whisper) { promo.hello.ready = await prCall('prepare', {}, 'Installation du moteur de paroles sur le PC (une seule fois, ~3 Go)…'); }
+      const audio = await prOnPc(promo.audio, 'audio');
+      const vocals = promo.vocals ? await prOnPc(promo.vocals, 'audio') : undefined;
+      r = await prCall('transcribe', { audio, vocals, start: promo.start, dur: promo.dur, title: promo.audio.title, text, mode: promo.mode },
+        text ? 'Placement de tes paroles…' : 'Écoute des paroles…');
+    }
     promo.lines = (r.lines || []).map((l) => ({ ...l }));
     normLines();
     promo.result = null;
@@ -10141,9 +10640,12 @@ function renderPromoLyrics() {
           local.set('promoText', promo.text);
           if (had !== Boolean(promo.text.trim())) { const b = $('#prGo'); if (b) b.lastChild.textContent = promoGoLabel(); }
         } }, promo.text || ''),
+      h('div', { class: 'pr-row' }, h('span', { class: 'hint' }, 'Découpage'),
+        h('div', { class: 'seg' }, Object.entries(LYRIC_MODES).map(([k, m]) => h('button', { type: 'button', class: `seg-btn${promo.mode === k ? ' active' : ''}`,
+          onclick: () => { promo.mode = k; local.set('promoMode', k); renderPromoLyrics(); } }, m.label)))),
       h('div', { class: 'pr-row' },
         h('button', { type: 'button', class: 'primary', id: 'prGo', 'data-busy': '1', onclick: promoTranscribe }, icon('mic'), h('span', {}, promoGoLabel())),
-        h('span', { class: 'hint' }, 'Whisper, sur ton PC : chaque phrase arrive au moment exact où tu la dis.'))],
+        h('span', { class: 'hint' }, promoEngine() === 'phone' ? 'Whisper, sur ce téléphone : chaque phrase arrive au moment où tu la dis.' : 'Whisper, sur ton PC : chaque phrase arrive au moment exact où tu la dis.'))],
     rows.length ? h('div', { class: 'pr-lines' }, rows) : null,
     promo.audio ? h('button', { type: 'button', class: 'link', onclick: () => {
       const last = promo.lines[promo.lines.length - 1];
@@ -10169,14 +10671,15 @@ async function promoUseIg(url) {
 function renderPromoVisual() {
   const el = $('#prVisual');
   if (!el) return;
-  const cards = (promo.visuals || []).map((v) => {
+  const cards = [...promo.localVisuals, ...(promo.visuals || [])].map((v) => {
     const vid = h('video', { muted: true, loop: true, playsinline: true, preload: 'none', poster: v.thumb_data || (v.thumb ? prUrl(v.thumb) : null) });
     const card = h('button', { type: 'button', class: `pr-vcard${promo.bg?.file === v.file ? ' on' : ''}`, title: v.user ? `@${v.user}` : v.name,
       onclick: () => promoChooseVisual(v),
       onpointerenter: () => { if (!pcBridge()) return; if (!vid.src) vid.src = prUrl(v.token); vid.muted = true; vid.play().catch(() => {}); },
-      onpointerleave: () => vid.pause() }, vid, h('span', { class: 'pr-vuser' }, v.user ? `@${v.user}` : 'Ma vidéo'));
+      onpointerleave: () => vid.pause() }, vid, h('span', { class: 'pr-vuser' }, v.user ? `@${v.user}` : v.local ? 'Ce téléphone' : 'Ma vidéo'));
     const del = h('span', { class: 'pr-vdel', role: 'button', title: 'Retirer', onclick: async (e) => {
       e.stopPropagation();
+      if (v.local) { promo.localVisuals = promo.localVisuals.filter((x) => x !== v); if (promo.bg === v) promo.bg = null; renderPromoAll(); return; }
       try { await prCall('visual.remove', { file: v.file }); promo.visuals = promo.visuals.filter((x) => x.file !== v.file); if (promo.bg?.file === v.file) promo.bg = null; renderPromoAll(); } catch (er) { prErr(er); }
     } }, icon('x'));
     card.append(del);
@@ -10188,16 +10691,22 @@ function renderPromoVisual() {
     h('h3', {}, h('span', { class: 'pr-n' }, '3'), 'Le visuel'),
     promo.igUrl ? h('div', { class: 'pr-ig' }, h('span', {}, 'Vidéo ouverte dans Instagram'),
       h('button', { type: 'button', class: 'primary', 'data-busy': '1', onclick: () => promoUseIg(promo.igUrl) }, icon('down'), 'Utiliser cette vidéo')) : null,
-    h('div', { class: 'pr-vgrid' }, promo.visuals == null ? h('p', { class: 'hint' }, 'Chargement…') : cards.length ? cards : h('p', { class: 'hint' }, 'Tes visuels s’afficheront ici.')),
+    h('div', { class: 'pr-vgrid' }, promo.visuals == null && promoPcOk() ? h('p', { class: 'hint' }, 'Chargement…') : cards.length ? cards : h('p', { class: 'hint' }, 'Tes visuels s’afficheront ici.')),
     promo.bg ? promoCutBox() : null,
     h('div', { class: 'pr-row' },
       h('button', { type: 'button', class: 'ghost', 'data-busy': '1', onclick: async () => {
-        try { const v = await prPick('video'); if (v) { promo.visuals = [v, ...(promo.visuals || [])]; promoChooseVisual(v); } } catch (e) { prErr(e); }
-      } }, icon('plus'), pcBridge() ? 'Ma vidéo…' : 'Envoyer une vidéo de ce téléphone…'),
-      h('form', { class: 'pr-inline', onsubmit: (e) => { e.preventDefault(); if (linkIn.value.trim()) promoUseIg(linkIn.value.trim()); } }, linkIn,
-        h('button', { type: 'submit', class: 'ghost', 'data-busy': '1' }, 'Utiliser'))),
+        try {
+          const v = await prPick('video');
+          if (!v) return;
+          if (v.local) promo.localVisuals = [v, ...promo.localVisuals]; else promo.visuals = [v, ...(promo.visuals || [])];
+          promoChooseVisual(v);
+        } catch (e) { prErr(e); }
+      } }, icon('plus'), pcBridge() ? 'Ma vidéo…' : 'Choisir une vidéo sur ce téléphone'),
+      promoPcOk() ? h('form', { class: 'pr-inline', onsubmit: (e) => { e.preventDefault(); if (linkIn.value.trim()) promoUseIg(linkIn.value.trim()); } }, linkIn,
+        h('button', { type: 'submit', class: 'ghost', 'data-busy': '1' }, 'Utiliser')) : null),
     h('p', { class: 'hint' }, pcBridge() ? 'Comptes de visualizers : ouvre-en un, choisis une vidéo, puis « Utiliser cette vidéo ». Le nom du compte est mis dans la description.'
-      : 'Comptes de visualizers : ouvre-en un dans Instagram, copie le lien d’une vidéo et colle-le au-dessus. Le nom du compte est mis dans la description.'),
+      : promoPcOk() ? 'Comptes de visualizers : ouvre-en un dans Instagram, copie le lien d’une vidéo et colle-le au-dessus (ton PC la télécharge). Le nom du compte est mis dans la description.'
+        : 'Comptes de visualizers : ouvre-en un dans Instagram, enregistre la vidéo sur ton téléphone, puis « Choisir une vidéo sur ce téléphone ». Pense à mettre @le_compte dans la description.'),
     h('div', { class: 'pr-acc' }, promoAccounts().map((u) => h('div', { class: 'pr-acard' },
       h('span', { class: 'pr-av' }, u[0].toUpperCase()), h('b', {}, `@${u}`),
       pcBridge() ? h('button', { type: 'button', class: 'ghost sm', onclick: () => prCall('ig.open', { user: u }).catch(prErr) }, 'Voir ses vidéos')
@@ -10219,7 +10728,9 @@ function promoChooseVisual(v) {
   promo.vis = { start: 0, len: null, speed: 1 };
   promo.vdur = 0;
   renderPromoAll();
-  prCall('info', { token: v.token }).then((r) => { if (promo.bg === v) { promo.vdur = Number(r.dur) || 0; renderPromoVisual(); } }).catch(() => {});
+  const got = (d) => { if (promo.bg === v) { promo.vdur = Number(d) || 0; renderPromoVisual(); } };
+  if (v.local) mediaDur(v.local, 'video').then(got);
+  else prCall('info', { token: v.token }).then((r) => got(r.dur)).catch(() => {});
 }
 function promoCutBox() {
   const vd = promo.vdur;
@@ -10280,8 +10791,10 @@ function renderPromoPreview() {
 function promoBgSource(bg) {
   if (!promo.bg) { if (bg.dataset.src) { bg.dataset.src = ''; bg.removeAttribute('src'); } return; }
   const v = promo.vis;
-  if (pcBridge()) {
-    const want = prUrl(promo.bg.token);
+  const full = pcBridge() ? prUrl(promo.bg.token) : promo.bg.local;  // la vidéo entière est là : partie rejouée ici
+  bg.dataset.full = full ? '1' : '';
+  if (full) {
+    const want = full;
     if (bg.dataset.src !== want) { bg.dataset.src = want; bg.src = want; bg.muted = true; }
     bg.playbackRate = v.speed || 1;
     if (bg.currentTime < v.start - 0.05 || bg.currentTime > v.start + (v.len || 1e9)) { try { bg.currentTime = v.start; } catch { /* pas prêt */ } }
@@ -10298,7 +10811,7 @@ function promoBgSource(bg) {
 }
 function promoBgLoop() {
   const bg = $('#prBg');
-  if (!bg || !pcBridge() || !promo.bg) return;
+  if (!bg || bg.dataset.full !== '1' || !promo.bg) return;
   const v = promo.vis;
   const end = v.start + (v.len || 1e9);
   if (bg.currentTime >= end - 0.03 || bg.currentTime < v.start - 0.3) bg.currentTime = v.start;
@@ -10350,18 +10863,38 @@ function renderPromoExport() {
       h('button', { type: 'button', class: 'primary', 'data-busy': '1', disabled: !ok || Boolean(promo.job), onclick: async () => {
         try {
           const lines = promo.lines.filter((l) => l.t.trim()).map((l) => ({ t: l.t.trim(), s: l.s, e: l.e }));
-          promo.result = await prCall('render', { audio: promo.audio.token, bg: promo.bg.token, start: promo.start, dur: promo.dur, lines,
+          if (promoEngine() === 'phone') {  // dessinée et enregistrée ici
+            const a = promo.audio;
+            const v = promo.bg;
+            const media = await promoRunLocal('Préparation…', async () => {
+              const audioBlob = await promoAudioBlob(a);
+              const bgUrl = v.local || (await prFetch('media', { token: v.token, kind: 'video' }, `vfull:${v.token}`, 'Le visuel arrive sur ce téléphone…')).url;
+              promoStep('Création de la vidéo sur ce téléphone…', 0);
+              return renderOnPhone({ audioBlob, start: promo.start, dur: promo.dur, lines, bgUrl, vis: { ...promo.vis }, style: promo.style, pos: promo.pos, scale: promo.scale, title: a.title }, promoStep);
+            });
+            promo.result = { phone: true, name: media.name, media };
+            renderPromoExport();
+            toast('Vidéo prête : enregistre-la');
+            return;
+          }
+          const audio = await prOnPc(promo.audio, 'audio');
+          const bgTok = await prOnPc(promo.bg, 'video');
+          promo.result = await prCall('render', { audio, bg: bgTok, start: promo.start, dur: promo.dur, lines,
             style: promo.style, pos: promo.pos, scale: promo.scale, title: promo.audio.title, visual: { ...promo.vis } }, 'Création de la vidéo…');
           renderPromoExport();
           toast(pcBridge() ? 'Vidéo prête : dans le dossier Promo de tes projets' : 'Vidéo prête sur ton PC : récupère-la sur ce téléphone');
         } catch (e) { prErr(e); }
-      } }, icon('down'), 'Créer la vidéo (1080x1920)'),
+      } }, icon('down'), promoEngine() === 'phone' ? 'Créer la vidéo ici (1080x1920)' : 'Créer la vidéo (1080x1920)'),
       h('span', { class: 'hint' }, ok ? `${promo.dur} s · ${promo.lines.length} lignes` : 'Son, paroles et visuel d’abord.')),
     r && pcBridge() ? h('div', { class: 'pr-result' },
       h('video', { src: prUrl(r.token), controls: true, playsinline: true, preload: 'metadata' }),
       h('div', {}, h('b', {}, r.name), h('p', { class: 'hint' }, r.path),
         h('button', { type: 'button', class: 'ghost', onclick: () => prCall('reveal', { token: r.token }).catch(prErr) }, 'Montrer dans le dossier'))) : null,
-    r && !pcBridge() ? h('div', { class: 'pr-result' },
+    r && r.phone ? h('div', { class: 'pr-result' },
+      h('video', { src: r.media.url, controls: true, playsinline: true, preload: 'metadata' }),
+      h('div', {}, h('b', {}, r.name), h('p', { class: 'hint' }, r.media.mime === 'video/mp4' ? 'Vidéo MP4, prête pour TikTok et Reels.' : 'Vidéo WebM (ce navigateur ne sait pas faire de MP4) : TikTok et Reels l’acceptent.'),
+        h('button', { type: 'button', class: 'primary', onclick: () => prSave(r.media, r.name).catch(prErr) }, icon('down'), isNative() ? 'Enregistrer dans la galerie' : 'Télécharger'))) : null,
+    r && !r.phone && !pcBridge() ? h('div', { class: 'pr-result' },
       r.media ? h('video', { src: r.media.url, controls: true, playsinline: true, preload: 'metadata' }) : null,
       h('div', {}, h('b', {}, r.name), h('p', { class: 'hint' }, `Gardée sur ton PC : ${r.path}`),
         r.media ? h('button', { type: 'button', class: 'primary', onclick: () => prSave(r.media, r.name).catch(prErr) }, icon('down'), isNative() ? 'Enregistrer dans la galerie' : 'Télécharger')
