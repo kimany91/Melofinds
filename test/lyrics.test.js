@@ -42,3 +42,11 @@ test('bords mal compris (« Et » pour « elle ») : tes mots gardés', () => {
   assert.deepEqual(words.slice(-3).map((w) => w.w), ['jusqu', 'au', 'matin']);
   assert.ok(!words.some((w) => w.w === 'refrain'));
 });
+
+test('début de ligne pas entendu du tout : gardé, placé juste avant', () => {
+  const h = 'veut que je reste avec'.split(' ').map((w, i) => ({ w, s: 1.3 + i * 0.3, e: 1.55 + i * 0.3 }));
+  const { words } = alignText(h, 'elle veut que je reste avec\nautre chose');
+  assert.equal(words[0].w, 'elle');
+  assert.ok(words[0].s < 1.3 && words[0].s >= 0.9, String(words[0].s));
+  assert.ok(!words.some((w) => w.w === 'autre'));
+});

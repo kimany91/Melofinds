@@ -2929,6 +2929,12 @@ class PromoDepuisLeTelephone(unittest.TestCase):
         self.assertEqual(ws[0]["w"], "elle")
         self.assertEqual([w["w"] for w in ws[-3:]], ["jusqu", "au", "matin"])
         self.assertNotIn("refrain", [w["w"] for w in ws])
+        h2 = [{"w": w, "s": 1.3 + i * 0.3, "e": 1.55 + i * 0.3} for i, w in enumerate("veut que je reste avec".split())]
+        ws2, _ = PM.align_text(h2, "elle veut que je reste avec\nautre chose")
+        self.assertEqual(ws2[0]["w"], "elle")  # début de ligne pas entendu : gardé, juste avant
+        self.assertTrue(0.9 <= ws2[0]["s"] < 1.3)
+        h3 = [dict(w, s=w["s"] - 1.25, e=w["e"] - 1.25) for w in h2]
+        self.assertEqual(PM.align_text(h3, "elle veut que je reste avec")[0][0]["w"], "veut")  # pas la place : extrait coupé
 
     def test_commandes_autorisees_seulement(self):
         r = self.PR.PromoRemote()

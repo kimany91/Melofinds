@@ -165,6 +165,10 @@ export function alignText(heard, text) {
   hi = Math.min(m - 1, hi + Math.min(n - 1 - rLast, 3));
   for (let t = lo; t < lo0; t++) if (rFirst - (lo0 - t) >= 0) pairs.set(t, rFirst - (lo0 - t));
   for (let t = hi0 + 1; t <= hi; t++) if (rLast + (t - hi0) < n) pairs.set(t, rLast + (t - hi0));
+  // début de ligne que Whisper n'a pas entendu du tout (« elle » avant « veut… ») : gardé, placé
+  // juste avant, s'il y a la place (sinon l'extrait commence au milieu de la ligne)
+  const room = R[pairs.get(lo)].s;
+  while (lo > 0 && T[lo - 1].g === T[lo].g && lo0 - lo < 3 && room >= 0.25 * (lo0 - lo + 1)) lo--;
   const out = [];
   let good = 0;
   for (let t = lo; t <= hi; t++) {

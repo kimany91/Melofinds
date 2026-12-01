@@ -526,6 +526,11 @@ def align_text(heard, text):
         pairs[t] = r_first - (lo0 - t)
     for t in range(hi0 + 1, hi + 1):
         pairs[t] = r_last + (t - hi0)
+    # début de ligne que Whisper n'a pas entendu du tout (« elle » avant « veut… ») : gardé, placé
+    # juste avant, s'il y a la place (sinon l'extrait commence au milieu de la ligne)
+    room = R[pairs[lo]]["s"]
+    while lo > 0 and T[lo - 1]["g"] == T[lo]["g"] and lo0 - lo < 3 and room >= 0.25 * (lo0 - lo + 1):
+        lo -= 1
     out = []
     good = 0
     for t in range(lo, hi + 1):
