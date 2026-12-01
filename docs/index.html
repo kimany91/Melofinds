@@ -1291,7 +1291,7 @@ body.mobile .chan-txt b { font-size: 17px; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 01/12/2026 à 10:46</p>
+    <p class="build-stamp">Version du 01/12/2026 à 10:49</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -4169,8 +4169,18 @@ function alignText(heard, text) {
     if (b === 1) { pairs.set(j - 1, i - 1); i--; j--; } else if (b === 2) i--; else j--;
   }
   if (!pairs.size) return { words: [], q: 0 };
-  const lo = Math.min(...pairs.keys());
-  const hi = Math.max(...pairs.keys());
+  let lo = Math.min(...pairs.keys());
+  let hi = Math.max(...pairs.keys());
+  // bords de l'extrait : mots entendus avant le 1er mot retrouvé (ou après le dernier) = tes mots
+  // juste avant (ou après) mal compris par Whisper (« Et » pour « elle ») : gardés
+  const rFirst = pairs.get(lo);
+  const rLast = pairs.get(hi);
+  const lo0 = lo;
+  const hi0 = hi;
+  lo = Math.max(0, lo - Math.min(rFirst, 3));
+  hi = Math.min(m - 1, hi + Math.min(n - 1 - rLast, 3));
+  for (let t = lo; t < lo0; t++) if (rFirst - (lo0 - t) >= 0) pairs.set(t, rFirst - (lo0 - t));
+  for (let t = hi0 + 1; t <= hi; t++) if (rLast + (t - hi0) < n) pairs.set(t, rLast + (t - hi0));
   const out = [];
   let good = 0;
   for (let t = lo; t <= hi; t++) {
@@ -10009,7 +10019,7 @@ const promo = {
   tags: local.get('promoTags', ['#rap', '#rapfr', '#spotify']), keepTags: local.get('promoKeepTags', true) !== false,
   accounts: local.get('promoAccounts', null), raf: 0, cur: -1,
   text: local.get('promoText', ''), vis: { start: 0, len: null, speed: 1 }, vdur: 0,
-  mode: local.get('promoMode', 'court'), asrModel: local.get('promoAsr', 'leger'), localVisuals: [],
+  mode: local.get('promoMode', 'court'), asrModel: local.get('promoAsr', 'precis') === 'leger' ? 'leger' : 'precis', localVisuals: [],
 };
 // Où ça se fait : dans le logiciel → le PC ; ailleurs → ce téléphone (par défaut), ou le PC relié au choix
 const promoPcOk = () => Boolean(pcBridge()) || prRemoteOk();
@@ -10197,11 +10207,13 @@ async function prUpload(file, kind) {
 // gardé par le navigateur), dans un fil à part pour que l'appli reste fluide. La vidéo : dessinée
 // image par image (canvas 1080x1920, mêmes styles que le PC) et enregistrée avec ton son.
 const ASR_LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.1/dist/transformers.min.js';
+// Mesuré (CI, voix française posée sur un beat, 27 mots) : « Précis » 27/27 mots justes,
+// « Léger » 16/27. Les deux datent les mots ~0,09 s en retard : corrigé.
 const ASR_MODELS = {
-  leger: { id: 'onnx-community/whisper-base_timestamped', label: 'Léger', size: '~80 Mo' },
   precis: { id: 'onnx-community/whisper-small_timestamped', label: 'Précis', size: '~250 Mo' },
+  leger: { id: 'onnx-community/whisper-base_timestamped', label: 'Léger', size: '~80 Mo' },
 };
-const PHONE_SHIFT = 0;  // décalage mesuré des mots (CI) : à ajuster si Whisper web est en retard
+const PHONE_SHIFT = 0.08;
 const ASR_WORKER_SRC = `
 let pipe = null, cur = '';
 self.onmessage = async (e) => {
@@ -10262,7 +10274,7 @@ function cutLoops(words) {
   }
   return out;
 }
-async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'leger', onStep } = {}) {
+async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'precis', onStep } = {}) {
   const step = onStep || (() => {});
   step('Lecture de ton son…', null);
   const { samples } = await decodeExtract(blob, start, dur);
@@ -10279,7 +10291,7 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
       } else if (m.type === 'run') step('Écoute des paroles sur ce téléphone…', null);
       else if (m.type === 'done') { asr.jobs.delete(id); resolve(m); } else if (m.type === 'err') { asr.jobs.delete(id); reject(new Error(`Whisper sur ce téléphone : ${m.msg}`.slice(0, 260))); }
     });
-    asrWorker().postMessage({ id, model: (ASR_MODELS[model] || ASR_MODELS.leger).id, audio: samples, language: 'french' }, [samples.buffer]);
+    asrWorker().postMessage({ id, model: (ASR_MODELS[model] || ASR_MODELS.precis).id, audio: samples, language: 'french' }, [samples.buffer]);
   });
   let words = (res.chunks || []).map((c) => ({ w: String(c.text || '').trim(), s: Math.max(0, Number(c.timestamp?.[0]) - PHONE_SHIFT), e: Number(c.timestamp?.[1] ?? c.timestamp?.[0]) + 0.01, g: 0 }))
     .filter((w) => w.w && Number.isFinite(w.s) && w.s < Math.min(dur, real - 0.1) && !/amara\.org|sous-titr|merci d'avoir regard|abonnez-vous/i.test(w.w));

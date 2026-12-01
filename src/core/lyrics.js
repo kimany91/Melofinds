@@ -153,8 +153,18 @@ export function alignText(heard, text) {
     if (b === 1) { pairs.set(j - 1, i - 1); i--; j--; } else if (b === 2) i--; else j--;
   }
   if (!pairs.size) return { words: [], q: 0 };
-  const lo = Math.min(...pairs.keys());
-  const hi = Math.max(...pairs.keys());
+  let lo = Math.min(...pairs.keys());
+  let hi = Math.max(...pairs.keys());
+  // bords de l'extrait : mots entendus avant le 1er mot retrouvé (ou après le dernier) = tes mots
+  // juste avant (ou après) mal compris par Whisper (« Et » pour « elle ») : gardés
+  const rFirst = pairs.get(lo);
+  const rLast = pairs.get(hi);
+  const lo0 = lo;
+  const hi0 = hi;
+  lo = Math.max(0, lo - Math.min(rFirst, 3));
+  hi = Math.min(m - 1, hi + Math.min(n - 1 - rLast, 3));
+  for (let t = lo; t < lo0; t++) if (rFirst - (lo0 - t) >= 0) pairs.set(t, rFirst - (lo0 - t));
+  for (let t = hi0 + 1; t <= hi; t++) if (rLast + (t - hi0) < n) pairs.set(t, rLast + (t - hi0));
   const out = [];
   let good = 0;
   for (let t = lo; t <= hi; t++) {

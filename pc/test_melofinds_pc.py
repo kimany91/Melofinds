@@ -2923,6 +2923,12 @@ class PromoDepuisLeTelephone(unittest.TestCase):
         sous = next(w for w in words2 if w["w"] == "sous")
         self.assertTrue(1.9 <= sous["s"] <= 2.4)
         self.assertEqual(PM.align_text(heard, "rien à voir du tout avec ce morceau")[1] < 0.3, True)
+        # bords mal compris (« Et » pour « elle ») : tes mots gardés
+        h = [{"w": w, "s": 1 + i * 0.3, "e": 1.25 + i * 0.3} for i, w in enumerate("et veut que je reste avec elle tous les soirs qui vont me".split())]
+        ws, _ = PM.align_text(h, "elle veut que je reste avec elle tous les soirs jusqu au matin\nle refrain après")
+        self.assertEqual(ws[0]["w"], "elle")
+        self.assertEqual([w["w"] for w in ws[-3:]], ["jusqu", "au", "matin"])
+        self.assertNotIn("refrain", [w["w"] for w in ws])
 
     def test_commandes_autorisees_seulement(self):
         r = self.PR.PromoRemote()

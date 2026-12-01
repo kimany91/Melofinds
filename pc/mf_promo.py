@@ -518,6 +518,14 @@ def align_text(heard, text):
     if not pairs:
         return [], 0.0
     lo, hi = min(pairs), max(pairs)
+    # bords de l'extrait : des mots entendus avant le premier mot retrouvé (ou après le dernier)
+    # sont tes mots juste avant (ou après) que Whisper a mal compris (« Et » pour « elle ») : gardés
+    r_first, r_last, lo0, hi0 = pairs[lo], pairs[hi], lo, hi
+    lo, hi = max(0, lo - min(r_first, 3)), min(m - 1, hi + min(n - 1 - r_last, 3))
+    for t in range(lo, lo0):
+        pairs[t] = r_first - (lo0 - t)
+    for t in range(hi0 + 1, hi + 1):
+        pairs[t] = r_last + (t - hi0)
     out = []
     good = 0
     for t in range(lo, hi + 1):

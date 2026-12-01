@@ -33,3 +33,12 @@ test('jamais un petit mot seul en fin de ligne', () => {
   for (const l of lines.slice(0, -1)) assert.ok(!lyricGlue(l.t.split(' ').pop()), l.t);
   assert.ok(lines.every((l, i) => i === 0 || l.s >= lines[i - 1].s));
 });
+
+test('bords mal compris (« Et » pour « elle ») : tes mots gardés', () => {
+  const h = 'et veut que je reste avec elle tous les soirs qui vont me'.split(' ').map((w, i) => ({ w, s: 1 + i * 0.3, e: 1.25 + i * 0.3 }));
+  const { words } = alignText(h, 'elle veut que je reste avec elle tous les soirs jusqu au matin\nle refrain après');
+  assert.equal(words[0].w, 'elle');
+  assert.equal(words[0].s, 1);
+  assert.deepEqual(words.slice(-3).map((w) => w.w), ['jusqu', 'au', 'matin']);
+  assert.ok(!words.some((w) => w.w === 'refrain'));
+});

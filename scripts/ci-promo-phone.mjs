@@ -109,7 +109,7 @@ async function run(model) {
   return r;
 }
 try {
-  res.leger = await run('leger');
+  res.precis = await run('precis');  // le réglage par défaut
   // vidéo créée sur le téléphone (visuel de ce téléphone)
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#prVisual .pr-row button.ghost')]);
   await fc.setFiles(join(D, 'visuel.mp4'));
@@ -122,15 +122,15 @@ try {
   });
   writeFileSync(join(D, 'promo-telephone.mp4'), Buffer.from(data.split(',')[1], 'base64'));
   res.video = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height:format=duration', '-of', 'json', join(D, 'promo-telephone.mp4')]).toString();
-  try { res.precis = await run('precis'); } catch (e) { res.precis = { err: String(e.message).slice(0, 300) }; }
+  try { res.leger = await run('leger'); } catch (e) { res.leger = { err: String(e.message).slice(0, 300) }; }
 } catch (e) {
   res.err = String(e.stack || e).slice(0, 1500);
   await page.screenshot({ path: join(D, 'echec.png'), fullPage: true }).catch(() => {});
 }
 res.erreurs_page = errs.slice(0, 10);
 await browser.close();
-const L = res.leger || {};
+const L = res.precis || {};
 const vdur = Number((String(res.video || '').match(/"duration": "([\d.]+)"/) || [])[1]);
-res.ok = Boolean(L.auto?.length && L.colle_mots_ok && L.precision_colle?.moy != null && L.precision_colle.moy <= 0.35 && vdur >= 9);
+res.ok = Boolean(L.auto?.length && L.colle_mots_ok && L.precision_colle?.moy != null && L.precision_colle.moy <= 0.12 && L.mots_justes >= words.length * 0.85 && vdur >= 9);
 console.log(JSON.stringify(res, null, 1));
 process.exit(res.ok ? 0 : 1);
