@@ -10,7 +10,8 @@ import { join } from 'node:path';
 
 const D = process.argv[2] || 'promo-phone';
 mkdirSync(D, { recursive: true });
-const PHRASE = 'she wants me to catch the vibe I send the placements every night no breaks they talk but they never know the plan';
+// en français, comme les paroles de Melofinds (Whisper du téléphone écoute en français)
+const PHRASE = 'elle veut que je reste avec elle tous les soirs mais moi je suis dans le studio avec mes gars on fait des sons jusqu au matin';
 const words = PHRASE.split(' ');
 
 // ---- voix : chaque mot dit à part (espeak-ng), assemblés à des moments connus
@@ -22,7 +23,7 @@ const push = (n) => { for (let i = 0; i < n; i++) pcm.push(0); };
 push(Math.round(SR * t));
 words.forEach((w, i) => {
   const f = join(D, `w${i}.wav`);
-  execFileSync('espeak-ng', ['-v', 'en-us', '-s', '175', '-w', f, w]);
+  execFileSync('espeak-ng', ['-v', 'fr', '-s', '170', '-w', f, w]);
   const buf = readFileSync(f);
   let k = 12;  // trouve le bloc « data » du WAV
   while (k < buf.length - 8 && buf.toString('ascii', k, k + 4) !== 'data') k += 8 + buf.readUInt32LE(k + 4);
@@ -72,7 +73,7 @@ function lineErr(ls) {
   const out = [];
   let k = 0;
   for (const l of ls) {
-    const w = l.t.toLowerCase().replace(/[^\w' ]/g, '').split(' ')[0];
+    const w = l.t.toLowerCase().replace(/[^\p{L}\p{N}' ]/gu, '').split(' ')[0];
     for (let j = k; j < Math.min(k + 6, truth.length); j++) if (truth[j].w === w) { out.push(+(sec(l.s) - truth[j].s).toFixed(2)); k = j + 1; break; }
   }
   const ab = out.map(Math.abs);
@@ -86,22 +87,23 @@ async function run(model) {
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#prSound .pr-row button')]);
   await fc.setFiles(join(D, 'son.wav'));
   await page.waitForFunction(() => /au total/.test(document.querySelector('#prSound')?.textContent || ''), null, { timeout: 30000 });
-  await page.click('#prSound .seg-btn:has-text("10 s")');
+  await page.click('#prSound .seg-btn:has-text("30 s")');  // tout le passage (la voix dure moins)
   // 1) paroles écrites automatiquement
   let t0 = Date.now();
   r.toast = await job(() => page.click('#prGo'), 900000);
   r.auto_s = Math.round((Date.now() - t0) / 1000);
   r.auto = await lines();
-  const got = r.auto.map((l) => l.t.toLowerCase()).join(' ').replace(/[^\w' ]/g, '').split(/\s+/).filter(Boolean);
+  const got = r.auto.map((l) => l.t.toLowerCase()).join(' ').replace(/[^\p{L}\p{N}' ]/gu, '').split(/\s+/).filter(Boolean);
   r.mots_justes = got.filter((w) => words.map((x) => x.toLowerCase()).includes(w)).length;
   r.precision_auto = lineErr(r.auto);
   // 2) paroles collées (avec une ligne en trop au début et des retours à la ligne)
-  await page.fill('#prText', `Intro (x2)\n${[0, 6, 12, 18].map((i) => words.slice(i, i + 6).join(' ')).join('\n')}`);
+  await page.fill('#prText', `Intro (x2)\n${[0, 6, 12, 18, 24].map((i) => words.slice(i, i + 6).join(' ')).filter(Boolean).join('\n')}`);
   t0 = Date.now();
   r.toast_colle = await job(() => page.click('#prGo'), 600000);
   r.colle_s = Math.round((Date.now() - t0) / 1000);
   r.colle = await lines();
-  r.colle_mots_ok = r.colle.map((l) => l.t).join(' ').toLowerCase().replace(/[^\w' ]/g, '').split(/\s+/).join(' ') === PHRASE.toLowerCase();
+  r.colle_texte = r.colle.map((l) => l.t).join(' ').toLowerCase().replace(/[^\p{L}\p{N}' ]/gu, '').split(/\s+/).join(' ');
+  r.colle_mots_ok = r.colle_texte === PHRASE.toLowerCase();
   r.precision_colle = lineErr(r.colle);
   return r;
 }
@@ -127,6 +129,7 @@ try {
 res.erreurs_page = errs.slice(0, 10);
 await browser.close();
 const L = res.leger || {};
-res.ok = Boolean(L.auto?.length && L.colle_mots_ok && L.precision_colle?.moy != null && L.precision_colle.moy <= 0.35 && /"duration": "(9|10)\./.test(res.video || ''));
+const vdur = Number((String(res.video || '').match(/"duration": "([\d.]+)"/) || [])[1]);
+res.ok = Boolean(L.auto?.length && L.colle_mots_ok && L.precision_colle?.moy != null && L.precision_colle.moy <= 0.35 && vdur >= 9);
 console.log(JSON.stringify(res, null, 1));
 process.exit(res.ok ? 0 : 1);
