@@ -43,8 +43,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null
-          npm i --no-save --no-audit --no-fund playwright@1.56.1
-          npx playwright install --with-deps chromium > /dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.65.1
+          # le vrai Google Chrome déjà installé sur la machine (vidéo MP4 / H.264 comme sur un téléphone)
+          CHROME="$(command -v google-chrome || command -v google-chrome-stable || true)"
+          if [ -z "$CHROME" ]; then npx playwright install chromium > /dev/null; fi
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
       - name: Promo sur le téléphone (Whisper web + vidéo)
         run: |
           node scripts/build-artifact.mjs

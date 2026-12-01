@@ -50,7 +50,7 @@ execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(D, 'voix.wav'), '
 execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=540x960:rate=30', '-t', '4', '-pix_fmt', 'yuv420p', join(D, 'visuel.mp4')]);
 
 const res = { truth: truth.map((x) => [x.w, +x.s.toFixed(2)]) };
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, isMobile: true, hasTouch: true,
   userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36' });
 const page = await ctx.newPage();
