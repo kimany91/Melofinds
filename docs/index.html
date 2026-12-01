@@ -1291,7 +1291,7 @@ body.mobile .chan-txt b { font-size: 17px; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 01/12/2026 à 10:35</p>
+    <p class="build-stamp">Version du 01/12/2026 à 10:46</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -10246,10 +10246,27 @@ async function decodeExtract(blob, start, dur, rate = 16000) {
   }
   return { samples: out, total: buf.duration };
 }
+// Whisper qui « boucle » sur une musique sans voix (« 2 3 2 3 2 3… ») : une suite de 1 à 3 mots
+// répétée plus de 3 fois d'affilée n'est gardée que 2 fois
+function cutLoops(words) {
+  const k = (w) => lyricKey(w.w);
+  const out = [];
+  for (let i = 0; i < words.length;) {
+    let cut = false;
+    for (let n = 1; n <= 3 && !cut; n++) {
+      let rep = 1;
+      while (i + (rep + 1) * n <= words.length && words.slice(i + rep * n, i + (rep + 1) * n).every((w, q) => k(w) === k(words[i + q]))) rep++;
+      if (rep > 3) { out.push(...words.slice(i, i + 2 * n)); i += rep * n; cut = true; }
+    }
+    if (!cut) { out.push(words[i]); i++; }
+  }
+  return out;
+}
 async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'leger', onStep } = {}) {
   const step = onStep || (() => {});
   step('Lecture de ton son…', null);
   const { samples } = await decodeExtract(blob, start, dur);
+  const real = samples.length / 16000;  // le son peut finir avant la durée choisie
   const id = randHex(6);
   const files = {};
   const res = await new Promise((resolve, reject) => {
@@ -10265,7 +10282,8 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
     asrWorker().postMessage({ id, model: (ASR_MODELS[model] || ASR_MODELS.leger).id, audio: samples, language: 'french' }, [samples.buffer]);
   });
   let words = (res.chunks || []).map((c) => ({ w: String(c.text || '').trim(), s: Math.max(0, Number(c.timestamp?.[0]) - PHONE_SHIFT), e: Number(c.timestamp?.[1] ?? c.timestamp?.[0]) + 0.01, g: 0 }))
-    .filter((w) => w.w && Number.isFinite(w.s) && w.s < dur && !/amara\.org|sous-titr|merci d'avoir regard|abonnez-vous/i.test(w.w));
+    .filter((w) => w.w && Number.isFinite(w.s) && w.s < Math.min(dur, real - 0.1) && !/amara\.org|sous-titr|merci d'avoir regard|abonnez-vous/i.test(w.w));
+  words = cutLoops(words);
   words.forEach((w) => { if (!(w.e > w.s)) w.e = w.s + 0.25; w.s = Math.round(w.s * 100) / 100; w.e = Math.round(Math.min(dur, w.e) * 100) / 100; });
   let aligned = null;
   if (String(text || '').trim()) {

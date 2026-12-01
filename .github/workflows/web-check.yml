@@ -43,6 +43,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null
+          sudo apt-get install -y -qq libttspico-utils > /dev/null || echo "pico indisponible : espeak-ng"
           npm i --no-save --no-audit --no-fund playwright@1.65.1
           # le vrai Google Chrome déjà installé sur la machine (vidéo MP4 / H.264 comme sur un téléphone)
           CHROME="$(command -v google-chrome || command -v google-chrome-stable || true)"

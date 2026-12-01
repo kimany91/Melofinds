@@ -23,7 +23,8 @@ const push = (n) => { for (let i = 0; i < n; i++) pcm.push(0); };
 push(Math.round(SR * t));
 words.forEach((w, i) => {
   const f = join(D, `w${i}.wav`);
-  execFileSync('espeak-ng', ['-v', 'fr', '-s', '170', '-w', f, w]);
+  // voix française la plus naturelle disponible (pico), sinon espeak-ng
+  try { execFileSync('pico2wave', ['-l', 'fr-FR', '-w', f, w]); } catch { execFileSync('espeak-ng', ['-v', 'fr', '-s', '170', '-w', f, w]); }
   const buf = readFileSync(f);
   let k = 12;  // trouve le bloc « data » du WAV
   while (k < buf.length - 8 && buf.toString('ascii', k, k + 4) !== 'data') k += 8 + buf.readUInt32LE(k + 4);
@@ -81,7 +82,7 @@ function lineErr(ls) {
 }
 async function run(model) {
   const r = {};
-  await page.goto('http://127.0.0.1:8080/index.html#promo');
+  await page.goto(`http://127.0.0.1:8080/index.html?run=${model}#promo`);  // vraie nouvelle page à chaque essai
   await page.waitForSelector('#prEngine');
   await page.click(`#prEngine .seg-btn:has-text("${model === 'precis' ? 'Précis' : 'Léger'}")`).catch(() => {});
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#prSound .pr-row button')]);
