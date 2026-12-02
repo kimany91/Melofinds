@@ -33,7 +33,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "1.33.1"
+VERSION = "1.33.2"
 REPO = "kimany91/Melofinds"
 RELEASES = f"https://github.com/{REPO}/releases"
 MANIFEST_URL = f"{RELEASES}/latest/download/version.json"
@@ -1342,33 +1342,113 @@ def tool_env():
     return env
 
 
+# Outils lancés (yt-dlp, ffmpeg…) : arrêtés AVEC leurs sous-processus. Arrêter seulement yt-dlp
+# laissait vivre le ffmpeg qu'il avait lancé, qui gardait la sortie ouverte : le programme en ligne
+# attendait alors pour toujours, et toutes les prods suivantes restaient « en file d'attente ».
+_TOOLS = set()
+_TOOLS_LOCK = threading.Lock()
+
+
+def _spawn(args, **kw):
+    if not WINDOWS:
+        kw["start_new_session"] = True
+    proc = subprocess.Popen(args, env=tool_env(), creationflags=NO_WINDOW, stdin=subprocess.DEVNULL, **kw)
+    with _TOOLS_LOCK:
+        _TOOLS.add(proc)
+    return proc
+
+
+def _done(proc):
+    with _TOOLS_LOCK:
+        _TOOLS.discard(proc)
+
+
+def kill_tree(proc):
+    """Arrête un outil et tout ce qu'il a lancé."""
+    if proc.poll() is not None:
+        return
+    try:
+        if WINDOWS:
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=20,
+                           creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+        else:
+            import signal
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def kill_tools():
+    """Débloque tout : arrête les outils en cours (et leurs sous-processus)."""
+    with _TOOLS_LOCK:
+        procs = list(_TOOLS)
+    for p in procs:
+        kill_tree(p)
+    return len(procs)
+
+
 def run_tool(args, timeout):
-    return subprocess.run(args, capture_output=True, timeout=timeout, env=tool_env(),
-                          creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+    proc = _spawn(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kill_tree(proc)
+        try:
+            out, err = proc.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            out, err = b"", b""
+        raise subprocess.TimeoutExpired(args, timeout, out, err)
+    finally:
+        _done(proc)
+    return subprocess.CompletedProcess(args, proc.returncode, out, err)
 
 
-def stream_tool(args, timeout, on_line):
+def stream_tool(args, timeout, on_line, idle=300):
     """Lance un outil et passe chaque ligne de sortie à on_line (progression en direct).
+    Arrêté (avec ses sous-processus) après `timeout` s, ou s'il ne dit plus rien pendant `idle` s.
     Renvoie (code de sortie, dernières lignes)."""
-    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=tool_env(),
-                            creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
-    timer = threading.Timer(timeout, proc.kill)
-    timer.start()
+    proc = _spawn(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    last = [time.time()]
+    end = time.time() + timeout
+    stop = threading.Event()
+
+    def watch():
+        while not stop.wait(2):
+            if time.time() > end or time.time() - last[0] > idle:
+                log(f"{Path(str(args[0])).name} ne répond plus : arrêté")
+                kill_tree(proc)
+                try:
+                    proc.stdout.close()
+                except (OSError, ValueError):
+                    pass
+                return
+    threading.Thread(target=watch, daemon=True).start()
     tail = []
     try:
         for raw in iter(proc.stdout.readline, b""):
+            last[0] = time.time()
             line = decode(raw).strip()
             if not line:
                 continue
             on_line(line)
             if "MFPCT" not in line:
                 tail = (tail + [line])[-20:]
-        proc.wait()
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            kill_tree(proc)
+    except (OSError, ValueError):  # sortie fermée par la surveillance
+        kill_tree(proc)
     finally:
-        timer.cancel()
+        stop.set()
+        _done(proc)
         if proc.poll() is None:
-            proc.kill()
-    return proc.returncode, tail
+            kill_tree(proc)
+    return (proc.returncode if proc.returncode is not None else -9), tail
 
 
 def update_ytdlp():

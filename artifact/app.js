@@ -4770,6 +4770,26 @@ function syncPcUi() {
   renderPcView();
 }
 
+// « Que fait le PC ? » (page dans le logiciel) : ce que fait vraiment le programme en ligne, la fin
+// de son journal, et « Débloquer » si un téléchargement est coincé
+async function openPcDiag() {
+  let r;
+  try { r = await pcBridge().call('status', {}); } catch (e) { toast(String(e?.message || e).slice(0, 160)); return; }
+  const p = r.progress;
+  const busy = p && p.t ? `Il télécharge « ${String(p.t).slice(0, 80)} » (${{ info: 'infos de la vidéo', download: 'téléchargement', convert: 'conversion en WAV', tba: 'clé et BPM', tunebat: 'clé et BPM', flp: 'projet FL' }[p.stage] || 'en cours'}${p.pct != null ? ` ${Math.round(p.pct)} %` : ''})` : 'Il ne télécharge rien en ce moment.';
+  const pre = h('pre', { class: 'pc-diag' }, (r.log || []).join('\n') || '(journal vide)');
+  const unblock = h('button', { type: 'button', class: 'ghost', onclick: async () => {
+    try { await pcBridge().call('unblock', {}); toast('Le PC arrête ce qui est coincé et passe à la suite'); closeDrawer(); } catch (e) { toast(String(e?.message || e).slice(0, 160)); }
+  } }, 'Débloquer');
+  openDrawer('Que fait le PC ?', [
+    h('p', { style: 'margin:0' }, h('b', {}, r.running ? `Programme en ligne ${r.version} : actif` : 'Programme en ligne : ARRÊTÉ (mets-le en ligne dans le panneau)')),
+    h('p', { style: 'margin:0' }, busy),
+    r.inbox ? h('p', { class: 'hint', style: 'margin:0' }, `${r.inbox} envoi${r.inbox > 1 ? 's' : ''} pas encore lu${r.inbox > 1 ? 's' : ''} par le programme en ligne.`) : null,
+    h('p', { class: 'hint', style: 'margin:0' }, 'Fin du journal (fais une capture si ça bloque encore) :'),
+    pre,
+    h('div', { class: 'actions' }, unblock, h('button', { type: 'button', class: 'ghost', onclick: closeDrawer }, 'Fermer')),
+  ]);
+}
 function pcStatusText(short) {
   if (!pc.info) return { ok: false, t: 'PC pas encore connecté', s: 'Fais les 3 étapes ci-dessous.' };
   const ago = Date.now() - (pc.info.at || 0);
@@ -5434,6 +5454,7 @@ function renderPcView() {
     pc.cur ? h('button', { type: 'button', class: 'pcq-cur', 'aria-label': `Fiche de « ${displayTitle(pc.cur.t)} »`, onclick: () => openPcQueueItem(pc.cur.v) }, h('span', { class: 'pcq-k' }, 'En cours'), h('b', {}, displayTitle(pc.cur.t)),
       h('span', {}, `Téléchargement et conversion en WAV sur ton PC${pc.cur.left ? ` · +${pc.cur.left} derrière` : ''}`), h('span', { class: 'pcq-bar' }, h('i'))) : null,
     waiting.length ? h('div', { class: 'pcq-sec' }, h('h4', {}, `En attente · ${waiting.length}`), h('div', { class: 'pc-list' }, waiting.map((e, n) => row(e, n)))) : null,
+    (waiting.length || pc.cur) && pcBridge() ? h('button', { type: 'button', class: 'ghost sm', onclick: openPcDiag }, 'Que fait le PC ?') : null,
     !pc.cur && !waiting.length && pc.info ? h('p', { class: 'hint pcq-empty' }, 'Rien en cours ni en attente. Touche ', icon('down'), ' sur une prod pour l’envoyer sur ton PC.') : null,
     recent.length ? h('div', { class: 'pcq-sec' }, h('h4', {}, 'Dernières arrivées'), h('div', { class: 'pc-list' }, recent.map((e) => row(e)))) : null,
   ].filter(Boolean));

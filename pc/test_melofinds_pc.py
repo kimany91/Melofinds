@@ -2975,6 +2975,19 @@ class PromoDepuisLeTelephone(unittest.TestCase):
         self.assertEqual(self.replies[-1]["pr"], "a1b2c3d4")
         self.assertTrue(self.replies[-1]["r"]["remote"])
 
+    def test_que_fait_le_pc(self):
+        """« Que fait le PC ? » (page du logiciel) : état, fin du journal ; « Débloquer » pose le signal."""
+        svc = self.PM.Service()
+        mpc.log("Téléchargement (Test) : prod test")
+        mpc.P.progress.write_text(json.dumps({"t": "prod test", "stage": "download", "pct": 42}), encoding="utf-8")
+        r = svc.call("status", {}, lambda *a: None)
+        self.assertEqual(r["progress"]["stage"], "download")
+        self.assertTrue(any("prod test" in x for x in r["log"]))
+        self.assertTrue(svc.call("unblock", {}, lambda *a: None))
+        self.assertTrue((mpc.P.base / "debloquer").exists())
+        p = svc.call("pairwin", {}, lambda *a: None)
+        self.assertTrue(any(d["code"] == p["code"] for d in mpc.load_config()["devices"]))
+
     def test_grosse_reponse_en_piece_jointe(self):
         r = self.PR.PromoRemote()
         r.answer(self.CODE, "a1b2c3d4", {"x": "y" * 5000})

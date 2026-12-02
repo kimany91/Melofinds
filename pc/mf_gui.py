@@ -605,11 +605,29 @@ def run_embedtest(root, show, panel, out):
                     if E.WINDOWS:
                         import ctypes
                         res["parent_ok"] = bool(ctypes.windll.user32.GetParent(panel.hwnd))
+                    if (res.get("bridge") or {}).get("ok"):
+                        # lien coupé + page rechargée (comme chez certains) : il doit revenir tout seul
+                        try:
+                            panel.bridge.close()
+                        except Exception:
+                            pass
+                        panel._eval("setTimeout(() => location.reload(), 100), 1")
+                        root.after(15000, again)
+                        return
                 except Exception as e:
                     res["page"] = f"erreur {e}"
             finish()
             return
         root.after(500, check)
+
+    def again():
+        try:
+            r3 = panel._eval("(async()=>{try{const h=await window.mfPc.call('hello');"
+                             "return JSON.stringify({ok:true,v:h.version})}catch(e){return JSON.stringify({ok:false,e:String(e)})}})()")
+            res["bridge_again"] = json.loads(r3) if isinstance(r3, str) else r3
+        except Exception as e:
+            res["bridge_again"] = {"ok": False, "e": str(e)[:200]}
+        finish()
 
     def finish():
         try:

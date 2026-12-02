@@ -1330,6 +1330,25 @@ class Service:
                     "folder": str(promo_dir(cfg))}
         if cmd == "projects":
             return self.projects(cfg)
+        if cmd == "status":  # « Que fait le PC ? » : ce que fait le programme en ligne, et la fin du journal
+            import mf_install as I
+            try:
+                prog = json.loads(C.P.progress.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                prog = None
+            try:
+                inbox = sum(1 for _ in C.P.inbox.glob("*.json"))
+            except OSError:
+                inbox = 0
+            try:
+                lines = C.P.log.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]
+            except OSError:
+                lines = []
+            return {"running": bool(I.worker_running()), "progress": prog, "inbox": inbox, "version": C.VERSION,
+                    "log": [x[:300] for x in lines if "[recherche]" not in x][-25:]}
+        if cmd == "unblock":  # « Débloquer » : le programme en ligne arrête l'outil coincé et passe à la suite
+            (C.P.base / "debloquer").write_text(str(time.time()), encoding="utf-8")
+            return True
         if cmd == "pairwin":  # la page du logiciel n'est plus reliée (appareil retiré) : on la relie de nouveau
             import mf_webwin as WW
             code, key = WW.window_device(cfg)

@@ -36,6 +36,7 @@ def _device_label(raw):
 
 
 NET_ERRORS = (urllib.error.URLError, OSError, TimeoutError, ValueError, http.client.HTTPException)
+DOWNLOAD_MAX = 30 * 60
 
 
 def _sleep(seconds):
@@ -989,11 +990,17 @@ def _handle(msg, code, d, root, cfg, st, recent, seen, done, left, remote=None):
 
     def progress(stage, pct):
         show_progress({"t": title, "stage": stage, "pct": pct, "queue": len(pending), "pending": pending[:20]})
+    # chien de garde : une prod ne bloque jamais le PC plus de 30 min (outils arrêtés, on passe à la suite)
+    guard = threading.Timer(DOWNLOAD_MAX, lambda: (log(f"  Bloquée depuis {DOWNLOAD_MAX // 60} min : arrêtée"), C.kill_tools()))
+    guard.daemon = True
+    guard.start()
     try:
         ok, detail = C.download(vid, root, msg, got, progress, download_analyzer(cfg), Y)
     except Exception as e:  # jamais d'arrêt du programme pour une prod
         log(traceback.format_exc())
         ok, detail = False, f"erreur inattendue : {e}"[:200]
+    finally:
+        guard.cancel()
     log(f"  {'OK' if ok else 'Erreur'} : {detail}")
     if ok and got.get("lic"):
         fix = got["lic"]
@@ -1078,6 +1085,18 @@ def worker(once=False):
         except OSError:
             pass
     stop_watch = C.watch_windows_shutdown(windows_off)
+
+    def unblocker():  # « Débloquer » (page du logiciel) : même pendant un téléchargement coincé
+        flag = P.base / "debloquer"
+        while True:
+            time.sleep(2)
+            try:
+                if flag.exists():
+                    flag.unlink()
+                    log(f"Débloqué depuis la page : {C.kill_tools()} outil(s) arrêté(s)")
+            except OSError:
+                pass
+    threading.Thread(target=unblocker, daemon=True, name="melofinds-debloquer").start()
     # même Wi-Fi : le téléphone parle au PC en direct, sans ntfy.sh (ni sa limite d'envois)
     if not once:
         try:

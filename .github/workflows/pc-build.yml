@@ -119,6 +119,7 @@ jobs:
           if (Test-Path $out) { Get-Content $out } else { Write-Host "embed.json absent" }
           $r = Get-Content $out -Raw | ConvertFrom-Json
           if (-not $r.bridge.ok -or $r.bridge.bytes -ne 5004 -or -not $r.bridge.promo) { Write-Error "Pont Promo (site ↔ logiciel) raté"; exit 1 }
+          if (-not $r.bridge_again.ok) { Write-Error "Lien page ↔ logiciel pas revenu après une coupure + rechargement"; exit 1 }
           if ($r.state -ne 'ready' -or -not $r.parent_ok -or -not $r.fit) { Write-Error "Le site ne s'est pas rangé dans la page Rechercher"; exit 1 }
 
       - name: Promo (paroles avec Whisper + vidéo 1080x1920)

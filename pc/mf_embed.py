@@ -356,6 +356,12 @@ class Panel:
     def _bridge(self):
         if not self.service:
             return
+        old, self.bridge = self.bridge, None
+        if old:
+            try:
+                old.close()
+            except Exception:
+                pass
         try:
             self.bridge = Bridge(self.port, self.service, C.WEB_APP)
             self.service.emit = self.bridge.event
@@ -363,6 +369,27 @@ class Panel:
         except Exception as e:
             self.bridge = None
             log(f"pont Promo impossible : {e}")
+        if not getattr(self, "_keeper", None):
+            self._keeper = threading.Thread(target=self._keep_bridge, daemon=True, name="melofinds-pont")
+            self._keeper.start()
+
+    def _keep_bridge(self, every=4.0):
+        """Le lien page ↔ logiciel ne doit jamais rester coupé : sinon la page envoie ses prods par
+        ntfy.sh (souvent limité) et elles « attendent sur le PC » pour toujours. Vérifié toutes les
+        4 s : lien perdu, ou page rechargée sans lui → recréé tout de suite."""
+        while self.proc and self.service:
+            time.sleep(every)
+            if not self.alive():
+                continue
+            br = self.bridge
+            try:
+                ok = bool(br and br.alive and br.linked())
+            except Exception:
+                ok = False
+            if not ok:
+                log("pont Promo perdu : recréé")
+                self._bridge()
+        self._keeper = None
 
     def event(self, ev):
         if self.bridge and self.bridge.alive:
@@ -449,7 +476,15 @@ SHIM = r"""(() => {
   if (window.mfPc || typeof mfPcBridge !== 'function') return;
   const wait = new Map(); const fns = new Set(); let n = 0;
   window.mfPc = {
-    call(cmd, args) { return new Promise((ok, no) => { const id = ++n; wait.set(id, { ok, no }); mfPcBridge(JSON.stringify({ id, cmd, args: args || {} })); }); },
+    call(cmd, args) {
+      return new Promise((ok, no) => {
+        const id = ++n;
+        wait.set(id, { ok, no });
+        // commandes rapides : jamais d'attente sans fin si le lien vient de tomber (la page passe alors par ntfy.sh)
+        if (['send', 'status', 'pairwin', 'unblock', 'hello'].includes(cmd)) setTimeout(() => { if (wait.delete(id)) no(new Error('le logiciel ne répond pas')); }, 8000);
+        try { mfPcBridge(JSON.stringify({ id, cmd, args: args || {} })); } catch (e) { wait.delete(id); no(e); }
+      });
+    },
     on(fn) { fns.add(fn); return () => fns.delete(fn); },
     url(token) { return `${location.origin}${location.pathname.replace(/[^/]*$/, '')}__mfpc/${token}`; },
   };
@@ -555,6 +590,18 @@ class Bridge:
                 threading.Thread(target=self._command, args=(p.get("payload"),), daemon=True).start()
             elif method == "Fetch.requestPaused":
                 threading.Thread(target=self._serve, args=(p,), daemon=True).start()
+
+    def linked(self):
+        """La page a bien le lien (après un rechargement, il est remis tout seul ; sinon on le remet)."""
+        r = self.call("Runtime.evaluate", {"expression": "typeof window.mfPc === 'object' && typeof window.mfPcBridge === 'function'",
+                                           "returnByValue": True}, 5)
+        if (r.get("result") or {}).get("value") is True:
+            return True
+        if not self._page_ok():
+            return True  # autre page affichée (lien externe…) : rien à relier
+        self.call("Runtime.evaluate", {"expression": SHIM})
+        r = self.call("Runtime.evaluate", {"expression": "typeof window.mfPc === 'object'", "returnByValue": True}, 5)
+        return (r.get("result") or {}).get("value") is True
 
     def _page_ok(self):
         try:
