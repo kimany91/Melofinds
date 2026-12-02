@@ -33,7 +33,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "1.33.2"
+VERSION = "1.34.0"
 REPO = "kimany91/Melofinds"
 RELEASES = f"https://github.com/{REPO}/releases"
 MANIFEST_URL = f"{RELEASES}/latest/download/version.json"
@@ -1673,13 +1673,8 @@ def download(video_id, root, info, out=None, progress=None, analyzer=None, auth=
     # Clé / BPM : ceux que tu as donnés, sinon la description, sinon trouvés par l'analyse (marqués [(Finded) …]).
     key, tb_k = pick_value(valid_key(info.get("key")), bool(info.get("tbKey")), find_key(vt, desc))
     bpm, tb_b = pick_value(valid_bpm(info.get("bpm")), bool(info.get("tbBpm")), find_bpm(vt, desc))
-    if not key or not bpm:
-        step("tunebat", None)
-        hit = tunebat_lookup(vt or info.get("t") or "", meta.get("uploader") or meta.get("channel") or "", meta.get("duration"))
-        if hit and not key and hit.get("key"):
-            key, tb_k = hit["key"], True
-        if hit and not bpm and hit.get("bpm"):
-            bpm, tb_b = hit["bpm"], True
+    # (plus de recherche du TITRE sur Tunebat : pour une type beat, elle tombait sur une vraie chanson
+    # des artistes cités, avec une autre clé et un autre BPM. Seul le son lui-même est analysé.)
     lic, limit, why = check_licence(vt, desc, info.get("lic"), info.get("limit"))
     if lic != str(info.get("lic") or "") and out is not None:
         out["lic"] = {"from": str(info.get("lic") or ""), "to": lic, "why": str(why or "")[:160]}

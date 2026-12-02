@@ -436,6 +436,68 @@ def build_project(template, wav, out_path, bpm=None, title=None):
     return ", ".join(done)
 
 
+def project_tempo(flp):
+    """Tempo enregistré dans un .flp (None s'il n'y en a pas)."""
+    pr = Project(Path(flp).read_bytes())
+    return next((struct.unpack("<I", v)[0] / 1000 for e, v in pr.events if e == EV_TEMPO), None)
+
+
+def retempo(flp, bpm):
+    """Change le BPM d'un projet FL existant (tes voix et réglages restent) : tempo du projet, et
+    longueur du clip de l'instru (sinon il serait coupé, ou trop long, au nouveau tempo).
+    Une copie « … (avant changement de BPM).flp.bak » est gardée. Renvoie un petit résumé."""
+    tempo = float(bpm)
+    if not 40 <= tempo <= 300:
+        raise FlpError("BPM hors limites")
+    flp = Path(flp)
+    data = flp.read_bytes()
+    pr = Project(data)
+    ev = pr.events
+    found = False
+    for e in ev:
+        if e[0] == EV_TEMPO:
+            e[1] = struct.pack("<I", int(round(tempo * 1000)))
+            found = True
+        elif e[0] == EV_TEMPO_COARSE:
+            e[1] = struct.pack("<H", int(tempo))
+        elif e[0] == EV_TEMPO_FINE_OLD:
+            e[1] = struct.pack("<H", 0)
+    if not found:
+        ev.append([EV_TEMPO, struct.pack("<I", int(round(tempo * 1000)))])
+    fixed = 0
+    try:  # le clip de l'instru (piste INSTRU, au début) : sa longueur suit le nouveau tempo
+        track, _ = pr.instru_track()
+        size, blob, clips = pr.clips()
+        chans = pr.channels()
+        blob = bytearray(blob)
+        for c in clips:
+            sample = chans.get(c["item"], {}).get("sample") if c["item"] < PATTERN_BASE else None
+            if c["track"] != track or not sample or not Path(sample).is_file():
+                continue
+            try:
+                ticks = max(1, int(round(wav_seconds(sample) * tempo / 60 * pr.ppq)))
+            except (OSError, FlpError, ValueError):
+                continue
+            struct.pack_into("<I", blob, c["at"] + 8, ticks)
+            fixed += 1
+        if fixed:
+            _, _, pl, _ = pr.arrangement()
+            ev[pl][1] = bytes(blob)
+    except FlpError:
+        pass
+    out = write_flp(pr.fmt, pr.nchan, pr.ppq, ev)
+    Project(out)  # contrôle : le fichier écrit se relit
+    bak = flp.with_name(f"{flp.stem} (avant changement de BPM).flp.bak")
+    try:
+        bak.write_bytes(data)
+    except OSError:
+        pass
+    tmp = flp.with_suffix(".flp.tmp")
+    tmp.write_bytes(out)
+    tmp.replace(flp)
+    return f"{tempo:g} BPM" + (" (clip de l'instru ajusté)" if fixed else "")
+
+
 # ---------------------------------------------------------------------------
 # Réglages, FL Studio, script
 

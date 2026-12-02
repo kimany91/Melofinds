@@ -1268,10 +1268,11 @@ def manager_window(selftest=False, embedtest=None):
     acts.pack(fill="x", pady=(12, 0))
     a_open = Btn(acts, "Ouvrir dans FL", kind="primary")
     a_ren = Btn(acts, "Renommer")
+    a_kb = Btn(acts, "Clé / BPM")
     a_style = Btn(acts, "Icône et couleur")
     a_dir = Btn(acts, "Dossier")
     a_play = Btn(acts, "Sons")
-    for b in (a_play, a_dir, a_style, a_ren, a_open):  # les boutons d'abord : jamais coupés
+    for b in (a_play, a_dir, a_style, a_kb, a_ren, a_open):  # les boutons d'abord : jamais coupés
         b.pack(side="right", padx=(8, 0))
     sel_lbl = label(acts, "Choisis un projet.", 10, MUTED)
     sel_lbl.pack(side="left", fill="x", expand=True)
@@ -1948,10 +1949,195 @@ def manager_window(selftest=False, embedtest=None):
         e.bind("<Escape>", lambda _e: dlg.destroy())
         show_dialog(dlg)
 
+    NOTES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+    FLATS = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}
+
+    def do_keybpm(it=None):
+        """Clé / BPM d'un projet : Re-Tunebat (le site analyse le fichier de l'instru), Tunebat dans
+        ton navigateur (tu glisses le fichier toi-même), ou à la main ; appliqué partout (noms, tempo
+        du projet FL, Graillon sur la nouvelle clé)."""
+        it = it or selected()
+        if not it:
+            return
+        wav = L.instru_of(it)
+        cur_note, cur_mode = FM.split_key(it.key) if it.key else ("", "")
+        st = {"note": FLATS.get(cur_note, cur_note), "mode": cur_mode or "min", "src": None, "busy": False}
+        dlg, f = dialog("Clé / BPM")
+        label(f, "Clé et BPM", 14, bold=True).pack(anchor="w")
+        label(f, it.title[:70], 10, MUTED).pack(anchor="w", pady=(2, 0))
+        now = f"Actuellement : {it.key or 'clé inconnue'}, {f'{it.bpm} BPM' if it.bpm else 'BPM inconnu'}" + (
+            " (trouvés par une analyse)" if it.extra.get("tb") else "")
+        label(f, now, 9, FAINT).pack(anchor="w", pady=(2, 12))
+        # --- Tunebat
+        tb = tk.Frame(f, bg=PANEL)
+        tb.pack(fill="x")
+        b_auto = Btn(tb, "Re-Tunebat", kind="primary")
+        b_auto.pack(side="left")
+        b_mine = Btn(tb, "Tunebat dans mon navigateur")
+        b_mine.pack(side="left", padx=8)
+        info = label(f, "Re-Tunebat : Tunebat Analyzer écoute le fichier de l'instru (comme quand tu le glisses sur le site). "
+                        "S'il demande « je ne suis pas un robot » et bloque : « Tunebat dans mon navigateur », glisse le fichier, "
+                        "puis écris ici ce qu'il trouve.", 9, MUTED, wrap=470)
+        info.pack(anchor="w", pady=(8, 12))
+        # --- clé
+        label(f, "CLÉ", 8, FAINT, bold=True).pack(anchor="w")
+        nrow = tk.Frame(f, bg=PANEL)
+        nrow.pack(anchor="w", pady=(4, 4))
+        mrow = tk.Frame(f, bg=PANEL)
+        mrow.pack(anchor="w", pady=(0, 10))
+        chips = {}
+
+        def paint():
+            for k, w in chips.items():
+                on = (k[0] == "n" and k[1] == st["note"]) or (k[0] == "m" and k[1] == st["mode"])
+                w.configure(bg=ACCENT if on else PANEL3, fg=ON_ACCENT if on else FG)
+            preview.configure(text=preview_text())
+
+        def chip(parent, key, text, width=3):
+            w = tk.Label(parent, text=text, bg=PANEL3, fg=FG, font=(FONT, 10, "bold"), width=width, pady=4, cursor="hand2")
+            w.bind("<Button-1>", lambda _e: (st.update({"note" if key[0] == "n" else "mode": key[1], "src": None}), paint()))
+            chips[key] = w
+            return w
+        for n in NOTES:
+            chip(nrow, ("n", n), n).pack(side="left", padx=(0, 3))
+        chip(mrow, ("m", "min"), "Mineur", 8).pack(side="left", padx=(0, 4))
+        chip(mrow, ("m", "maj"), "Majeur", 8).pack(side="left")
+        # --- BPM
+        label(f, "BPM", 8, FAINT, bold=True).pack(anchor="w")
+        brow = tk.Frame(f, bg=PANEL)
+        brow.pack(anchor="w", pady=(4, 10))
+        bv = tk.StringVar(value=str(it.bpm or ""))
+        be = entry(brow, bv, width=8)
+        be.pack(side="left", ipady=5)
+
+        def nudge(d):
+            try:
+                bv.set(str(max(50, min(220, int(float(bv.get() or 0)) + d))))
+            except ValueError:
+                bv.set(str(it.bpm or 140))
+            st["src"] = None
+        for t_, d in (("−", -1), ("+", 1), ("÷2", "half"), ("×2", "double")):
+            def act(d=d):
+                if d in ("half", "double"):
+                    try:
+                        v = int(float(bv.get()))
+                        bv.set(str(max(50, min(220, round(v / 2) if d == "half" else v * 2))))
+                    except ValueError:
+                        pass
+                    st["src"] = None
+                else:
+                    nudge(d)
+            Btn(brow, t_, act, padx=8, pady=2).pack(side="left", padx=(6, 0))
+        bv.trace_add("write", lambda *_: preview.configure(text=preview_text()))
+        fl_v = tk.BooleanVar(value=True)
+        tk.Checkbutton(f, text="Ouvrir dans FL Studio et régler l'autotune (Graillon) sur la nouvelle clé", variable=fl_v,
+                       bg=PANEL, fg=FG, selectcolor=PANEL3, activebackground=PANEL, activeforeground=FG,
+                       font=(FONT, 9), anchor="w").pack(anchor="w")
+        label(f, "Le tempo du projet FL change aussi (le clip de l'instru suit). Ferme d'abord ce projet dans FL s'il est ouvert.",
+              8, FAINT, wrap=470).pack(anchor="w", pady=(2, 8))
+        preview = label(f, "", 9, ACCENT, mono=True, wrap=470)
+        preview.pack(anchor="w")
+        err = label(f, "", 9, RED, wrap=470)
+        err.pack(anchor="w", pady=(4, 0))
+
+        def values():
+            try:
+                bpm = int(round(float(bv.get())))
+            except ValueError:
+                bpm = None
+            bpm = bpm if bpm and 50 <= bpm <= 220 else None
+            key = f"{st['note']} {st['mode']}" if st["note"] else None
+            return key, bpm
+
+        def preview_text():
+            key, bpm = values()
+            if not key and not bpm:
+                return ""
+            found = st["src"] == "tunebat"
+            return "Nouveau nom : " + C.build_name(it.title, key, bpm, None, tb_key=found, tb_bpm=found) + (f" {it.lic and f'[{it.lic}]' or ''}" if it.lic else "")
+
+        def busy(on, text=""):
+            st["busy"] = on
+            b_auto.set(enabled=not on)
+            if text:
+                info.configure(text=text, fg=MUTED)
+
+        def auto():
+            if st["busy"]:
+                return
+            if not wav:
+                err.configure(text="Pas de .wav d'instru dans ce projet.")
+                return
+            busy(True, "Tunebat écoute l'instru… (si une fenêtre demande « je ne suis pas un robot », fais-la puis ferme-la)")
+            box = {}
+
+            def run():
+                try:
+                    box["r"] = T.analyze(wav, tag=it.title[:40], allow_verify=True)
+                except Exception as e:  # message clair, jamais de plantage
+                    box["e"] = str(e)
+            threading.Thread(target=run, daemon=True).start()
+
+            def wait():
+                if not dlg.winfo_exists():
+                    return
+                if "r" not in box and "e" not in box:
+                    dlg.after(400, wait)
+                    return
+                busy(False)
+                if "e" in box:
+                    info.configure(text=f"Tunebat : {box['e'][:220]}. Essaie « Tunebat dans mon navigateur ».", fg=RED)
+                    return
+                r = box["r"]
+                n, m = FM.split_key(r.get("key") or "")
+                if n:
+                    st["note"], st["mode"] = FLATS.get(n, n), m or st["mode"]
+                if r.get("bpm"):
+                    bv.set(str(r["bpm"]))
+                st["src"] = "tunebat"
+                info.configure(text=f"Tunebat a trouvé : {r.get('key') or '?'}, {r.get('bpm') or '?'} BPM. Vérifie, puis « Appliquer partout ».", fg=ACCENT)
+                paint()
+            wait()
+
+        def mine():
+            open_url(T.ANALYZER)
+            if wav and C.WINDOWS:
+                try:
+                    subprocess.Popen(["explorer", "/select,", str(wav)])
+                except OSError:
+                    pass
+            info.configure(text=f"Tunebat est ouvert dans ton navigateur et le fichier est montré dans l'Explorateur : glisse "
+                                f"« {wav.name if wav else 'l’instru'} » sur Tunebat, puis choisis ici la clé et écris le BPM trouvés.", fg=MUTED)
+
+        def ok():
+            key, bpm = values()
+            if not key and not bpm:
+                err.configure(text="Choisis une clé ou écris un BPM.")
+                return
+            try:
+                r = L.apply_key_bpm(it, key, bpm, found=st["src"] == "tunebat", open_fl=fl_v.get())
+            except (L.LibError, OSError) as ex:
+                err.configure(text=str(ex))
+                return
+            dlg.destroy()
+            toast("Clé / BPM appliqués : " + r["name"] + (f" · {r['fl']}" if r.get("fl") else ""))
+            sel["id"] = f"p:{r['name'].lower()}"
+            load_prods(force=True)
+        b_auto.command, b_mine.command = auto, mine
+        row = tk.Frame(f, bg=PANEL)
+        row.pack(fill="x", pady=(14, 0))
+        Btn(row, "Appliquer partout", ok, kind="primary").pack(side="right")
+        Btn(row, "Annuler", dlg.destroy).pack(side="right", padx=8)
+        paint()
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        show_dialog(dlg)
+
     a_open.command, a_ren.command, a_style.command, a_dir.command, a_play.command = do_open, do_rename, do_style, do_dir, do_play
+    a_kb.command = do_keybpm
     menu = tk.Menu(root, tearoff=0, bg=PANEL2, fg=FG, activebackground=ACCENT2, activeforeground=ON_ACCENT, bd=0, font=(FONT, 10))
     menu.add_command(label="Ouvrir dans FL", command=do_open)
     menu.add_command(label="Renommer…", command=do_rename)
+    menu.add_command(label="Clé / BPM (Re-Tunebat)…", command=do_keybpm)
     menu.add_command(label="Icône et couleur…", command=do_style)
     menu.add_command(label="Favori ★", command=do_fav)
     menu.add_separator()

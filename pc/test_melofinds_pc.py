@@ -382,6 +382,20 @@ class FLmake(unittest.TestCase):
         ch = pr.channels()
         return size, [(c, ch[c["item"]]) for c in clips if c["item"] < FM.PATTERN_BASE and ch.get(c["item"], {}).get("sample") == str(self.wav.resolve())]
 
+    def test_changer_le_bpm_dun_projet(self):
+        """Nouveau BPM sur un projet existant : tempo + longueur du clip de l'instru, copie de l'ancien gardée."""
+        out = self.d / "out" / "Prod.flp"
+        FM.build_project(self.tpl(tracks=("VOICE", "INSTRU", "")), self.wav, out, bpm=150, title="Prod")
+        before = self.instru(FM.Project(out.read_bytes()))[1][0][0]["len"]
+        self.assertIn("120 BPM", FM.retempo(out, 120))
+        pr = FM.Project(out.read_bytes())
+        self.assertEqual(FM.project_tempo(out), 120.0)
+        after = self.instru(pr)[1][0][0]["len"]
+        self.assertAlmostEqual(after / before, 120 / 150, delta=0.01)
+        self.assertTrue((out.parent / "Prod (avant changement de BPM).flp.bak").exists())
+        with self.assertRaises(FM.FlpError):
+            FM.retempo(out, 999)
+
     def test_lecture_ecriture_identique(self):
         for v in ("25.2.4.4960", "21.2.3.4004", "20.8.4.2576"):
             data = fake_flp(version=v, clip=True)
@@ -694,6 +708,30 @@ class Tunebat(unittest.TestCase):
         self.assertEqual(L.set_tags(it, "A min", 142, user=True), "Haze [A min, 142 BPM] [FFP]")
         it = next(x for x in L.scan_projects() if x.title == "Haze")
         self.assertEqual(L.set_tags(it, "A min", 142, user=True), it.name)
+
+    def test_cle_bpm_appliques_partout(self):
+        """Re-Tunebat ou à la main : nom du dossier / des fichiers ET tempo du projet FL (chemins suivis)."""
+        root, it = self._projet("Precious [(Finded) Key A major, 76 BPM] [FFP]")
+        wav = next(it.folder.glob("*.wav"))
+        tpl = it.folder.parent / "modele.flp"
+        tpl.write_bytes(fake_flp(tracks=("VOICE", "INSTRU", "")))
+        flp = it.folder / f"{it.folder.name}.flp"
+        FM.build_project(tpl, wav, flp, bpm=76, title=it.folder.name)
+        tpl.unlink()
+        it = next(x for x in L.scan_projects() if x.title == "Precious")
+        r = L.apply_key_bpm(it, "D min", 147, found=True)  # Re-Tunebat : remplace, marqué « (Finded) »
+        self.assertEqual(r["name"], "Precious [(Finded) Key D minor, 147 BPM] [FFP]")
+        new_flp = Path(r["flp"])
+        self.assertTrue(new_flp.exists() and new_flp.parent.name == r["name"])
+        self.assertEqual(FM.project_tempo(new_flp), 147.0)
+        pr = FM.Project(new_flp.read_bytes())  # l'instru du projet pointe vers le fichier renommé
+        self.assertTrue(any(Path(c["sample"]).exists() for c in pr.channels().values() if c["sample"]))
+        it = next(x for x in L.scan_projects() if x.title == "Precious")
+        r = L.apply_key_bpm(it, "E min", 150)  # à la main : plus « (Finded) »
+        self.assertEqual(r["name"], "Precious [E min, 150 BPM] [FFP]")
+        self.assertEqual(FM.project_tempo(r["flp"]), 150.0)
+        with self.assertRaises(L.LibError):
+            L.apply_key_bpm(it, "X maj", 999)
 
     def test_tags_ne_touchent_pas_au_beatmaker(self):
         root, it = self._projet("Nuit [C# min, 150 BPM]")
@@ -2580,25 +2618,27 @@ class AnalyseSurLePC(unittest.TestCase):
             with self.assertRaises(K.KeyBpmError):
                 K.to_result(bad)
 
-    def test_pc_d_abord_tunebat_en_secours(self):
+    def test_tunebat_d_abord_pc_en_secours(self):
+        """Comme toi sur le site : Tunebat Analyzer avec le fichier d'abord ; le PC seulement si Tunebat bloque."""
         import mf_keybpm as K
         import mf_tunebat as T
         import mf_worker as W
         cfg = mpc.load_config()
         with mock.patch.object(K, "available", lambda *a: True), \
-                mock.patch.object(K, "analyze", lambda wav, progress=None: {"key": "A min", "bpm": 140, "camelot": ""}), \
-                mock.patch.object(T, "analyze", lambda *a, **k: self.fail("Tunebat ne doit pas être appelé")):
-            self.assertEqual(W.key_bpm("x.wav", "v", cfg)["src"], "essentia")
+                mock.patch.object(K, "analyze", lambda *a, **k: self.fail("le PC ne doit pas passer avant Tunebat")), \
+                mock.patch.object(T, "analyze", lambda *a, **k: {"key": "D min", "bpm": 147, "camelot": "7A"}):
+            self.assertEqual(W.key_bpm("x.wav", "v", cfg), {"key": "D min", "bpm": 147, "camelot": "7A", "src": "tunebat"})
 
-        def local_fail(wav, progress=None):
-            raise K.KeyBpmError("son illisible")
-        with mock.patch.object(K, "available", lambda *a: True), mock.patch.object(K, "analyze", local_fail), \
-                mock.patch.object(T, "analyze", lambda *a, **k: {"key": "B min", "bpm": 150, "camelot": "10A"}):
-            self.assertEqual(W.key_bpm("x.wav", "v", cfg), {"key": "B min", "bpm": 150, "camelot": "10A", "src": "tunebat"})
+        def blocked(*a, **k):
+            raise T.TunebatError("vérification robot")
+        with mock.patch.object(K, "available", lambda *a: True), \
+                mock.patch.object(K, "analyze", lambda wav, progress=None: {"key": "A min", "bpm": 140, "camelot": ""}), \
+                mock.patch.object(T, "analyze", blocked):
+            self.assertEqual(W.key_bpm("x.wav", "v", cfg)["src"], "essentia")
         with mock.patch.object(K, "available", lambda *a: True), \
                 mock.patch.object(K, "analyze", lambda *a, **k: self.fail("analyse locale coupée dans les réglages")), \
-                mock.patch.object(T, "analyze", lambda *a, **k: {"key": "B min", "bpm": 150, "camelot": ""}):
-            self.assertEqual(W.key_bpm("x.wav", "v", {**cfg, "analyse_locale": False})["src"], "tunebat")
+                mock.patch.object(T, "analyze", blocked), self.assertRaises(T.TunebatError):
+            W.key_bpm("x.wav", "v", {**cfg, "analyse_locale": False})
 
     def test_dans_un_vrai_navigateur(self):
         import mf_keybpm as K

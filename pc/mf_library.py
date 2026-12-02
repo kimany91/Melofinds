@@ -636,22 +636,72 @@ def _free(src, dst):
         return False
 
 
-def set_tags(item, key=None, bpm=None, found_key=True, found_bpm=True, user=False, cfg=None):
+def set_tags(item, key=None, bpm=None, found_key=True, found_bpm=True, user=False, cfg=None, force=False):
     """Clé / BPM arrivés après le téléchargement (analyse du son sur le téléphone, ou
     correction à la main) : ajoutés au nom de la prod partout, comme un renommage.
     Ce que le beatmaker a écrit n'est jamais remplacé, sauf correction à la main."""
     tb = set(item.extra.get("tb") or [])
     nk, nb = item.key or "", item.bpm
     tk, tbb = "key" in tb, "bpm" in tb
-    if key and KEY_RE.match(key) and (not nk or tk or user):
-        nk, tk = key, bool(found_key) and not user
-    if bpm and 50 <= int(bpm) <= 220 and (not nb or tbb or user):
-        nb, tbb = int(bpm), bool(found_bpm) and not user
+    # force (Re-Tunebat demandé) : remplace même ce qu'a écrit le beatmaker, marqué « (Finded) »
+    if key and KEY_RE.match(key) and (not nk or tk or user or force):
+        nk, tk = key, bool(found_key) and (force or not user)
+    if bpm and 50 <= int(bpm) <= 220 and (not nb or tbb or user or force):
+        nb, tbb = int(bpm), bool(found_bpm) and (force or not user)
     lic = f"[{item.lic}]" if item.lic else ""
     suffix = " ".join(x for x in (C.tag_groups(nk or None, nb, tk, tbb), lic) if x)
     if suffix == item.suffix:
         return item.name
     return rename(item, item.title, cfg, suffix=suffix)
+
+
+def instru_of(item):
+    """Le .wav de l'instru du projet (celui que Tunebat écoute), ou None."""
+    for f in audio_files(item, 200):
+        if f.get("instru") and Path(f["path"]).suffix.lower() == ".wav":
+            return Path(f["path"])
+    p = item.wav or item.extra.get("instru_path")
+    return Path(p) if p and Path(p).is_file() else None
+
+
+def project_flps(item):
+    """Les projets FL de la prod (le principal d'abord)."""
+    out = []
+    if item.flp and Path(item.flp).is_file():
+        out.append(Path(item.flp))
+    if item.folder and Path(item.folder).is_dir():
+        out += [p for p in sorted(Path(item.folder).glob("*.flp"), key=lambda p: -p.stat().st_mtime) if p not in out]
+    return out
+
+
+def apply_key_bpm(item, key=None, bpm=None, found=False, cfg=None, open_fl=False):
+    """Nouvelle clé / BPM pour une prod (Re-Tunebat, ou écrits à la main) appliqués PARTOUT :
+    nom du dossier et des fichiers (« [C# min, 150 BPM] », ou « [(Finded) …] » si trouvés par une
+    analyse), tempo des projets FL (+ longueur du clip de l'instru), et — si open_fl — FL s'ouvre
+    sur le projet et règle Graillon (autotune) sur la nouvelle clé puis sauvegarde.
+    → {name, flp, tempo: [résumés], fl: texte | None}."""
+    cfg = cfg if cfg is not None else C.load_config()
+    key = key if key and KEY_RE.match(str(key)) else None
+    bpm = int(bpm) if isinstance(bpm, (int, float)) and not isinstance(bpm, bool) and 50 <= bpm <= 220 else None
+    if not key and not bpm:
+        raise LibError("ni clé ni BPM")
+    new = set_tags(item, key, bpm, found_key=found, found_bpm=found, user=not found, cfg=cfg, force=found)
+    it = next((x for x in scan_projects(cfg) if x.name == new), None) or item
+    res = {"name": new, "flp": None, "tempo": [], "fl": None}
+    flps = project_flps(it)
+    for flp in flps if bpm else []:
+        try:
+            res["tempo"].append(f"{flp.name} : {FM.retempo(flp, bpm)}")
+        except (OSError, FM.FlpError) as e:
+            res["tempo"].append(f"{flp.name} : BPM non changé ({e})")
+    if flps:
+        res["flp"] = str(flps[0])
+        if open_fl and (key or bpm):
+            try:
+                res["fl"] = FM.open_in_fl(flps[0], key or it.key or None, bpm or it.bpm, cfg)
+            except (OSError, FM.FlpError) as e:
+                res["fl"] = f"FL Studio : {e}"
+    return res
 
 
 def rename(item, new_title, cfg=None, suffix=None):

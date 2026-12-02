@@ -471,25 +471,26 @@ def local_on(cfg):
 
 
 def key_bpm(wav, vid, cfg, progress=None, allow_verify=False):
-    """Clé et BPM d'un .wav : d'abord sur le PC (Essentia, rapide, sans fenêtre ni vérification),
-    sinon Tunebat Analyzer. → {key, bpm, camelot, src: "essentia" | "tunebat"}. Lève T.TunebatError."""
+    """Clé et BPM d'un .wav : d'abord Tunebat Analyzer (le site, avec le FICHIER, comme quand tu le
+    fais toi-même), sinon l'analyse sur le PC (Essentia) si Tunebat est bloqué (vérification « robot »).
+    → {key, bpm, camelot, src: "tunebat" | "essentia"}. Lève T.TunebatError."""
     step = progress or (lambda *_: None)
-    errors = []
-    if local_on(cfg) and K.available():
-        try:
-            hit = K.analyze(wav, progress=step)
-            log(f"  Analyse sur le PC (Essentia) : {hit['key']}, {hit['bpm']} BPM")
-            return {**hit, "src": "essentia"}
-        except K.KeyBpmError as e:
-            log(f"  Analyse sur le PC : {e}")
-            errors.append(str(e))
     try:
         hit = T.analyze(wav, tag=vid, progress=step, timeout=90 if not allow_verify else T.TIMEOUT, allow_verify=allow_verify)
         log(f"  Tunebat Analyzer : {hit['key']}, {hit['bpm']} BPM")
         return {**hit, "src": "tunebat"}
     except T.TunebatError as e:
         log(f"  Tunebat Analyzer : {e}")
-        raise T.TunebatError(str(e) if not errors else f"{errors[0]} ; Tunebat : {e}")
+        err = str(e)
+    if local_on(cfg) and K.available():
+        try:
+            hit = K.analyze(wav, progress=step)
+            log(f"  Analyse sur le PC (Essentia, Tunebat bloqué) : {hit['key']}, {hit['bpm']} BPM")
+            return {**hit, "src": "essentia"}
+        except K.KeyBpmError as e:
+            log(f"  Analyse sur le PC : {e}")
+            err = f"Tunebat : {err} ; PC : {e}"
+    raise T.TunebatError(err)
 
 
 def download_analyzer(cfg):
@@ -796,7 +797,10 @@ class Remote:
                 if not k and not b:
                     C.reply(code, {"cmd": cmd, "ok": False, "p": it.id, "err": "ni clé ni BPM"})
                 else:
-                    new = L.set_tags(it, k, b, bool(msg.get("fk", True)), bool(msg.get("fb", True)), bool(msg.get("user")), cfg)
+                    if msg.get("user"):  # corrigés à la main : partout (nom + tempo du projet FL)
+                        new = L.apply_key_bpm(it, k, b, found=False, cfg=cfg)["name"]
+                    else:
+                        new = L.set_tags(it, k, b, bool(msg.get("fk", True)), bool(msg.get("fb", True)), False, cfg)
                     C.reply(code, {"cmd": cmd, "ok": True, "p": it.id, "new": new})
             elif cmd == "fav":
                 if bool(msg.get("on")) != it.fav:
