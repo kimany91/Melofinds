@@ -33,7 +33,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "1.34.0"
+VERSION = "1.34.1"
 REPO = "kimany91/Melofinds"
 RELEASES = f"https://github.com/{REPO}/releases"
 MANIFEST_URL = f"{RELEASES}/latest/download/version.json"
@@ -1695,14 +1695,33 @@ def download(video_id, root, info, out=None, progress=None, analyzer=None, auth=
                 step("download", min(100.0, float(m.group(1))))
             elif "[ExtractAudio]" in line or "Destination:" in line and line.endswith(".wav"):
                 step("convert", None)
-        try:
-            code, tail = stream_tool(args, 900, on_line)
-        except (OSError, subprocess.SubprocessError) as e:
-            return False, f"yt-dlp : {e}"
-        if code != 0:
+        for attempt in (1, 2):
+            try:
+                code, tail = stream_tool(args, 900, on_line)
+            except (OSError, subprocess.SubprocessError) as e:
+                return False, f"yt-dlp : {e}"
+            if code == 0:
+                break
             errs = [l for l in tail if "ERROR" in l]
             err = ((errs or tail or ["erreur inconnue"])[-1])[:200]
-            return False, bot_message(auth) if is_bot_block(err) else err
+            log(f"  yt-dlp : {err}")
+            if is_bot_block(err):
+                if attempt == 2 or not bot_retry(auth):
+                    return False, bot_message(auth)
+            # YouTube change souvent : un yt-dlp d'il y a quelques heures peut déjà échouer (403…).
+            # On le met à jour tout de suite et on réessaie une fois.
+            elif attempt == 2 or time.time() - _last_bot_update[0] < 1800:
+                return False, err
+            else:
+                _last_bot_update[0] = time.time()
+                step("info", None)
+                update_ytdlp()
+            for p in Path(tmp).iterdir():  # morceaux du premier essai
+                try:
+                    p.unlink() if p.is_file() else shutil.rmtree(p, ignore_errors=True)
+                except OSError:
+                    pass
+            step("download", 0)
         step("convert", None)
         wavs = [p for p in Path(tmp).iterdir() if p.suffix.lower() == ".wav" and is_wav(p)]
         if not wavs:

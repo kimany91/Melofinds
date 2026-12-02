@@ -1273,7 +1273,7 @@ body.mobile .chan-txt b { font-size: 17px; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 02/12/2026 à 16:19</p>
+    <p class="build-stamp">Version du 02/12/2026 à 17:55</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -8988,6 +8988,7 @@ async function sendToPc(item) {
   try { r = analyzed(item, session?.plan || null); } catch { /* sans analyse */ }
   // Le PC nomme le fichier « Titre [Clé, BPM].wav » (sans « free ») ; il relit aussi la description.
   // Licence → étiquette du fichier sur le PC : [FFP], [F] ou [FFP, UPTO 5000]
+  if (pc.queue[id]?.state === 'error' && pc.queue[id]?.err) toast(`Erreur d’avant : ${String(pc.queue[id].err).slice(0, 140)} · nouvel essai`);
   const msg = { v: id, t: String(item.title || '').slice(0, 200), bpm: r?.bpm || null, key: r?.key || null, tbBpm: r?.bpmTb || undefined, tbKey: r?.keyTb || undefined,
     lic: r?.license?.category || null, limit: r?.license?.limit || null, force: pc.queue[id]?.state === 'error' || undefined };
   pc.queue[id] = { t: item.title || id, at: Date.now(), lastSent: Date.now(), state: 'sending', msg, it: pcSnapshot(item, id) };
@@ -9044,17 +9045,19 @@ async function resendPending() {
 
 const PC_LABEL = { sending: 'Envoi…', sent: 'En file d’attente pour ton PC', unsent: 'Partira dès que tu as du réseau', done: 'Sur ton PC', error: 'Erreur' };
 const pcState = (id) => (pc.queue[id]?.state === 'cancel' ? '' : pc.queue[id]?.state || '');
+// Libellé du bouton : pour une erreur, le vrai message du PC (pas juste « Erreur »)
+const pcLabel = (id, st) => (st === 'error' ? `Erreur sur le PC : ${String(pc.queue[id]?.err || 'inconnue').slice(0, 160)} · touche pour réessayer` : PC_LABEL[st]);
 function pcButton(item) {
   const id = ytIdOf(item);
   const st = pcState(id);
-  return h('button', { type: 'button', class: `pc-btn${st ? ` ${st}` : ''}`, 'data-pc': id, 'aria-label': st ? PC_LABEL[st] : 'Télécharger sur mon PC', title: st ? PC_LABEL[st] : 'Télécharger sur mon PC',
+  return h('button', { type: 'button', class: `pc-btn${st ? ` ${st}` : ''}`, 'data-pc': id, 'aria-label': st ? pcLabel(id, st) : 'Télécharger sur mon PC', title: st ? pcLabel(id, st) : 'Télécharger sur mon PC',
     onclick: (e) => { e.stopPropagation(); sendToPc(item); } }, icon(st === 'done' ? 'check' : 'down'));
 }
 function syncPcUi() {
   $$('.pc-btn[data-pc]').forEach((b) => {
     const st = pcState(b.dataset.pc);
     b.className = `pc-btn${st ? ` ${st}` : ''}`;
-    const label = st ? PC_LABEL[st] : 'Télécharger sur mon PC';
+    const label = st ? pcLabel(b.dataset.pc, st) : 'Télécharger sur mon PC';
     b.setAttribute('aria-label', label);
     b.title = label;
     b.replaceChildren(icon(st === 'done' ? 'check' : 'down'));
