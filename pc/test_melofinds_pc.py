@@ -1407,6 +1407,35 @@ class LicenceEtAnnulation(unittest.TestCase):
             W.worker(once=True)
         self.assertEqual(got, ["dQw4w9WgXcQ", "jNQXAC9IVRw"])
 
+    def test_annulation_et_horloges_decalees(self):
+        """Annulée puis renvoyée : même si l'horloge du PC (ou de ntfy.sh) n'est pas à l'heure, le nouvel
+        envoi part ; et une annulation d'un autre appareil ne bloque jamais cette prod."""
+        e = lambda i, t, m: {"id": i, "time": t, "event": "message", "message": json.dumps(m)}
+        now = int(time.time())
+        ms = lambda t: int(t * 1000)
+        # le téléphone annule (son horloge : now-100), puis renvoie (son horloge : now-40) ; ntfy.sh, lui,
+        # date le renvoi AVANT l'annulation (horloges décalées)
+        events = [e("e1", now - 10, {"mf": 2, "n": "a" * 16, "ts": ms(now - 100), "cancel": "jNQXAC9IVRw"}),
+                  e("e2", now - 60, {"mf": 2, "n": "b" * 16, "ts": ms(now - 40), "v": "jNQXAC9IVRw", "t": "Prod A"})]
+        got = []
+        with polling(lambda c, s: events if s not in ("e1", "e2") else []), \
+                mock.patch.object(mpc, "verify", lambda raw, key: json.loads(raw)), \
+                mock.patch.object(mpc, "download", lambda vid, root, msg, out, prog, *a: (got.append(vid), (False, "test"))[1]):
+            W.worker(once=True)
+        self.assertEqual(got, ["jNQXAC9IVRw"])
+        self.assertEqual(W.cancelled({"x:jNQXAC9IVRw": 50.0}, "y", "jNQXAC9IVRw", {"time": 10}, {"ts": 10_000}), False)  # autre appareil
+        self.assertEqual(W.cancelled({"x:jNQXAC9IVRw": 50.0}, "x", "jNQXAC9IVRw", {"time": 10}, {"ts": 10_000}), True)
+
+    def test_signature_fausse_signalee(self):
+        """Clé différente (appareil relié ailleurs) : l'app est prévenue au lieu d'attendre pour toujours."""
+        now = int(time.time())
+        bad = {"id": "z1", "time": now - 5, "event": "message",
+               "message": json.dumps({"p": json.dumps({"mf": 2, "n": "c" * 16, "ts": now * 1000, "v": "jNQXAC9IVRw"}), "s": "0" * 64})}
+        with polling(lambda c, s: [bad] if s != "z1" else []):
+            W.worker(once=True)
+        err = [r for r in self.replies if r.get("v") == "jNQXAC9IVRw"]
+        self.assertTrue(err and err[0]["ok"] is False and "relie" in err[0]["err"])
+
     def test_annulation_pendant_un_telechargement(self):
         e = lambda i, t, m: {"id": i, "time": t, "event": "message", "message": json.dumps(m)}
         now = int(time.time())

@@ -1330,6 +1330,11 @@ class Service:
                     "folder": str(promo_dir(cfg))}
         if cmd == "projects":
             return self.projects(cfg)
+        if cmd == "pairwin":  # la page du logiciel n'est plus reliée (appareil retiré) : on la relie de nouveau
+            import mf_webwin as WW
+            code, key = WW.window_device(cfg)
+            C.save_config(cfg)
+            return {"code": code, "key": key}
         if cmd == "send":  # prod / commande du site : directement au programme en ligne, sans internet
             code = str(args.get("code") or "")
             if not any(d.get("code") == code for d in cfg.get("devices", [])):

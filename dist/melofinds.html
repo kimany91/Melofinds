@@ -1271,7 +1271,7 @@ body.mobile .chan-txt b { font-size: 17px; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 01/12/2026 à 10:54</p>
+    <p class="build-stamp">Version du 02/12/2026 à 15:46</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -8747,11 +8747,26 @@ function savePc() {
 async function ntfyPublish(payload) {
   // Corps en texte brut, sans en-tête spécial : pas de requête préalable CORS.
   // Signé une fois : un envoi répété garde le même numéro, le PC ne le traite qu'une fois.
-  const body = await signed(payload);
+  let body = await signed(payload);
   // Site affiché dans Melofinds PC : directement au programme du PC, sans internet ni limite
   const br = typeof window.mfPc === 'object' && window.mfPc;
   if (br) {
-    try { const r = await br.call('send', { code: pcCode(), body }); pcLocal.at = Date.now(); pcLocal.online = !!r?.online; return; } catch { /* repli : ntfy.sh */ }
+    try { const r = await br.call('send', { code: pcCode(), body }); pcLocal.at = Date.now(); pcLocal.online = !!r?.online; return; } catch (e) {
+      // cette page n'est plus reliée au PC (appareil retiré de la liste) : elle se relie toute seule
+      if (/inconnu/i.test(String(e?.message || e))) {
+        try {
+          const p = await br.call('pairwin', {});
+          if (/^melofinds-[a-f0-9]{32}$/.test(p?.code) && /^[a-f0-9]{64}$/.test(p?.key)) {
+            local.set('pcCode', p.code); local.set('pcKey', p.key);
+            pc.es?.close(); pc.es = null; listenPc();
+            body = await signed(payload);
+            const r = await br.call('send', { code: pcCode(), body });
+            pcLocal.at = Date.now(); pcLocal.online = !!r?.online;
+            return;
+          }
+        } catch { /* repli : ntfy.sh */ }
+      }
+    }
   }
   // Appli Android sur le même Wi-Fi que le PC : en direct, sans ntfy.sh ni sa limite d'envois
   if (await wifiSend(body)) return;
@@ -9004,7 +9019,10 @@ async function resendPending() {
   if (!WEB || !pc.info || resending || !navigator.onLine) return;
   resending = true;
   try {
-    const todo = Object.entries(pc.queue).filter(([, q]) => q.state === 'unsent' || q.state === 'cancel' || (q.state === 'sent' && Date.now() - (q.lastSent || q.at || 0) > 10 * 3600e3)).slice(0, 25);
+    // une prod que le PC en ligne n'a pas prise au bout de 3 min est renvoyée une fois (nouvel envoi signé)
+    const stuck = (id, q) => q.state === 'sent' && !q.retried && pcOn() && pc.cur?.v !== id && Date.now() - (q.lastSent || q.at || 0) > 3 * 60e3;
+    const todo = Object.entries(pc.queue).filter(([id, q]) => q.state === 'unsent' || q.state === 'cancel' || stuck(id, q)
+      || (q.state === 'sent' && Date.now() - (q.lastSent || q.at || 0) > 10 * 3600e3)).slice(0, 25);
     for (const [id, q] of todo) {
       try {
         if (q.state === 'cancel') {
@@ -9012,8 +9030,9 @@ async function resendPending() {
           delete pc.queue[id];
           continue;
         }
+        const retry = stuck(id, q);
         await ntfyPublish({ ...(q.msg || { v: id, t: String(q.t || '').slice(0, 200) }), force: undefined });
-        pc.queue[id] = { ...q, state: 'sent', lastSent: Date.now() };
+        pc.queue[id] = { ...q, state: 'sent', lastSent: Date.now(), ...(retry ? { retried: true } : {}) };
       } catch { break; }
     }
     if (todo.length) { savePc(); syncPcUi(); }
@@ -9978,7 +9997,7 @@ function setupTarget() {
     setTimeout(askPc, 2500);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') askPc(); });
     setTimeout(resendPending, 6000);
-    setInterval(resendPending, 20 * 60e3);
+    setInterval(resendPending, 3 * 60e3);  // ne renvoie que ce qui en a besoin
     window.addEventListener('online', () => setTimeout(resendPending, 1500));
     $('.hero-sub').textContent = 'Décris la vibe ou cite un rappeur (Luther, Damso, Bu$hi…). Je trouve les type beats sur YouTube, je lis chaque description pour vérifier la licence, et tu écoutes direct ici.';
   } else {

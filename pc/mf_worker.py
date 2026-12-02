@@ -887,16 +887,46 @@ class Remote:
         self.st["known"] = {k: v for k, v in known.items() if k in cur}
 
 
-def note_cancels(cancels, msgs):
-    """Retient les prods annulées depuis l'app : {id vidéo: heure de l'annulation}.
+def _sent_at(ev, msg):
+    """Heure d'un envoi selon l'appareil qui l'a fait (sa propre horloge), sinon selon ntfy.sh."""
+    ts = (msg or {}).get("ts")
+    return float(ts) / 1000 if isinstance(ts, (int, float)) and ts > 0 else float(ev.get("time") or time.time())
+
+
+def cancelled(cancels, code, vid, ev, msg):
+    """Prod annulée PAR CE MÊME APPAREIL après cet envoi (les deux heures viennent de son horloge :
+    un PC ou un ntfy.sh pas à l'heure ne bloque plus un nouvel envoi)."""
+    t = cancels.get(f"{code}:{vid}")
+    return t is not None and t >= _sent_at(ev, msg)
+
+
+def note_cancels(cancels, msgs, code=""):
+    """Retient les prods annulées depuis l'app : {appareil:id vidéo: heure de l'annulation}.
     Un envoi plus ancien que l'annulation est sauté ; un nouvel envoi (« Renvoyer ») passe."""
+    for k in [k for k in cancels if ":" not in k]:  # ancien format (sans appareil) : oublié
+        cancels.pop(k, None)
     for ev, msg in msgs:
         vid = str((msg or {}).get("cancel") or "")
         if C.VIDEO_ID.match(vid):
-            cancels[vid] = max(cancels.get(vid, 0), int(ev.get("time") or time.time()))
+            key = f"{code}:{vid}"
+            cancels[key] = max(cancels.get(key, 0), _sent_at(ev, msg))
     if len(cancels) > 300:
         for k in sorted(cancels, key=cancels.get)[:-300]:
             cancels.pop(k, None)
+
+
+def bad_signature(code, ev):
+    """Envoi récent dont la signature ne correspond plus (appareil relié à un autre code / une autre
+    clé) : au lieu de l'ignorer en silence, on prévient l'appareil (sinon la prod attend pour toujours)."""
+    if time.time() - float(ev.get("time") or 0) > 3600:
+        return
+    try:
+        p = json.loads(json.loads(ev.get("message") or "{}").get("p") or "{}")
+    except (ValueError, AttributeError, TypeError):
+        return
+    vid = str(p.get("v") or "") if isinstance(p, dict) and not p.get("cmd") else ""
+    if C.VIDEO_ID.match(vid):
+        C.reply(code, {"v": vid, "ok": False, "err": "ce PC ne reconnaît plus la clé de cet appareil : relie-le de nouveau (QR code du PC)"})
 
 
 def recently_used(st, code, seconds):
@@ -1031,6 +1061,7 @@ def worker(once=False):
     recent = []
     last_maint = time.time() - 6 * 3600 + 120  # 1re vérification de mise à jour 2 min après le démarrage
     alive_at = {}  # appareil → dernier signe de vie bien arrivé à ntfy.sh
+    bad_seen = set()  # envois à la signature fausse déjà signalés
     last_cycle = time.time()
     log(f"Melofinds PC {C.VERSION} en ligne.")
     reason = ""
@@ -1141,13 +1172,16 @@ def worker(once=False):
                     events = by_topic.get(code, [])
                     msgs = [(ev, C.verify(ev.get("message") or "", key)) for ev in events]
                     cancels = st.setdefault("cancel", {})
-                    note_cancels(cancels, msgs)
+                    note_cancels(cancels, msgs, code)
                     peeked = time.time()
                     for n, (ev, msg) in enumerate(msgs):
                         if not ev.get("local"):
                             st["since"][code] = ev.get("id") or st["since"].get(code)
                         if not msg:
-                            log(f"Envoi ignoré (« {d.get('name', '?')} ») : signature absente ou fausse.")
+                            if ev.get("id") not in bad_seen:
+                                bad_seen.add(ev.get("id"))
+                                log(f"Envoi ignoré (« {d.get('name', '?')} ») : signature absente ou fausse.")
+                                bad_signature(code, ev)
                             continue
                         if msg["n"] in seen:
                             continue
@@ -1168,18 +1202,18 @@ def worker(once=False):
                         if vid and time.time() - peeked > 3 and msgs[-1][0].get("id"):
                             # une annulation envoyée pendant le téléchargement d'avant
                             try:
-                                note_cancels(cancels, [(e, C.verify(e.get("message") or "", key)) for e in C.poll(code, msgs[-1][0]["id"])])
+                                note_cancels(cancels, [(e, C.verify(e.get("message") or "", key)) for e in C.poll(code, msgs[-1][0]["id"])], code)
                             except NET_ERRORS:
                                 pass
                             peeked = time.time()
-                        if vid in cancels and cancels[vid] >= (ev.get("time") or 0):
+                        if vid and cancelled(cancels, code, vid, ev, msg):
                             seen.add(msg["n"])
                             log(f"Annulée depuis l'app : {msg.get('t') or vid}")
                             C.reply(code, {"v": vid, "cancel": True})
                             continue
                         # prods qui attendent derrière celle-ci (file d'attente du panneau)
                         left = [C.clean_title(m.get("t") or m.get("v"))[:120] for e2, m in msgs[n + 1:]
-                                if m and m.get("v") and not m.get("cmd") and m["n"] not in seen and not (str(m.get("v")) in cancels and cancels[str(m.get("v"))] >= (e2.get("time") or 0))]
+                                if m and m.get("v") and not m.get("cmd") and m["n"] not in seen and not cancelled(cancels, code, str(m.get("v")), e2, m)]
                         try:
                             fl = _handle(msg, code, d, root, cfg, st, recent, seen, done, left, remote)
                         except Exception:
