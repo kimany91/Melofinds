@@ -2500,6 +2500,43 @@ class CompteYouTube(unittest.TestCase):
         self.assertTrue(all("--cookies" in a for a in calls))
         self.assertIn("malgré le compte relié", msg)
 
+        class NoAccount:  # pas de compte : la fenêtre de connexion s'ouvre toute seule, puis ça reprend
+            linked = False
+            opened = 0
+
+            def connected(self):
+                return NoAccount.linked
+
+            def ytdlp_args(self):
+                return ["--cookies", "c.txt"] if NoAccount.linked else []
+
+            def refresh(self):
+                return True
+
+            def connect(self):
+                NoAccount.opened += 1
+                NoAccount.linked = True
+        meta = json.dumps({"title": "Prod", "duration": 60, "description": ""}).encode()
+
+        def run2(args, timeout):
+            calls.append(args)
+            return sp.CompletedProcess(args, 0, meta, b"") if "--cookies" in args else bot
+        calls.clear()
+        mpc._last_login_prompt[0] = 0
+        with mock.patch.object(mpc, "tool_path", lambda n: "/bin/true"), mock.patch.object(mpc, "run_tool", run2), \
+                mock.patch.object(mpc, "stream_tool", lambda *a, **k: (1, ["ERROR: stop test"])):
+            ok, msg = mpc.download("jNQXAC9IVRw", tempfile.mkdtemp(), {}, {}, None, None, NoAccount())
+        self.assertEqual(NoAccount.opened, 1)  # la fenêtre s'est ouverte une fois
+        self.assertIn("--cookies", calls[-1])  # puis les infos ont été relues avec le compte
+        self.assertEqual(msg, "ERROR: stop test")  # (la suite du test s'arrête ici exprès)
+        # une 2e prod juste après : pas de 2e fenêtre (au plus une toutes les 10 min)
+        NoAccount.linked, calls[:] = False, []
+        with mock.patch.object(mpc, "tool_path", lambda n: "/bin/true"), mock.patch.object(mpc, "run_tool", run), \
+                mock.patch.object(mpc, "update_ytdlp", lambda: None):
+            ok, msg = mpc.download("jNQXAC9IVRw", tempfile.mkdtemp(), {}, {}, None, None, NoAccount())
+        self.assertFalse(ok)
+        self.assertEqual(NoAccount.opened, 1)
+
 
 class VerificationTunebat(unittest.TestCase):
     """Cloudflare refuse les fenêtres pilotées : pendant la vérification Melofinds ne touche pas

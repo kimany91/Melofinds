@@ -358,7 +358,8 @@ def read_progress():
 
 
 STAGES = {"info": "Recherche de la vidéo…", "download": "Téléchargement", "convert": "Conversion en WAV…",
-          "tunebat": "Clé / BPM manquants : recherche sur Tunebat…", "tba": "Clé / BPM : Tunebat Analyzer écoute la prod (fenêtre Tunebat)…", "flp": "Création du projet FL…"}
+          "tunebat": "Clé / BPM manquants : recherche sur Tunebat…", "tba": "Clé / BPM : Tunebat Analyzer écoute la prod (fenêtre Tunebat)…", "flp": "Création du projet FL…",
+          "login": "YouTube bloque : connecte-toi dans la fenêtre YouTube ouverte, puis ferme-la…"}
 
 
 # ---------------------------------------------------------------------------

@@ -33,7 +33,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "1.34.1"
+VERSION = "1.34.2"
 REPO = "kimany91/Melofinds"
 RELEASES = f"https://github.com/{REPO}/releases"
 MANIFEST_URL = f"{RELEASES}/latest/download/version.json"
@@ -1475,11 +1475,35 @@ def is_bot_block(text):
     return bool(_BOT.search(str(text or "")))
 
 
-def bot_retry(auth):
-    """Après un blocage : True si ça vaut la peine de réessayer tout de suite."""
-    if auth is not None and auth.connected() and auth.refresh():
-        return True
-    if time.time() - _last_bot_update[0] > 3600:
+_last_login_prompt = [0.0]
+LOGIN_PROMPT_EVERY = 10 * 60  # au plus une fenêtre de connexion toutes les 10 min (une seule pour un lot de prods)
+
+
+def bot_recover(auth, tried, step=None):
+    """YouTube bloque (« confirme que tu n'es pas un robot ») : que tenter, dans l'ordre, avant
+    d'abandonner cette prod ? Rien n'est contourné : c'est TOI qui te connectes / valides.
+    1) compte déjà relié : ses cookies sont relus (YouTube les renouvelle) ;
+    2) la fenêtre de connexion YouTube s'ouvre TOUTE SEULE : tu te connectes ou tu valides, tu la
+       fermes, et le téléchargement reprend avec ton compte ;
+    3) yt-dlp mis à jour. Renvoie True s'il faut réessayer."""
+    step = step or (lambda *_: None)
+    if auth is not None and auth.connected() and "cookies" not in tried:
+        tried.add("cookies")
+        if auth.refresh():
+            return True
+    if auth is not None and "fenetre" not in tried and time.time() - _last_login_prompt[0] > LOGIN_PROMPT_EVERY:
+        tried.add("fenetre")
+        _last_login_prompt[0] = time.time()
+        step("login", None)
+        log("YouTube bloque ce PC : fenêtre de connexion YouTube ouverte (connecte-toi ou valide, puis ferme-la)")
+        try:
+            auth.connect()
+            log("Compte YouTube relié : le téléchargement reprend")
+            return True
+        except Exception as e:  # fenêtre fermée sans connexion, navigateur absent…
+            log(f"Connexion YouTube : {e}")
+    if "maj" not in tried and time.time() - _last_bot_update[0] > 3600:
+        tried.add("maj")
         _last_bot_update[0] = time.time()
         update_ytdlp()
         return True
@@ -1650,7 +1674,8 @@ def download(video_id, root, info, out=None, progress=None, analyzer=None, auth=
     step("info", None)
 
     # 1) Infos : on refuse les vidéos trop longues et les directs.
-    for attempt in (1, 2):
+    tried = set()  # ce qui a déjà été tenté contre le blocage « robot » de YouTube (pour cette prod)
+    for attempt in range(5):
         try:
             r = run_tool([ytdlp, "-J", "--no-playlist", "--no-warnings", *_yt_extra(auth), url], 180)
         except (OSError, subprocess.SubprocessError) as e:
@@ -1660,7 +1685,7 @@ def download(video_id, root, info, out=None, progress=None, analyzer=None, auth=
         err = last_line(r.stderr)
         if not is_bot_block(err):
             return False, err
-        if attempt == 2 or not bot_retry(auth):
+        if not bot_recover(auth, tried, step):
             return False, bot_message(auth)
     try:
         meta = json.loads(decode(r.stdout))
@@ -1695,7 +1720,7 @@ def download(video_id, root, info, out=None, progress=None, analyzer=None, auth=
                 step("download", min(100.0, float(m.group(1))))
             elif "[ExtractAudio]" in line or "Destination:" in line and line.endswith(".wav"):
                 step("convert", None)
-        for attempt in (1, 2):
+        for attempt in range(5):
             try:
                 code, tail = stream_tool(args, 900, on_line)
             except (OSError, subprocess.SubprocessError) as e:
@@ -1706,13 +1731,14 @@ def download(video_id, root, info, out=None, progress=None, analyzer=None, auth=
             err = ((errs or tail or ["erreur inconnue"])[-1])[:200]
             log(f"  yt-dlp : {err}")
             if is_bot_block(err):
-                if attempt == 2 or not bot_retry(auth):
+                if not bot_recover(auth, tried, step):
                     return False, bot_message(auth)
             # YouTube change souvent : un yt-dlp d'il y a quelques heures peut déjà échouer (403…).
             # On le met à jour tout de suite et on réessaie une fois.
-            elif attempt == 2 or time.time() - _last_bot_update[0] < 1800:
+            elif "maj" in tried or time.time() - _last_bot_update[0] < 1800:
                 return False, err
             else:
+                tried.add("maj")
                 _last_bot_update[0] = time.time()
                 step("info", None)
                 update_ytdlp()
@@ -1783,7 +1809,8 @@ def download_listen(video_id, folder, auth=None):
                 "--ffmpeg-location", str(Path(ffmpeg).parent),
                 "--max-filesize", "200M", "-P", f"home:{tmp}", "-P", f"temp:{tmp}",
                 *_yt_extra(auth), "-o", "audio.%(ext)s", url]
-        for attempt in (1, 2):
+        tried = set()
+        for attempt in range(5):
             try:
                 r = run_tool(args, 600)
             except (OSError, subprocess.SubprocessError) as e:
@@ -1793,7 +1820,7 @@ def download_listen(video_id, folder, auth=None):
             err = last_line(r.stderr)
             if not is_bot_block(err):
                 return None, err[:200]
-            if attempt == 2 or not bot_retry(auth):
+            if not bot_recover(auth, tried):
                 return None, bot_message(auth)
         wavs = [p for p in Path(tmp).iterdir() if p.suffix.lower() == ".wav" and is_wav(p)]
         if not wavs:
