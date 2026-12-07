@@ -1,0 +1,27 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fxState, fxSeed, PROMO_FX } from '../src/core/textfx.js';
+
+// Calculé par Melofinds PC (pc/mf_textfx.py) : l'aperçu du téléphone doit être image par image la vidéo du PC
+const cases = JSON.parse(readFileSync(new URL('./fixtures/textfx.json', import.meta.url)));
+
+test('animations des paroles : identiques à Melofinds PC, image par image', () => {
+  assert.deepEqual(new Set(cases.map((c) => c.fx)), new Set(Object.keys(PROMO_FX)));
+  for (const c of cases) {
+    assert.equal(fxSeed(c.text, c.i), c.seed, c.text);
+    c.states.forEach((want, k) => assert.deepEqual(fxState(c.fx, k, c.d, [...c.text].length, c.seed), want, `${c.fx} image ${k}`));
+  }
+});
+
+test('animations : apparition puis texte lisible (sauf secousses voulues)', () => {
+  const n = 14;
+  const at = (fx, k) => fxState(fx, k, 3, n, 1234);
+  assert.equal(at('arcade', 0).reveal, 1);  // lettre par lettre
+  assert.equal(at('arcade', 60).reveal, -1);
+  assert.ok(at('gothique', 1).dy < -100 && at('gothique', 1).blur > 0);  // tombe d'en haut, flou
+  assert.equal(at('gothique', 20).blur, 0);
+  assert.ok(at('glitch', 2).split > 0);  // séparation rouge / cyan au début
+  assert.deepEqual(at('aucune', 5), at('aucune', 50));
+  for (const fx of Object.keys(PROMO_FX)) assert.ok(at(fx, 75).alpha > 0.2 || fx === 'glitch' || fx === 'neon', fx);
+});

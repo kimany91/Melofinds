@@ -28,6 +28,7 @@ const MODULES = [
   'src/core/prodtags.js',
   'src/core/lyrics.js',
   'src/core/genart.js',
+  'src/core/textfx.js',
   'src/youtube/demo.js',
 ];
 

@@ -272,7 +272,7 @@ def promotest(out):
         res["video"] = {"bytes": vid.stat().st_size, "frame": str(frame)}
         # Fond généré (sans IA) qui suit le son : vidéo complète, et les images changent avec le beat
         t4 = time.time()
-        gv = PM.render(None, song, 0, 6, r["lines"], d / "promo-gen.mp4", "impact", gen={"style": "aurore", "palette": "neon"})
+        gv = PM.render(None, song, 0, 6, r["lines"], d / "promo-gen.mp4", gen={"style": "aurore", "palette": "neon"}, style="glitch", fx="glitch")
         res["gen_render_s"] = round(time.time() - t4, 1)
         shots = []
         for at2 in (1.0, 3.0):
@@ -281,6 +281,9 @@ def promotest(out):
             shots.append(g2.stdout)
         diff = sum(abs(a - b) for a, b in zip(*shots)) / max(1, len(shots[0]))
         res["gen"] = {"bytes": gv.stat().st_size, "ecart_images": round(diff, 1), "duree": PM.media_duration(gv)}
+        fonts = [f for f in PM.FONT_FILES.values() if (PM.fonts_dir() / f).exists()]
+        res["polices"] = {"ok": len(fonts), "sur": len(PM.FONT_FILES)}
+        res["ok_polices"] = len(fonts) == len(PM.FONT_FILES)
         res["ok_gen"] = bool(len(shots[0]) == 36 * 64 * 3 and diff > 2 and (res["gen"]["duree"] or 0) >= 5.5)
         first = r["words"][0]["s"] if r["words"] else -1
         res["first_word_s"] = first
@@ -289,7 +292,7 @@ def promotest(out):
         import traceback
         res["ok"] = False
         res["err"] = traceback.format_exc()[-1500:]
-    if res.get("ok_precision") is False or res.get("ok_comprehension") is False or res.get("ok_texte") is False or res.get("ok_gen") is False:
+    if res.get("ok_precision") is False or res.get("ok_comprehension") is False or res.get("ok_texte") is False or res.get("ok_gen") is False or res.get("ok_polices") is False:
         res["ok"] = False
     Path(out).write_text(json.dumps(res, indent=1, ensure_ascii=False), encoding="utf-8")
     return 0 if res["ok"] else 1

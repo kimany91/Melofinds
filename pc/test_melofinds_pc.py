@@ -1856,8 +1856,10 @@ class Promo(unittest.TestCase):
         PM = self.PM
         ass = PM.make_ass([{"t": "Elle veut que {j'la} capte", "s": 0.1, "e": 1.25}], "impact", "bas")
         self.assertIn("PlayResX: 1080", ass)
-        self.assertIn("Style: Promo,Anton,150,", ass)
-        self.assertIn("Dialogue: 0,0:00:00.10,0:00:01.25,Promo", ass)
+        self.assertIn("Style: Promo,Anton,151,", ass)
+        self.assertIn("Dialogue: 2,0:00:00.10,0:00:00.13,Promo", ass)  # pop : un peu plus gros à l'apparition
+        self.assertIn(r"\fscx112", ass)
+        self.assertIn("0:00:01.25,Promo", ass)
         self.assertIn("ELLE VEUT QUE (J'LA) CAPTE", ass)  # majuscules, accolades neutralisées
         self.assertIn(",2,90,90,430,1", ass)  # en bas
         self.assertIn("j'envoie", PM.make_ass([{"t": "J'ENVOIE", "s": 0, "e": 1}], "pixel").split("\n")[-2])
@@ -3179,3 +3181,53 @@ class FondGenere(unittest.TestCase):
         self.assertEqual(PM._gen_arg({"style": "tunnel", "palette": "feu"}), {"style": "tunnel", "palette": "feu"})
         for bad in ({"style": "../x", "palette": "feu"}, {"style": "tunnel", "palette": "rose"}, "tunnel", None):
             self.assertIsNone(PM._gen_arg(bad))
+
+
+class PolicesEtAnimations(unittest.TestCase):
+    """Polices rap / graffiti / arcade / glitch / gothique / rock / futur + animations des paroles."""
+
+    def setUp(self):
+        import mf_promo as PM
+        import mf_textfx as T
+        self.PM, self.T = PM, T
+
+    def test_polices_libres_toutes_telechargees_et_identiques_au_site(self):
+        PM = self.PM
+        self.assertGreaterEqual(len(PM.STYLES), 20)
+        self.assertEqual({v["cat"] for v in PM.STYLES.values()}, set(PM.STYLE_CATS))
+        for k, v in PM.STYLES.items():
+            self.assertIn("family=" + v["font"].replace(" ", "+"), PM.FONTS_CSS, k)
+            self.assertTrue(v["file"].endswith(".ttf") and "/" not in v["file"] and "\\" not in v["file"], k)
+            self.assertEqual(v["size"], round(v["px"] * v["em"]), k)
+        # le site (artifact/app.js) a la même liste : même police, même taille de lettres
+        js = (Path(__file__).resolve().parent.parent / "artifact" / "app.js").read_text(encoding="utf-8")
+        got = {k: v for k, v in re.findall(r"^  (\w+): \{ label: '[^']+', cat: '\w+', font: '([^']+)', weight: \d+, px: \d+,", js, re.M)}
+        self.assertEqual(got, {k: v["font"] for k, v in PM.STYLES.items()})
+        px = {k: int(v) for k, v in re.findall(r"^  (\w+): \{ label: '[^']+', cat: '\w+', font: '[^']+', weight: \d+, px: (\d+),", js, re.M)}
+        self.assertEqual(px, {k: v["px"] for k, v in PM.STYLES.items()})
+
+    def test_animations_en_sous_titres(self):
+        PM, T = self.PM, self.T
+        lines = [{"t": "Vert vert {vert}", "s": 0.5, "e": 2.5}, {"t": "on fait des sous", "s": 2.5, "e": 4.0}]
+        for fx in T.FX:
+            ass = PM.make_ass(lines, "glitch", "bas", 1.0, fx)
+            ev = [ln for ln in ass.splitlines() if ln.startswith("Dialogue:")]
+            self.assertTrue(ev, fx)
+            self.assertFalse(any("{vert}" in e for e in ev), fx)  # accolades du texte jamais prises pour des balises
+            ends = [e.split(",")[2] for e in ev]
+            self.assertTrue(all(e <= "0:00:04.00" for e in ends), fx)
+        arc = [ln for ln in PM.make_ass(lines, "arcade", "centre", 1.0, "arcade").splitlines() if ln.startswith("Dialogue: 2,0:00:00.50")]
+        self.assertIn(r"V{\alpha&HFF&}ERT", arc[0])  # arcade : lettre par lettre
+        g = PM.make_ass(lines, "impact", "centre", 1.0, "glitch")
+        self.assertIn(r"\1c&H3C00FF&", g)  # copie rouge
+        self.assertIn(r"\1c&HFFF000&", g)  # copie cyan
+        n = PM.make_ass(lines, "neon", "centre", 1.0, "neon")
+        self.assertIn(r"\blur14", n)  # halo
+        self.assertIn("Style: Promo,Orbitron ExtraBold,", PM.make_ass(lines, "futur"))
+        self.assertIn("Style: Promo,Anton,151,", PM.make_ass(lines, "impact", fx="aucune"))
+        self.assertIn("Style: Promo,Anton,", PM.make_ass(lines, "inconnu", fx="inconnu"))
+
+    def test_hasard_fixe(self):
+        T = self.T
+        self.assertEqual(T.seed_of("Vert vert vert é", 3), 3726022142)  # même nombre que le site (textfx.js)
+        self.assertEqual([T.state("tremble", k, 2, 10, 7) for k in range(10)], [T.state("tremble", k, 2, 10, 7) for k in range(10)])

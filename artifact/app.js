@@ -6039,7 +6039,6 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
 // Polices des paroles (libres, Google Fonts) rangées par ambiance — même liste que Melofinds PC
 // (pc/mf_promo.py). px = hauteur des lettres sur une vidéo de 1080 de large (identique à la vidéo du PC).
 const PROMO_STYLES = {
-151 72 55
   impact: { label: 'Impact', cat: 'Rap', font: 'Anton', weight: 400, px: 87, outline: 7, shadow: 3, kase: 'upper', spacing: 1 },
   bebas: { label: 'Bebas', cat: 'Rap', font: 'Bebas Neue', weight: 400, px: 112, outline: 7, shadow: 3, kase: 'upper', spacing: 2 },
   bold: { label: 'Gras', cat: 'Rap', font: 'Archivo Black', weight: 400, px: 70, outline: 6, shadow: 2, kase: '', spacing: 0 },
@@ -6149,6 +6148,8 @@ function drawPromoSub(g, W, H, text, style, pos, scale, fx) {
   g.restore();
 }
 // État de l'animation de la ligne i, t secondes après son début (comme la vidéo : 30 images / s)
+if (!PROMO_FX[promo.fx]) promo.fx = 'pop';
+if (!PROMO_STYLES[promo.style]) promo.style = 'impact';
 function promoFxAt(fx, lines, i, t) {
   if (!fx || fx === 'aucune' || i < 0 || !lines[i]) return null;
   const l = lines[i];
@@ -6170,11 +6171,11 @@ function recorderMime() {
   return '';
 }
 const once = (el, ev) => new Promise((resolve, reject) => { el.addEventListener(ev, resolve, { once: true }); el.addEventListener('error', () => reject(new Error('Visuel illisible sur ce téléphone')), { once: true }); });
-async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title, gen }, onStep) {
+async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title, gen, fx }, onStep) {
   const step = onStep || (() => {});
   const mime = recorderMime();
   if (!mime || !HTMLCanvasElement.prototype.captureStream) throw new Error('Ce navigateur ne sait pas créer de vidéo : utilise l’appli, Chrome, ou ton PC');
-  const st = PROMO_STYLES[style] || PROMO_STYLES.impact;
+  const st = promoStyleOf(style);
   try { await document.fonts.load(`${st.weight} 100px "${st.font}"`); } catch { /* police du système */ }
   const W = 1080;
   const H = 1920;
@@ -6231,7 +6232,8 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
       drawCover(g, W, H, v);
     }
     const l = clean.find((x) => t >= x.s && t < x.e);
-    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, t - l.s < 0.09 ? 1.12 - ((t - l.s) / 0.09) * 0.12 : 1);
+    const li = l ? clean.indexOf(l) : -1;
+    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s));
   };
   frame(0);
   if (ac.state === 'suspended') await ac.resume();
@@ -6317,7 +6319,7 @@ function renderPromo() {
         h('div', { class: 'pr-phone', id: 'prPhone' },
           h('video', { id: 'prBg', muted: true, loop: true, playsinline: true, preload: 'auto' }),
           h('canvas', { id: 'prGen', width: PR_GEN_W, height: PR_GEN_H, hidden: true }),
-          h('div', { class: 'pr-sub', id: 'prSub' }),
+          h('canvas', { class: 'pr-subcv', id: 'prSub', 'aria-hidden': 'true' }),
           h('div', { class: 'pr-empty', id: 'prEmpty' }, 'Aperçu')),
         h('audio', { id: 'prAudio', preload: 'auto' }),
         h('div', { class: 'pr-ctl' },
@@ -6713,12 +6715,24 @@ function promoGenDraw(force) {
 function renderPromoStyle() {
   const el = $('#prStyle');
   if (!el) return;
-  const styles = promo.hello?.styles || { impact: 'Impact', pixel: 'Pixel', bold: 'Gras' };
-  const seg = (opts, cur, set) => h('div', { class: 'seg' }, Object.entries(opts).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${cur === k ? ' active' : ''}`, onclick: () => { set(k); promo.result = null; renderPromoStyle(); renderPromoPreview(); } }, lab)));
-  prFill(el, 
+  const changed = () => { promo.result = null; renderPromoStyle(); renderPromoPreview(); };
+  const seg = (opts, cur, set) => h('div', { class: 'seg' }, Object.entries(opts).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${cur === k ? ' active' : ''}`, onclick: () => { set(k); changed(); } }, lab)));
+  prFill(el,
     h('h3', {}, h('span', { class: 'pr-n' }, '4'), 'Le style'),
-    h('div', { class: 'pr-row' }, seg(styles, promo.style, (k) => { promo.style = k; local.set('promoStyle', k); }),
-      seg({ haut: 'Haut', centre: 'Milieu', bas: 'Bas' }, promo.pos, (k) => { promo.pos = k; local.set('promoPos', k); })),
+    h('p', { class: 'pr-lbl' }, 'Police'),
+    h('div', { class: 'pr-fonts' }, PROMO_CATS.map((cat) => h('div', { class: 'pr-fcat' },
+      h('span', { class: 'pr-fcat-n' }, cat),
+      h('div', { class: 'pr-fchips' }, Object.entries(PROMO_STYLES).filter(([, v]) => v.cat === cat).map(([k, v]) => h('button', {
+        type: 'button', class: `pr-font${promo.style === k ? ' on' : ''}`, style: `font-family:"${v.font}";font-weight:${v.weight}`, title: v.font,
+        onclick: () => { promo.style = k; local.set('promoStyle', k); changed(); } }, v.label)))))),
+    h('p', { class: 'pr-lbl' }, 'Animation des paroles'),
+    h('div', { class: 'seg pr-fx' }, Object.entries(PROMO_FX).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${promo.fx === k ? ' active' : ''}`,
+      onclick: () => {
+        promo.fx = k; local.set('promoFx', k); changed();
+        const a = $('#prAudio');  // montre l'animation tout de suite
+        if (a && a.paused && promo.audio && promo.lines.length) promoPlay(promo.lines[Math.max(0, promo.cur)].s);
+      } }, lab))),
+    h('div', { class: 'pr-row' }, seg({ haut: 'Haut', centre: 'Milieu', bas: 'Bas' }, promo.pos, (k) => { promo.pos = k; local.set('promoPos', k); })),
     h('label', { class: 'pr-scale' }, 'Taille', h('input', { type: 'range', min: 0.7, max: 1.4, step: 0.05, value: promo.scale, oninput: (e) => {
       promo.scale = Number(e.target.value); local.set('promoScale', promo.scale); promo.result = null; renderPromoPreview();
     } })));
@@ -6731,11 +6745,8 @@ function renderPromoPreview() {
   promoBgSource(bg);
   $('#prEmpty').hidden = Boolean(promo.bg || promo.gen);
   promoGenDraw(true);
-  const sub = $('#prSub');
-  const w = $('#prPhone').clientWidth || 300;
-  sub.className = `pr-sub ${promo.style} ${promo.pos}`;
-  sub.style.fontSize = `${(PROMO_STYLE_PX[promo.style] || 120) * promo.scale * w / 1080}px`;
-  sub.style.setProperty('--ow', `${(promo.style === 'impact' ? 7 : 6) * 2 * w / 1080}px`);
+  const st = promoStyleOf(promo.style);
+  try { document.fonts.load(`${st.weight} 40px "${st.font}"`).then(() => promoTick(true)); } catch { /* police du système */ }
   promoTick(true);
 }
 // Le visuel derrière l'aperçu : dans le logiciel, la vidéo entière (la partie choisie est rejouée
@@ -6768,18 +6779,33 @@ function promoBgLoop() {
   const end = v.start + (v.len || 1e9);
   if (bg.currentTime >= end - 0.03 || bg.currentTime < v.start - 0.3) bg.currentTime = v.start;
 }
+// Paroles de l'aperçu : dessinées comme la vidéo (même police, même taille, même animation), en réduit
+function promoSubDraw(i, t, playing) {
+  const cv = $('#prSub');
+  if (!cv) return;
+  const w = cv.clientWidth || $('#prPhone')?.clientWidth || 300;
+  const r = Math.min(2, window.devicePixelRatio || 1);
+  const pw = Math.round(w * r);
+  const ph = Math.round((w * 16 / 9) * r);
+  if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, pw, ph);
+  const k = !playing && i < 0 && promo.lines.length ? 0 : i;  // à l'arrêt : la première ligne, pour voir le style
+  const l = promo.lines[k];
+  if (!l || !String(l.t || '').trim()) return;
+  g.save();
+  g.scale(pw / 1080, ph / 1920);
+  drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null);
+  g.restore();
+}
 function promoNow() { const a = $('#prAudio'); return a && !a.paused ? a.currentTime - promo.start : (promo.lastT || 0); }
 function promoTick(once) {
   const a = $('#prAudio');
   const t = promoNow();
   if (a && !a.paused && t >= promo.dur) { a.pause(); a.currentTime = promo.start; promo.lastT = 0; }
   const i = promo.lines.findIndex((l) => t >= l.s && t < l.e);
-  const sub = $('#prSub');
-  if (sub && (i !== promo.cur || once)) {
-    promo.cur = i;
-    sub.textContent = i >= 0 ? promo.lines[i].t : '';
-    sub.classList.remove('pop'); void sub.offsetWidth; if (i >= 0) sub.classList.add('pop');
-  }
+  const playing = a && !a.paused;
+  if (i !== promo.cur || once || (playing && i >= 0 && promo.fx !== 'aucune')) { promo.cur = i; promoSubDraw(i, t, playing); }
   promoGenDraw();
   const tm = $('#prTime');
   if (tm) tm.textContent = `${fmtSec(Math.max(0, t)).slice(0, -2)} / ${fmtSec(promo.dur).slice(0, -2)}`;
@@ -6824,7 +6850,7 @@ function renderPromoExport() {
               const audioBlob = await promoAudioBlob(a);
               const bgUrl = gen ? null : v.local || (await prFetch('media', { token: v.token, kind: 'video' }, `vfull:${v.token}`, 'Le visuel arrive sur ce téléphone…')).url;
               promoStep('Création de la vidéo sur ce téléphone…', 0);
-              return renderOnPhone({ audioBlob, start: promo.start, dur: promo.dur, lines, bgUrl, vis: { ...promo.vis }, style: promo.style, pos: promo.pos, scale: promo.scale, title: a.title, gen }, promoStep);
+              return renderOnPhone({ audioBlob, start: promo.start, dur: promo.dur, lines, bgUrl, vis: { ...promo.vis }, style: promo.style, pos: promo.pos, scale: promo.scale, title: a.title, gen, fx: promo.fx }, promoStep);
             });
             promo.result = { phone: true, name: media.name, media };
             renderPromoExport();
@@ -6835,7 +6861,7 @@ function renderPromoExport() {
           const gen = promo.gen ? { ...promo.gen } : null;
           const bgTok = gen ? undefined : await prOnPc(promo.bg, 'video');
           promo.result = await prCall('render', { audio, bg: bgTok, gen: gen || undefined, start: promo.start, dur: promo.dur, lines,
-            style: promo.style, pos: promo.pos, scale: promo.scale, title: promo.audio.title, visual: gen ? undefined : { ...promo.vis } }, 'Création de la vidéo…');
+            style: promo.style, fx: promo.fx, pos: promo.pos, scale: promo.scale, title: promo.audio.title, visual: gen ? undefined : { ...promo.vis } }, 'Création de la vidéo…');
           renderPromoExport();
           toast(pcBridge() ? 'Vidéo prête : dans le dossier Promo de tes projets' : 'Vidéo prête sur ton PC : récupère-la sur ce téléphone');
         } catch (e) { prErr(e); }
