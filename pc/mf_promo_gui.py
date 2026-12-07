@@ -253,9 +253,7 @@ def build(ctx):
         x, y = x + fx.get("dx", 0) * k, y + fx.get("dy", 0) * k
         width = PREVIEW_W - 2 * 90 * k
         kw = dict(text=text, font=f, width=width, justify="center", anchor=anchor, tags="sub")
-        if fx.get("ga"):  # lag : image fantôme
-            prev.create_text(x + fx["gx"] * k, y + fx["gy"] * k, fill="#8a8a8a", **kw)
-        edge = "#%02x%02x%02x" % TFX.NEON if fx.get("glow") else "#000000"
+        edge = "#000000"
         for dx in range(-ow, ow + 1):
             for dy in range(-ow, ow + 1):
                 if dx or dy:

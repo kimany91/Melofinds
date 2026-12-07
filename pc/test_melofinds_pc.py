@@ -3222,7 +3222,7 @@ class PolicesEtAnimations(unittest.TestCase):
         self.assertIn(r"\1c&H3C00FF&", g)  # copie rouge
         self.assertIn(r"\1c&HFFF000&", g)  # copie cyan
         n = PM.make_ass(lines, "neon", "centre", 1.0, "neon")
-        self.assertIn(r"\blur14", n)  # halo
+        self.assertIn(r"\blur10", n)  # lueur douce
         self.assertIn("Style: Promo,Orbitron ExtraBold,", PM.make_ass(lines, "futur"))
         self.assertIn("Style: Promo,Anton,151,", PM.make_ass(lines, "impact", fx="aucune"))
         self.assertIn("Style: Promo,Anton,", PM.make_ass(lines, "inconnu", fx="inconnu"))

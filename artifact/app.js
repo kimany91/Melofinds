@@ -6127,15 +6127,15 @@ function drawPromoSub(g, W, H, text, style, pos, scale, fx) {
     g.globalAlpha = f.ga * f.alpha;
     draw(f.gx, f.gy, (s, x, y) => { g.lineWidth = ow; g.strokeStyle = '#000'; g.strokeText(s, x, y); g.fillStyle = '#fff'; g.fillText(s, x, y); });
   }
-  if (f.glow) {  // néon : halo rose flou
-    g.globalAlpha = 0.75 * f.glow;
+  if (f.glow) {  // néon : lueur douce
+    g.globalAlpha = 0.4 * f.glow;
     g.shadowColor = `rgb(${FX_NEON.join(',')})`;
-    g.shadowBlur = 28;
-    draw(0, 0, (s, x, y) => { g.lineWidth = st.outline * 6; g.strokeStyle = g.shadowColor; g.strokeText(s, x, y); });
+    g.shadowBlur = 20;
+    draw(0, 0, (s, x, y) => { g.lineWidth = st.outline * 4; g.strokeStyle = g.shadowColor; g.strokeText(s, x, y); });
     g.shadowBlur = 0;
   }
   if (f.split) {  // glitch : rouge / cyan décalés
-    g.globalAlpha = 0.8 * f.alpha;
+    g.globalAlpha = 0.5 * f.alpha;
     draw(-f.split, 0, (s, x, y) => { g.fillStyle = 'rgb(255,0,60)'; g.fillText(s, x, y); });
     draw(f.split, 0, (s, x, y) => { g.fillStyle = 'rgb(0,240,255)'; g.fillText(s, x, y); });
   }

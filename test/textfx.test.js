@@ -19,9 +19,23 @@ test('animations : apparition puis texte lisible (sauf secousses voulues)', () =
   const at = (fx, k) => fxState(fx, k, 3, n, 1234);
   assert.equal(at('arcade', 0).reveal, 1);  // lettre par lettre
   assert.equal(at('arcade', 60).reveal, -1);
-  assert.ok(at('gothique', 1).dy < -100 && at('gothique', 1).blur > 0);  // tombe d'en haut, flou
+  assert.ok(at('gothique', 1).dy < -20 && at('gothique', 1).blur > 0);  // descend en sortant du flou
   assert.equal(at('gothique', 20).blur, 0);
   assert.ok(at('glitch', 2).split > 0);  // séparation rouge / cyan au début
   assert.deepEqual(at('aucune', 5), at('aucune', 50));
   for (const fx of Object.keys(PROMO_FX)) assert.ok(at(fx, 75).alpha > 0.2 || fx === 'glitch' || fx === 'neon', fx);
+});
+
+test('animations sobres : l’effet ne joue qu’à l’apparition, puis le texte reste net et immobile', () => {
+  const still = { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, reveal: -1, split: 0, gx: 0, gy: 0, ga: 0, glow: 0 };
+  for (const fx of ['pop', 'zoom', 'rebond', 'glitch', 'lag', 'gothique']) {
+    for (let k = 15; k < 90; k++) assert.deepEqual(fxState(fx, k, 3, 14, 99), still, `${fx} image ${k}`);
+  }
+  for (let k = 0; k < 90; k++) {
+    const g = fxState('glitch', k, 3, 14, 99);
+    assert.ok(g.split <= 6 && Math.abs(g.dx) <= 6 && g.alpha === 1);  // petit décalage, jamais de flash
+    const tr = fxState('tremble', k, 3, 14, 99);
+    assert.ok(Math.abs(tr.dx) <= 2.5 && Math.abs(tr.rot) <= 0.4);
+  }
+  assert.ok(fxState('neon', 30, 3, 14, 99).glow === 1 && fxState('neon', 30, 3, 14, 99).alpha === 1);
 });

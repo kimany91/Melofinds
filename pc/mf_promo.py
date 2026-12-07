@@ -963,16 +963,16 @@ def _fx_events(x, st, pos, size, fx, idx):
         base = (rf"\an{an}\pos({px:.1f},{py:.1f})\fscx{s['sx'] * 100:.0f}\fscy{s['sy'] * 100:.0f}"
                 + (rf"\frz{-s['rot']:.2f}" if s["rot"] else "") + (rf"\blur{s['blur']:.1f}" if s["blur"] else ""))
         span = f"{_ass_time(t0)},{_ass_time(t1)},Promo,,0,0,0,,"
-        if s["glow"]:  # néon : halo de couleur flou sous le texte
+        if s["glow"]:  # néon : lueur douce sous le texte
             c = _ass_col(T.NEON)
-            out.append(f"Dialogue: 0,{span}{{{base}\\bord{st['outline'] * 3}\\blur14\\shad0\\1c{c}\\3c{c}\\alpha{_ass_alpha(0.75 * s['glow'])}}}{body}")
+            out.append(f"Dialogue: 0,{span}{{{base}\\bord{st['outline'] * 2}\\blur10\\shad0\\1c{c}\\3c{c}\\alpha{_ass_alpha(0.4 * s['glow'])}}}{body}")
         if s["ga"]:  # lag : image fantôme
             out.append(f"Dialogue: 1,{span}{{\\an{an}\\pos({px + s['gx']:.1f},{py + s['gy']:.1f})\\fscx{s['sx'] * 100:.0f}\\fscy{s['sy'] * 100:.0f}"
                        f"\\alpha{_ass_alpha(s['ga'] * s['alpha'])}}}{body}")
         if s["split"]:  # glitch : copies rouge et cyan décalées
             for dx, col in ((-s["split"], (255, 0, 60)), (s["split"], (0, 240, 255))):
                 out.append(f"Dialogue: 1,{span}{{\\an{an}\\pos({px + dx:.1f},{py:.1f})\\fscx{s['sx'] * 100:.0f}\\fscy{s['sy'] * 100:.0f}"
-                           f"\\bord0\\shad0\\1c{_ass_col(col)}\\alpha{_ass_alpha(0.8 * s['alpha'])}}}{body}")
+                           f"\\bord0\\shad0\\1c{_ass_col(col)}\\alpha{_ass_alpha(0.5 * s['alpha'])}}}{body}")
         alpha = "" if s["alpha"] >= 1 else rf"\alpha{_ass_alpha(s['alpha'])}"
         out.append(f"Dialogue: 2,{span}{{{base}{alpha}}}{body}")
     return out

@@ -11,7 +11,7 @@ import math
 FPS = 30
 FX = {"aucune": "Aucune", "pop": "Pop", "rebond": "Rebond", "glitch": "Glitch", "lag": "Lag", "arcade": "Arcade",
       "tremble": "Tremble", "neon": "Néon", "gothique": "Gothique", "zoom": "Zoom"}
-NEON = (255, 43, 214)  # halo rose néon
+NEON = (255, 255, 255)  # lueur blanche douce
 
 
 def rnd(seed, k):
@@ -38,72 +38,52 @@ def state(fx, k, d, n, seed):
     t = k / FPS
     s = {"dx": 0.0, "dy": 0.0, "sx": 1.0, "sy": 1.0, "rot": 0.0, "alpha": 1.0, "blur": 0.0, "reveal": -1, "split": 0.0,
          "gx": 0.0, "gy": 0.0, "ga": 0.0, "glow": 0.0}
+    # Effets sobres, comme les vidéos de paroles pro : ils jouent à l'apparition de la phrase,
+    # en petit, puis le texte reste net et immobile (lisible).
     if fx == "pop":
         if t < 0.09:
             s["sx"] = s["sy"] = 1.12 - t / 0.09 * 0.12
     elif fx == "zoom":
-        if t < 0.25:
-            e = 1 - (1 - t / 0.25) ** 3
-            s["sx"] = s["sy"] = 1.6 - 0.6 * e
+        if t < 0.2:
+            e = 1 - (1 - t / 0.2) ** 3
+            s["sx"] = s["sy"] = 1.25 - 0.25 * e
             s["alpha"] = e
-    elif fx == "rebond":
-        a = math.exp(-6 * t)
-        s["dy"] = -140 * math.exp(-7 * t) * abs(math.cos(13 * t)) if t < 0.9 else 0.0
-        s["sx"] = 1 + 0.14 * a * math.sin(26 * t)
-        s["sy"] = 1 - 0.14 * a * math.sin(26 * t)
-        if t < 0.06:
-            s["alpha"] = t / 0.06
-    elif fx == "glitch":
-        burst = t < 0.33 or rnd(seed, k // 3) < 0.12
-        if burst:
-            s["dx"] = (rnd(seed, k * 7 + 1) - 0.5) * 60
-            s["dy"] = (rnd(seed, k * 7 + 2) - 0.5) * 16
-            s["split"] = 8 + rnd(seed, k * 7 + 3) * 16
-            s["sx"] = 1 + (rnd(seed, k * 7 + 4) - 0.5) * 0.16
-            if rnd(seed, k * 7 + 5) < 0.12:
-                s["alpha"] = 0.0
-    elif fx == "lag":
-        q = math.floor(t * 8) / 8  # images saccadées : 8 / s
-        if q < 0.5:
-            s["dx"] = -220 * (1 - q / 0.5)
-        j = math.floor(t * 6)
-        if rnd(seed, j) < 0.18:
-            s["dx"] += (rnd(seed, j * 3 + 1) - 0.5) * 50
-            s["dy"] += (rnd(seed, j * 3 + 2) - 0.5) * 24
-            s["gx"], s["gy"], s["ga"] = -s["dx"] * 0.5 - 30, 10.0, 0.45
-        elif q < 0.5:
-            s["gx"], s["ga"] = 70.0, 0.35
-    elif fx == "arcade":
+    elif fx == "rebond":  # monte de 40 px, dépasse un peu, se pose
+        if t < 0.4:
+            u = t / 0.4 - 1
+            e = 1 + 2.70158 * u ** 3 + 1.70158 * u ** 2
+            s["dy"] = 40 * (1 - e)
+            s["sx"] = s["sy"] = 0.9 + 0.1 * e
+        s["alpha"] = min(1.0, t / 0.08)
+    elif fx == "glitch":  # 0,2 s : léger décalage rouge / cyan qui se résorbe, deux petites secousses
+        if k < 6:
+            s["split"] = 6 * (1 - k / 6)
+            if k < 4:
+                s["dx"] = (rnd(seed, k) - 0.5) * 12
+    elif fx == "lag":  # arrive par à-coups (10 images / s), puis reste fixe
+        if t < 0.3:
+            q = math.floor(t * 10) / 10
+            s["dy"] = 30 * (1 - q / 0.3)
+            s["alpha"] = 0.6 if q == 0 else 1.0
+    elif fx == "arcade":  # lettre par lettre
         step = max(0.02, min(0.05, 0.6 / max(1, n)))
         shown = min(n, int(t / step) + 1)
         if shown < n:
             s["reveal"] = shown
-        else:
-            end = n * step
-            if end <= t < end + 0.3 and math.floor((t - end) / 0.075) % 2 == 0:
-                s["alpha"] = 0.35
-    elif fx == "tremble":
+    elif fx == "tremble":  # vibration fine, continue
         j = k // 2
-        s["dx"] = (rnd(seed, j * 3) - 0.5) * 14
-        s["dy"] = (rnd(seed, j * 3 + 1) - 0.5) * 14
-        s["rot"] = (rnd(seed, j * 3 + 2) - 0.5) * 3
-    elif fx == "neon":
-        s["glow"] = 1.0
-        if t < 0.5:
-            s["alpha"] = 1.0 if rnd(seed, k) > 0.45 or k % 5 == 4 else 0.15
-            s["glow"] = s["alpha"]
-        elif rnd(seed, k + 999) < 0.03:
-            s["alpha"] = s["glow"] = 0.3
-    elif fx == "gothique":
-        if t < 0.3:
-            s["dy"] = -220 * (1 - (t / 0.3) ** 2)
-            s["blur"] = 8 * (1 - t / 0.3)
-        elif t < 0.5:
-            s["dy"] = -30 * math.sin(math.pi * (t - 0.3) / 0.2)
-            s["sy"], s["sx"] = 1 - 0.08 * math.sin(math.pi * (t - 0.3) / 0.2), 1 + 0.05 * math.sin(math.pi * (t - 0.3) / 0.2)
-        else:
-            s["rot"] = 1.2 * math.sin((t - 0.5) * 2.5)
-        s["alpha"] = min(1.0, t / 0.12)
+        s["dx"] = (rnd(seed, j * 3) - 0.5) * 5
+        s["dy"] = (rnd(seed, j * 3 + 1) - 0.5) * 5
+        s["rot"] = (rnd(seed, j * 3 + 2) - 0.5) * 0.8
+    elif fx == "neon":  # lueur douce ; deux brèves coupures à l'allumage
+        s["alpha"] = 0.25 if k in (1, 4) else 1.0
+        s["glow"] = s["alpha"]
+    elif fx == "gothique":  # descend doucement en sortant du flou
+        if t < 0.4:
+            e = 1 - (1 - t / 0.4) ** 3
+            s["dy"] = -40 * (1 - e)
+            s["blur"] = 6 * (1 - e)
+        s["alpha"] = min(1.0, t / 0.25)
     return {key: (_r(v) if isinstance(v, float) else v) for key, v in s.items()}
 
 
