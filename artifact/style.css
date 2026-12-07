@@ -1128,6 +1128,17 @@ body.mobile .chan-txt b { font-size: 17px; }
 .pr-result .hint { overflow-wrap: anywhere; margin: 4px 0 10px; }
 .pr-phone { position: relative; width: 100%; aspect-ratio: 9 / 16; border-radius: 14px; overflow: hidden; background: #000; border: 1px solid var(--line-2); }
 .pr-phone video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#prGen { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: auto; z-index: 1; }
+#prGen[hidden] { display: none; }
+.pr-phone .pr-sub { z-index: 2; }
+.pr-gen { display: grid; gap: 8px; margin-bottom: 14px; padding: 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--bg-2); min-width: 0; }
+.pr-gen .hint { margin: 0; }
+.pr-gen .seg { flex-wrap: wrap; }
+.pr-ggrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pr-gcard { display: grid; gap: 4px; justify-items: center; padding: 4px 4px 6px; border-radius: 9px; border: 2px solid transparent; background: var(--panel-3); color: var(--text); font: 600 12px/1.2 var(--f-body); min-width: 0; transition: border-color .2s, transform .2s var(--ease); }
+.pr-gcard:hover { transform: translateY(-2px); }
+.pr-gcard.on { border-color: var(--accent); }
+.pr-gthumb { width: 100%; max-width: 72px; aspect-ratio: 9 / 16; height: auto; border-radius: 6px; display: block; }
 .pr-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #6f727b; font-weight: 600; }
 .pr-sub { position: absolute; left: 8%; right: 8%; text-align: center; color: #fff; line-height: 1.1; pointer-events: none; overflow-wrap: break-word;
   -webkit-text-stroke: var(--ow, 3px) #000; paint-order: stroke fill; }
