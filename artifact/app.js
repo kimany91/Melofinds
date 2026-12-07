@@ -5747,7 +5747,7 @@ const promo = {
   job: null, result: null, igUrl: null, desc: null,
   tags: local.get('promoTags', ['#rap', '#rapfr', '#spotify']), keepTags: local.get('promoKeepTags', true) !== false,
   accounts: local.get('promoAccounts', null), raf: 0, cur: -1,
-  text: local.get('promoText', ''), vis: { start: 0, len: null, speed: 1 }, vdur: 0,
+  text: local.get('promoText', ''), vis: { start: 0, len: null, speed: 1 }, vdur: 0, gen: null, genFeats: null,
   mode: local.get('promoMode', 'court'), asrModel: local.get('promoAsr', 'precis') === 'leger' ? 'leger' : 'precis', localVisuals: [],
 };
 // Où ça se fait : dans le logiciel → le PC ; ailleurs → ce téléphone (par défaut), ou le PC relié au choix
@@ -6108,7 +6108,7 @@ function recorderMime() {
   return '';
 }
 const once = (el, ev) => new Promise((resolve, reject) => { el.addEventListener(ev, resolve, { once: true }); el.addEventListener('error', () => reject(new Error('Visuel illisible sur ce téléphone')), { once: true }); });
-async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title }, onStep) {
+async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title, gen }, onStep) {
   const step = onStep || (() => {});
   const mime = recorderMime();
   if (!mime || !HTMLCanvasElement.prototype.captureStream) throw new Error('Ce navigateur ne sait pas créer de vidéo : utilise l’appli, Chrome, ou ton PC');
@@ -6119,17 +6119,35 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   const g = cv.getContext('2d');
-  const v = document.createElement('video');
-  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'; v.src = bgUrl;
-  await once(v, 'loadedmetadata');
-  const vs = Math.max(0, Math.min(Number(vis?.start) || 0, (v.duration || 1) - 0.3));
-  const vlen = vis?.len ? Number(vis.len) : (v.duration || 1) - vs;
-  v.currentTime = vs;
-  await once(v, 'seeked');
-  v.playbackRate = Number(vis?.speed) || 1;
+  let v = null;
+  let vs = 0;
+  let vlen = 1;
+  if (!gen) {
+    v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'; v.src = bgUrl;
+    await once(v, 'loadedmetadata');
+    vs = Math.max(0, Math.min(Number(vis?.start) || 0, (v.duration || 1) - 0.3));
+    vlen = vis?.len ? Number(vis.len) : (v.duration || 1) - vs;
+    v.currentTime = vs;
+    await once(v, 'seeked');
+    v.playbackRate = Number(vis?.speed) || 1;
+  }
   step('Préparation de ton son…', null);
   const ac = new (window.AudioContext || window.webkitAudioContext)();
   const buf = await ac.decodeAudioData(await audioBlob.arrayBuffer());
+  // fond généré : mesures du son, puis chaque image calculée en 180x320 et agrandie
+  let gfeats = null;
+  let gcv = null;
+  let gimg = null;
+  if (gen) {
+    gfeats = genFeatures(await prGenSamples(buf, start, dur), GEN_SR, GEN_FPS, Math.max(1, Math.round(dur * GEN_FPS)));
+    gcv = document.createElement('canvas');
+    gcv.width = PR_GEN_W; gcv.height = PR_GEN_H;
+    gimg = gcv.getContext('2d').createImageData(PR_GEN_W, PR_GEN_H);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+  }
+  let gk = -1;
   const dest = ac.createMediaStreamDestination();
   const src = ac.createBufferSource();
   src.buffer = buf;
@@ -6142,14 +6160,20 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
   const stopped = new Promise((resolve) => { rec.onstop = resolve; });
   const clean = lines.filter((l) => String(l.t || '').trim());
   const frame = (t) => {
-    if (v.currentTime >= vs + vlen - 0.04 || v.ended) { try { v.currentTime = vs; v.play().catch(() => {}); } catch { /* boucle */ } }
-    drawCover(g, W, H, v);
+    if (gen) {
+      const k = Math.min(gfeats.length - 1, Math.max(0, Math.floor(t * GEN_FPS)));
+      if (k !== gk) { gk = k; genFrame(gen.style, gen.palette, gfeats[k], PR_GEN_W, PR_GEN_H, gimg.data); gcv.getContext('2d').putImageData(gimg, 0, 0); }
+      g.drawImage(gcv, 0, 0, W, H);
+    } else {
+      if (v.currentTime >= vs + vlen - 0.04 || v.ended) { try { v.currentTime = vs; v.play().catch(() => {}); } catch { /* boucle */ } }
+      drawCover(g, W, H, v);
+    }
     const l = clean.find((x) => t >= x.s && t < x.e);
     if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, t - l.s < 0.09 ? 1.12 - ((t - l.s) / 0.09) * 0.12 : 1);
   };
   frame(0);
   if (ac.state === 'suspended') await ac.resume();
-  await v.play().catch(() => {});
+  if (v) await v.play().catch(() => {});
   rec.start(1000);
   const t0 = ac.currentTime + 0.08;
   gain.gain.setValueAtTime(0, t0);
@@ -6171,7 +6195,7 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
   });
   rec.stop();
   await stopped;
-  v.pause();
+  if (v) v.pause();
   ac.close().catch(() => {});
   const type = mime.split(';')[0];
   const blob = new Blob(parts, { type });
@@ -6230,6 +6254,7 @@ function renderPromo() {
       h('div', { class: 'pr-side' },
         h('div', { class: 'pr-phone', id: 'prPhone' },
           h('video', { id: 'prBg', muted: true, loop: true, playsinline: true, preload: 'auto' }),
+          h('canvas', { id: 'prGen', width: PR_GEN_W, height: PR_GEN_H, hidden: true }),
           h('div', { class: 'pr-sub', id: 'prSub' }),
           h('div', { class: 'pr-empty', id: 'prEmpty' }, 'Aperçu')),
         h('audio', { id: 'prAudio', preload: 'auto' }),
@@ -6469,6 +6494,7 @@ function renderPromoVisual() {
   const addIn = h('input', { class: 'pc-input', placeholder: 'Ajouter un compte (ex : psxsht)', 'aria-label': 'Compte Instagram' });
   prFill(el, 
     h('h3', {}, h('span', { class: 'pr-n' }, '3'), 'Le visuel'),
+    promoGenBox(),
     promo.igUrl ? h('div', { class: 'pr-ig' }, h('span', {}, 'Vidéo ouverte dans Instagram'),
       h('button', { type: 'button', class: 'primary', 'data-busy': '1', onclick: () => promoUseIg(promo.igUrl) }, icon('down'), 'Utiliser cette vidéo')) : null,
     h('div', { class: 'pr-vgrid' }, promo.visuals == null && promoPcOk() ? h('p', { class: 'hint' }, 'Chargement…') : cards.length ? cards : h('p', { class: 'hint' }, 'Tes visuels s’afficheront ici.')),
@@ -6504,7 +6530,7 @@ function renderPromoVisual() {
 
 // Visuel choisi : la partie utilisée (moment, durée, vitesse) repart de zéro
 function promoChooseVisual(v) {
-  promo.bg = v; promo.desc = null; promo.result = null;
+  promo.bg = v; promo.gen = null; promo.desc = null; promo.result = null;
   promo.vis = { start: 0, len: null, speed: 1 };
   promo.vdur = 0;
   renderPromoAll();
@@ -6538,6 +6564,89 @@ function promoCutBox() {
   return box;
 }
 
+// ----- Fond généré (sans IA) : de l'art en formules qui bouge avec la musique (src/core/genart.js, comme le PC)
+const PR_GEN_W = 180;
+const PR_GEN_H = 320;
+const PR_GEN_IDLE = { b: 0.5, m: 0.4, h: 0.3, beat: 0, phase: 1.3 };
+function prGenPaint(cv, style, palette, f) {
+  const g = cv.getContext('2d');
+  const img = g.createImageData(cv.width, cv.height);
+  genFrame(style, palette, f, cv.width, cv.height, img.data);
+  g.putImageData(img, 0, 0);
+}
+function promoGenBox() {
+  const cur = promo.gen;
+  const pal = cur?.palette || local.get('promoGenPal', 'neon');
+  const cards = Object.entries(GEN_STYLES).map(([k, lab]) => {
+    const cv = h('canvas', { width: 54, height: 96, class: 'pr-gthumb' });
+    prGenPaint(cv, k, pal, PR_GEN_IDLE);
+    return h('button', { type: 'button', class: `pr-gcard${cur?.style === k ? ' on' : ''}`, onclick: () => promoGenChoose(k, pal) }, cv, h('span', {}, lab));
+  });
+  return h('div', { class: 'pr-gen' },
+    h('b', {}, 'Fond généré (sans IA), qui bouge avec ta musique'),
+    h('p', { class: 'hint' }, 'Les basses font pulser, les coups font flasher, les médiums changent les couleurs.'),
+    h('div', { class: 'pr-ggrid' }, cards),
+    h('div', { class: 'seg' }, Object.entries(GEN_PALETTE_NAMES).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${cur && pal === k ? ' active' : ''}`,
+      onclick: () => promoGenChoose(cur?.style || 'aurore', k) }, lab))));
+}
+function promoGenChoose(style, palette) {
+  promo.gen = { style, palette };
+  promo.bg = null;
+  promo.result = null;
+  promo.desc = null;
+  local.set('promoGenPal', palette);
+  renderPromoAll();
+  promoGenFeats().then(() => promoGenDraw(true)).catch(() => {});
+}
+// Mesures de la musique (basses, médiums, aigus, coups) : une fois par extrait
+const prGenBufs = new Map();
+async function prGenSamples(buf, start, dur) {
+  const n = Math.max(1, Math.ceil(dur * GEN_SR));
+  const oc = new OfflineAudioContext(1, n, GEN_SR);
+  const src = oc.createBufferSource();
+  src.buffer = buf;
+  src.connect(oc.destination);
+  src.start(0, Math.max(0, start), dur);
+  return (await oc.startRendering()).getChannelData(0);
+}
+async function promoGenFeats() {
+  const a = promo.audio;
+  if (!a) return null;
+  const key = `${a.token || a.local || a.title}|${promo.start}|${promo.dur}`;
+  if (promo.genFeats?.key === key) return promo.genFeats.feats;
+  if (promo.genFeats?.pending === key) return promo.genFeats.wait;
+  const wait = (async () => {
+    let buf = prGenBufs.get(a);
+    if (!buf) {
+      const src = $('#prAudio')?.src;
+      const blob = a.blob || (src ? await (await fetch(src)).blob() : await promoAudioBlob(a));
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      try { buf = await ac.decodeAudioData(await blob.arrayBuffer()); } finally { ac.close().catch(() => {}); }
+      prGenBufs.clear();
+      prGenBufs.set(a, buf);
+    }
+    const feats = genFeatures(await prGenSamples(buf, promo.start, promo.dur), GEN_SR, GEN_FPS, Math.max(1, Math.round(promo.dur * GEN_FPS)));
+    if (promo.audio === a) promo.genFeats = { key, feats };
+    return feats;
+  })();
+  promo.genFeats = { pending: key, wait };
+  try { return await wait; } catch (e) { if (promo.genFeats?.pending === key) promo.genFeats = null; throw e; }
+}
+// Aperçu : l'image du moment écouté (immobile à l'arrêt)
+function promoGenDraw(force) {
+  const cv = $('#prGen');
+  if (!cv) return;
+  cv.hidden = !promo.gen;
+  if (!promo.gen) return;
+  const feats = promo.genFeats?.feats;
+  if (!feats && promo.audio && !promo.genFeats?.pending) promoGenFeats().then(() => promoGenDraw(true)).catch(() => {});
+  const k = feats ? Math.min(feats.length - 1, Math.max(0, Math.floor(promoNow() * GEN_FPS))) : -1;
+  const sig = `${promo.gen.style}|${promo.gen.palette}|${k}|${feats ? feats.length : 0}`;
+  if (!force && cv.dataset.sig === sig) return;
+  cv.dataset.sig = sig;
+  prGenPaint(cv, promo.gen.style, promo.gen.palette, k >= 0 ? feats[k] : PR_GEN_IDLE);
+}
+
 // ----- 4. Le style
 function renderPromoStyle() {
   const el = $('#prStyle');
@@ -6558,7 +6667,8 @@ function renderPromoPreview() {
   const bg = $('#prBg');
   if (!bg) return;
   promoBgSource(bg);
-  $('#prEmpty').hidden = Boolean(promo.bg);
+  $('#prEmpty').hidden = Boolean(promo.bg || promo.gen);
+  promoGenDraw(true);
   const sub = $('#prSub');
   const w = $('#prPhone').clientWidth || 300;
   sub.className = `pr-sub ${promo.style} ${promo.pos}`;
@@ -6608,6 +6718,7 @@ function promoTick(once) {
     sub.textContent = i >= 0 ? promo.lines[i].t : '';
     sub.classList.remove('pop'); void sub.offsetWidth; if (i >= 0) sub.classList.add('pop');
   }
+  promoGenDraw();
   const tm = $('#prTime');
   if (tm) tm.textContent = `${fmtSec(Math.max(0, t)).slice(0, -2)} / ${fmtSec(promo.dur).slice(0, -2)}`;
   if (!once && a && !a.paused) promo.raf = requestAnimationFrame(() => promoTick());
@@ -6635,7 +6746,7 @@ function promoPlay(from) {
 function renderPromoExport() {
   const el = $('#prExport');
   if (!el) return;
-  const ok = promo.audio && promo.bg && promo.lines.some((l) => l.t.trim());
+  const ok = promo.audio && (promo.bg || promo.gen) && promo.lines.some((l) => l.t.trim());
   const r = promo.result;
   prFill(el, 
     h('h3', {}, h('span', { class: 'pr-n' }, '5'), 'La vidéo'),
@@ -6646,11 +6757,12 @@ function renderPromoExport() {
           if (promoEngine() === 'phone') {  // dessinée et enregistrée ici
             const a = promo.audio;
             const v = promo.bg;
+            const gen = promo.gen ? { ...promo.gen } : null;
             const media = await promoRunLocal('Préparation…', async () => {
               const audioBlob = await promoAudioBlob(a);
-              const bgUrl = v.local || (await prFetch('media', { token: v.token, kind: 'video' }, `vfull:${v.token}`, 'Le visuel arrive sur ce téléphone…')).url;
+              const bgUrl = gen ? null : v.local || (await prFetch('media', { token: v.token, kind: 'video' }, `vfull:${v.token}`, 'Le visuel arrive sur ce téléphone…')).url;
               promoStep('Création de la vidéo sur ce téléphone…', 0);
-              return renderOnPhone({ audioBlob, start: promo.start, dur: promo.dur, lines, bgUrl, vis: { ...promo.vis }, style: promo.style, pos: promo.pos, scale: promo.scale, title: a.title }, promoStep);
+              return renderOnPhone({ audioBlob, start: promo.start, dur: promo.dur, lines, bgUrl, vis: { ...promo.vis }, style: promo.style, pos: promo.pos, scale: promo.scale, title: a.title, gen }, promoStep);
             });
             promo.result = { phone: true, name: media.name, media };
             renderPromoExport();
@@ -6658,9 +6770,10 @@ function renderPromoExport() {
             return;
           }
           const audio = await prOnPc(promo.audio, 'audio');
-          const bgTok = await prOnPc(promo.bg, 'video');
-          promo.result = await prCall('render', { audio, bg: bgTok, start: promo.start, dur: promo.dur, lines,
-            style: promo.style, pos: promo.pos, scale: promo.scale, title: promo.audio.title, visual: { ...promo.vis } }, 'Création de la vidéo…');
+          const gen = promo.gen ? { ...promo.gen } : null;
+          const bgTok = gen ? undefined : await prOnPc(promo.bg, 'video');
+          promo.result = await prCall('render', { audio, bg: bgTok, gen: gen || undefined, start: promo.start, dur: promo.dur, lines,
+            style: promo.style, pos: promo.pos, scale: promo.scale, title: promo.audio.title, visual: gen ? undefined : { ...promo.vis } }, 'Création de la vidéo…');
           renderPromoExport();
           toast(pcBridge() ? 'Vidéo prête : dans le dossier Promo de tes projets' : 'Vidéo prête sur ton PC : récupère-la sur ce téléphone');
         } catch (e) { prErr(e); }
@@ -6687,7 +6800,7 @@ function renderPromoExport() {
 // ----- 6. La description (à copier)
 function promoTags() { return [...new Set((promo.tags || []).map((t) => `#${String(t).replace(/[^\p{L}\p{N}_]/gu, '')}`).filter((t) => t.length > 1))]; }
 function promoDescText() {
-  const credit = promo.bg?.user ? `visuel : @${promo.bg.user}` : '';
+  const credit = !promo.gen && promo.bg?.user ? `visuel : @${promo.bg.user}` : '';
   return [promo.audio?.title || '', promoTags().join(' '), credit].filter(Boolean).join('\n\n');
 }
 function renderPromoDesc() {
