@@ -3214,11 +3214,26 @@ class TexteGeant(unittest.TestCase):
         self.assertTrue(all("\\an1\\pos(70.0," in x for x in ev[:4]))
         live = PM.make_ass(lines, "impact", kin={"layout": "mot", "ink": "noir", "accent": "aucune", "adapt": True}, feats=feats)
         lev = [x for x in live.splitlines() if x.startswith("Dialogue")]
-        self.assertGreater(len(lev), 20)  # flash / glitch / copie décalée au rythme des beats
-        self.assertTrue(any("\\1c&HFFFFFF&" in x for x in lev) and any("\\1c&H0C0C0C&" in x for x in lev))
-        self.assertIn("Dialogue: 1,", live)
+        self.assertGreater(len(lev), 10)  # pulsation au rythme des coups
+        self.assertTrue(all("\\1c&H0C0C0C&" in x for x in lev if x.startswith("Dialogue: 2")))  # jamais de flash de couleur
+        self.assertNotIn("\\alpha", live)  # jamais de clignotement
         # sous-titres classiques en noir : contour blanc
         self.assertIn("Style: Promo,Anton,151,&H000C0C0C,&H00FFFFFF,&H00FFFFFF", PM.make_ass(lines, kin={"ink": "noir"}))
+
+    def test_suit_le_son_sans_hasard(self):
+        K = self.K
+        fx = json.loads((Path(__file__).resolve().parent.parent / "test" / "fixtures" / "kinetic.json").read_text(encoding="utf-8"))
+        self.assertEqual(K.hits(fx["feats"]), fx["hits"])
+        self.assertEqual(K.hits([{"beat": 0.0}] * 50), [])  # pas de coup : rien ne bouge
+        big = [h for h in fx["hits"] if h[2] == 2]
+        self.assertTrue(all(b[0] - a[0] >= 45 for a, b in zip(big, big[1:])))  # gros coups espacés (1,5 s)
+
+    def test_elisions_jamais_coupees(self):
+        K, PM = self.K, self.PM
+        self.assertEqual([w for w, _ in K.tokens("J' m'arrêterais pas qu' un soir")], ["J'm'arrêterais", "pas", "qu'un", "soir"])
+        ass = PM.make_ass([{"t": "j' m'arrêterais là", "s": 0, "e": 2}], "impact", kin={"layout": "empile"})
+        self.assertIn("J'M'ARRÊTERAIS", ass)
+        self.assertIn("J'M'ARRÊTERAIS LÀ", PM.make_ass([{"t": "j' m'arrêterais là", "s": 0, "e": 2}], "impact", fx="aucune"))
 
     def test_reglages_inconnus_ignores(self):
         self.assertEqual(self.PM.clean_kin({"layout": "x", "ink": "rose", "accent": "<b>", "adapt": 1}),

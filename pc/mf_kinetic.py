@@ -1,6 +1,6 @@
 """Texte « géant » adaptatif (Promo) : mots énormes en vertical (empilés ou un par un), encre
-blanche ou noire + couleur secondaire, et — si « Suit le son » est activé — flash, glitch, lag et
-clignotement calés sur les beats du morceau (mesures mf_gen.features).
+blanche ou noire + couleur secondaire, et — si « Suit le son » est activé — une réaction sobre aux
+vrais coups du morceau (mesures mf_gen.features) : pulsation, décalage net sur les plus gros coups.
 
 Même calcul que src/core/kinetic.js (site / téléphone) : seule la mesure de largeur des mots
 diffère (ici : tables de la police .ttf ; là-bas : le navigateur)."""
@@ -33,13 +33,6 @@ GLUE = set("""le la les l' un une des du de d' au aux à a en dans sur sous pour
 qu' qui je j' tu il elle on nous vous ils elles me m' te t' se s' ne n' mon ma mes ton ta tes son sa ses ce c' y si""".split())
 
 
-def rnd(seed, k):
-    """Hasard reproductible (identique à kinetic.js)."""
-    x = (seed * 374761393 + k * 668265263) & 0xFFFFFFFF
-    x = ((x ^ (x >> 13)) * 1274126177) & 0xFFFFFFFF
-    return ((x ^ (x >> 16)) & 0xFFFF) / 65536.0
-
-
 def _r(x):
     return math.floor(x * 100 + 0.5) / 100 + 0.0
 
@@ -54,6 +47,28 @@ def is_glue(w):
     if len(b.replace("'", "")) > 3:
         return False
     return not b or b in GLUE or b.endswith("'") or all(p in GLUE or p + "'" in GLUE for p in b.split("'") if p)
+
+
+ELIDED = re.compile(r"^[^\W\d_]{1,3}['’]$")
+
+
+def tokens(text):
+    """Mots de la ligne, avec l'indice du 1er morceau : une élision suivie d'une espace (« j' »,
+    « m' », « qu' »…) est recollée au mot d'après → « j'm'arrêterais » n'est jamais coupé."""
+    out = []
+    glue = False
+    for i, w in enumerate(str(text or "").split()):
+        if glue and out:
+            out[-1] = (out[-1][0] + w, out[-1][1])
+        else:
+            out.append((w, i))
+        glue = bool(ELIDED.match(w))
+    return out
+
+
+def join_elided(text):
+    """Le texte d'une ligne avec les élisions recollées (sous-titres classiques)."""
+    return " ".join(w for w, _ in tokens(text))
 
 
 def word_times(line):
@@ -123,85 +138,105 @@ def layout(widths, words, font, layout_="empile", pos="centre", scale=1.0):
     return out
 
 
-def state(k, feats, seed, adapt):
-    """Réaction d'un mot au son à l'image k : {flash (0/1 : couleur échangée), dx, split (copie
-    décalée), sc (taille), alpha}. Sans « Suit le son » : immobile."""
-    s = {"flash": 0, "dx": 0.0, "split": 0.0, "sc": 1.0, "alpha": 1.0}
-    if not adapt or not feats:
-        return s
-    f = feats[min(len(feats) - 1, max(0, k))]
-    beat, hi = float(f.get("beat", 0)), float(f.get("h", 0))
-    if beat >= 0.55:
-        s["flash"] = 1
-    if beat >= 0.3:  # glitch : le mot saute de côté, une copie décalée traîne
-        s["dx"] = _r((rnd(seed, k) - 0.5) * 44 * beat)
-        s["split"] = _r(10 + 18 * beat)
-    if beat >= 0.75 and rnd(seed, k + 101) < 0.35:  # lag : une image du mot sautée
-        s["alpha"] = 0.0
-    elif hi >= 0.8 and rnd(seed, k + 211) < 0.18:  # clignote sur les charleys
-        s["alpha"] = 0.35
-    s["sc"] = _r(1 + 0.05 * beat)
+def hits(feats):
+    """Les vrais coups du morceau (kicks) : [[image, force, niveau]] — montée nette de la basse,
+    0,2 s d'écart minimum. Niveau 1 : les plus forts (40 %) ; 2 : les plus gros (12 %), au plus un
+    toutes les 1,5 s. Rien au hasard : seulement ce qu'on entend."""
+    out, prev, last = [], 0.0, -99
+    for k, f in enumerate(feats or []):
+        b = float(f.get("beat", 0))
+        if b - prev >= 0.3 and b >= 0.5 and k - last >= 6:
+            out.append([k, _r(min(1.0, b - prev) * (0.6 + 0.4 * float(f.get("b", 0)))), 0])
+            last = k
+        prev = b
+    if out:
+        ss = sorted(h[1] for h in out)
+        strong = ss[int(len(ss) * 0.6)] if len(ss) >= 3 else ss[0]
+        big = ss[int(len(ss) * 0.88)] if len(ss) >= 8 else 9.0
+        lastbig = -999
+        for h in out:
+            if h[1] >= strong:
+                h[2] = 1
+            if h[1] >= big and h[0] - lastbig >= 45:
+                h[2], lastbig = 2, h[0]
+    return out
+
+
+def _last_hit(H, k):
+    lo, hi = 0, len(H)
+    while lo < hi:  # dernier coup avant (ou à) l'image k
+        mid = (lo + hi) // 2
+        if H[mid][0] <= k:
+            lo = mid + 1
+        else:
+            hi = mid
+    return H[lo - 1] if lo else None
+
+
+def react(k, H):
+    """Réaction du texte à l'image k : petite pulsation qui retombe après chaque coup (plus marquée
+    sur les coups forts) ; sur les plus gros coups seulement, un décalage net de 3 images."""
+    s = {"dx": 0.0, "split": 0.0, "sc": 1.0}
+    h = _last_hit(H, k) if H else None
+    if h:
+        d = k - h[0]
+        if d < 6:
+            e = (1 - d / 6.0) ** 2
+            s["sc"] = _r(1 + (0.08 if h[2] else 0.035) * e)
+        if h[2] == 2 and d < 3:
+            s["dx"], s["split"] = (20.0, -8.0, 3.0)[d], (16.0, 7.0, 0.0)[d]
     return s
 
 
-def seed_of(text, i):
-    h = 7 + i * 131
-    for ch in str(text):
-        h = (h * 31 + ord(ch)) & 0x7FFFFFFF
-    return h
-
-
-def colors(ink, accent, flash, is_accent):
-    """(couleur du mot, couleur du contour / de la copie décalée)."""
+def colors(ink, accent, is_accent):
+    """(couleur du mot, couleur de la copie décalée) : la couleur secondaire ne clignote jamais."""
     a = ACCENTS.get(accent)
     base = INKS.get(ink) or INKS["blanc"]
     other = INKS["noir"] if base == INKS["blanc"] else INKS["blanc"]
     col = a if (a and is_accent) else base
-    if flash:  # beat : la couleur s'échange (encre ↔ couleur secondaire, sinon blanc ↔ noir)
-        col = (base if col == a else a) if a else other
-    return col, (a or other)
+    return col, (base if col == a else (a or other))  # l'écho : l'autre couleur, pour qu'on le voie
 
 
 def plan(lines, font, measure, layout_="empile", pos="centre", scale=1.0, case="upper", ink="blanc", accent="aucune",
          adapt=False, feats=None, dur=None):
-    """Lignes → morceaux à dessiner [{t0, t1, w (texte), x, y, em, col, alt, dx, split, sc, alpha, ...}]
+    """Lignes → morceaux à dessiner [{t0, t1, w (texte), x, y, em, col, alt, dx, split, sc, alpha}]
     (un par mot et par état ; les états identiques qui se suivent sont fusionnés)."""
+    H = hits(feats) if adapt and feats else []
     out = []
     for i, x in enumerate(lines):
-        raw = str(x.get("t") or "").split()
-        if not raw:
+        tk = tokens(x.get("t"))
+        if not tk:
             continue
+        raw = [w for w, _ in tk]
         words = [w.upper() if case == "upper" else w.lower() if case == "lower" else w for w in raw]
-        times = word_times(x)
+        every = word_times(x)
+        times = [every[i] for _, i in tk]
         acc = accent_word(raw) if ACCENTS.get(accent) else -1
-        seed = seed_of(x.get("t"), i)
-        spans = []
         if layout_ == "mot":
-            for j in range(len(words)):
-                spans.append((j, times[j], times[j + 1] if j + 1 < len(words) else float(x["e"])))
+            spans = [(j, times[j], times[j + 1] if j + 1 < len(words) else float(x["e"])) for j in range(len(words))]
         else:
             spans = [(j, times[j], float(x["e"])) for j in range(len(words))]
-        lay = layout([measure(w) for w in words], words, font, layout_, pos, scale)
+        widths = [measure(w) for w in words]
+        lay = layout(widths, words, font, layout_, pos, scale)
         for j, t0, t1 in spans:
             if t1 - t0 < 0.02:
                 continue
-            hit = False  # « Suit le son » : un mot dit pile sur un beat prend aussi la couleur secondaire
-            if adapt and feats and int(t0 * FPS) < len(feats):
-                k0 = int(t0 * FPS)
-                hit = max(float(feats[min(len(feats) - 1, q)].get("beat", 0)) for q in range(k0, k0 + 3)) >= 0.5
-            is_acc = j == acc or hit
             k0, k1 = int(math.floor(t0 * FPS + 1e-6)), int(math.ceil(t1 * FPS - 1e-6))
+            # le mot qui tombe pile sur un coup fort prend la couleur secondaire (et la garde)
+            on_hit = any(h[2] >= 1 and abs(h[0] - k0) <= 2 for h in H)
+            col, alt = colors(ink, accent, j == acc or on_hit)
+            wpx = widths[j] * lay[j]["em"]
             cur = None
             for k in range(k0, max(k0 + 1, k1)):
-                st = state(k, feats, seed + j * 17, adapt)
-                col, alt = colors(ink, accent, st["flash"], is_acc)
-                key = (col, alt, st["dx"], st["split"], st["sc"], st["alpha"])
+                st = react(k, H)
+                dx = st["dx"] - (st["sc"] - 1) * wpx / 2  # grossit depuis son centre : ne sort jamais de l'écran
+                key = (_r(dx), st["split"], st["sc"])
                 a, b = max(t0, k / FPS), min(t1, (k + 1) / FPS)
                 if cur and cur["key"] == key:
                     cur["t1"] = b
                     continue
                 cur = {"key": key, "t0": a, "t1": b, "w": words[j], "x": lay[j]["x"], "y": lay[j]["y"], "em": lay[j]["em"],
-                       "col": col, "alt": alt, "dx": st["dx"], "split": st["split"], "sc": st["sc"], "alpha": st["alpha"]}
+                       "col": col, "alt": alt, "dx": _r(dx), "split": st["split"], "sc": st["sc"], "alpha": 1.0}
                 out.append(cur)
     for p in out:
         p.pop("key", None)

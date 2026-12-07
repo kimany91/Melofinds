@@ -6108,7 +6108,7 @@ function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink) {
   const f = fx || { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, reveal: -1, split: 0, gx: 0, gy: 0, ga: 0, glow: 0 };
   if (f.alpha <= 0) return;
   const size = st.px * Math.max(0.6, Math.min(1.6, Number(scale) || 1));
-  const t = promoCase(st, text);
+  const t = promoCase(st, kinJoinElided(text));  // « j' m'arrêterais » jamais coupé
   g.save();
   g.font = `${st.weight} ${size}px "${st.font}"`;
   try { g.letterSpacing = `${st.spacing}px`; } catch { /* ancien navigateur */ }
@@ -6205,8 +6205,9 @@ if (!PROMO_STYLES[promo.style]) promo.style = 'impact';
 function promoFxAt(fx, lines, i, t) {
   if (!fx || fx === 'aucune' || i < 0 || !lines[i]) return null;
   const l = lines[i];
-  const n = [...promoCase(promoStyleOf(promo.style), String(l.t).replace(/[\\{}]/g, ' ').replace(/\n/g, ' '))].length;
-  return fxState(fx, Math.max(0, Math.floor(t * FX_FPS + 1e-6)), Math.max(0.05, l.e - l.s), n, fxSeed(l.t, i));
+  const text = kinJoinElided(l.t);
+  const n = [...promoCase(promoStyleOf(promo.style), String(text).replace(/[\\{}]/g, ' ').replace(/\n/g, ' '))].length;
+  return fxState(fx, Math.max(0, Math.floor(t * FX_FPS + 1e-6)), Math.max(0.05, l.e - l.s), n, fxSeed(text, i));
 }
 function drawCover(g, W, H, v) {
   const vw = v.videoWidth || W;
@@ -6800,7 +6801,7 @@ function renderPromoStyle() {
           onclick: () => { setKin({ accent: k }); changed(); } }))))),
     promoGiant() ? h('label', { class: 'pr-adapt' },
       h('input', { type: 'checkbox', checked: promo.kin.adapt, onchange: (e) => { setKin({ adapt: e.target.checked }); changed(); } }),
-      h('span', {}, h('b', {}, 'Suit le son'), ' — le texte flashe, glitche, laggue et prend la couleur secondaire sur les beats')) : null,
+      h('span', {}, h('b', {}, 'Suit le son'), ' — le texte pulse sur chaque kick ; les plus gros coups le décalent net, et le mot qui tombe dessus prend la couleur secondaire')) : null,
     promoGiant() ? null : h('p', { class: 'pr-lbl' }, 'Animation des paroles'),
     promoGiant() ? null : h('div', { class: 'seg pr-fx' }, Object.entries(PROMO_FX).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${promo.fx === k ? ' active' : ''}`,
       onclick: () => {

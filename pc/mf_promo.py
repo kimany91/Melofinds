@@ -1254,6 +1254,8 @@ def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop", kin=None,
     ev = []
     if kin["layout"] != "classique":
         return "\n".join(head + _kin_events(lines, st, pos, scale, kin, feats, fonts)) + "\n"
+    import mf_kinetic as K
+    lines = [dict(x, t=K.join_elided(x["t"])) for x in lines]  # « j' m'arrêterais » jamais coupé
     for i, x in enumerate(lines):
         if fx == "aucune":
             ev.append(f"Dialogue: 2,{_ass_time(x['s'])},{_ass_time(x['e'])},Promo,,0,0,0,,{_ass_text(x['t'], st['case'])}")

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { kinPlan, kinGlue, kinWordTimes, kinLayout } from '../src/core/kinetic.js';
+import { kinPlan, kinGlue, kinWordTimes, kinLayout, kinHits, kinTokens, kinJoinElided } from '../src/core/kinetic.js';
 
 const fx = JSON.parse(readFileSync(new URL('./fixtures/kinetic.json', import.meta.url), 'utf8'));
 const meas = (w) => { let s = 0; for (const ch of w) s += ch.codePointAt(0); return Math.round((0.42 * [...w].length + 0.03 * (s % 7)) * 1e4) / 1e4; };
@@ -33,4 +33,24 @@ test('texte géant : moments des mots (Whisper sinon syllabes)', () => {
   const t = kinWordTimes({ t: 'je suis là', s: 2, e: 4 });
   assert.equal(t[0], 2);
   assert.ok(t[1] > 2 && t[2] > t[1] && t[2] < 4);
+});
+
+test('suit le son : seulement les vrais coups, même détection que le PC, rien au hasard', () => {
+  assert.deepEqual(kinHits(fx.feats), fx.hits);
+  const p1 = kinPlan(fx.lines, 'Anton', meas, { layout: 'empile', adapt: true, feats: fx.feats, accent: 'rouge' });
+  const p2 = kinPlan(fx.lines, 'Anton', meas, { layout: 'empile', adapt: true, feats: fx.feats, accent: 'rouge' });
+  assert.deepEqual(p1, p2);
+  assert.ok(p1.every((p) => p.alpha === 1));  // pas de clignotement
+  const moved = p1.filter((p) => p.split > 0).length;
+  assert.ok(moved > 0 && moved < p1.length / 4, `décalages : ${moved}`);  // seulement sur les plus gros coups
+  // sans coup : immobile
+  const calm = kinPlan(fx.lines, 'Anton', meas, { layout: 'empile', adapt: true, feats: fx.feats.map((f) => ({ ...f, beat: 0 })) });
+  assert.ok(calm.every((p) => p.sc === 1 && p.dx === 0 && p.split === 0));
+});
+
+test("élisions jamais coupées : « j' m'arrêterais » reste un seul mot", () => {
+  assert.deepEqual(kinTokens("J' m'arrêterais pas qu' un soir").map((x) => x[0]), ["J'm'arrêterais", 'pas', "qu'un", 'soir']);
+  assert.equal(kinJoinElided("j' marrêterais là, c'est ça"), "j'marrêterais là, c'est ça");
+  const p = kinPlan([{ t: "J' m'arrêterais pas", s: 0, e: 2 }], 'Anton', meas, { layout: 'empile' });
+  assert.deepEqual(p.map((x) => x.w), ["J'M'ARRÊTERAIS", 'PAS']);
 });

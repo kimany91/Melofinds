@@ -1312,7 +1312,7 @@ body.mobile .chan-txt b { font-size: 17px; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 07/12/2026 à 21:59</p>
+    <p class="build-stamp">Version du 07/12/2026 à 22:12</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -4661,8 +4661,8 @@ function fxState(fx, k, d, n, seed) {
 
 // ===== src/core/kinetic.js =====
 // Texte « géant » adaptatif (Promo) : mots énormes en vertical (empilés ou un par un), encre blanche
-// ou noire + couleur secondaire, et — si « Suit le son » — flash, glitch, lag et clignotement calés
-// sur les beats (mesures genFeatures). Même calcul que Melofinds PC (pc/mf_kinetic.py) : seule la
+// ou noire + couleur secondaire, et — si « Suit le son » — une réaction sobre aux vrais coups du
+// morceau (mesures genFeatures) : pulsation, décalage net sur les plus gros coups. Rien au hasard. Même calcul que Melofinds PC (pc/mf_kinetic.py) : seule la
 // mesure de largeur des mots vient du navigateur.
 
 const KIN_W = 1080;
@@ -4684,11 +4684,6 @@ const KIN_DESC = { Anton: 0.329, 'Bebas Neue': 0.35, 'Archivo Black': 0.312, 'Bl
 const KIN_GLUE = new Set(`le la les l' un une des du de d' au aux à a en dans sur sous pour par avec sans chez et ou mais donc ni car que
 qu' qui je j' tu il elle on nous vous ils elles me m' te t' se s' ne n' mon ma mes ton ta tes son sa ses ce c' y si`.split(/\s+/));
 
-function kinRnd(seed, k) {  // hasard reproductible (identique au PC)
-  let x = (Math.imul(seed, 374761393) + Math.imul(k, 668265263)) >>> 0;
-  x = Math.imul(x ^ (x >>> 13), 1274126177) >>> 0;
-  return ((x ^ (x >>> 16)) & 0xffff) / 65536;
-}
 const kr = (x) => Math.floor(x * 100 + 0.5) / 100 + 0;
 const kinSyl = (w) => Math.max(1, (String(w).toLowerCase().match(/[aeiouyàâéèêëîïôûùü]+/g) || []).length);
 
@@ -4697,6 +4692,20 @@ function kinGlue(w) {  // petit mot (« me », « la », « j'me »…) : plus p
   if (b.replace(/'/g, '').length > 3) return false;
   return !b || KIN_GLUE.has(b) || b.endsWith("'") || b.split("'").filter(Boolean).every((p) => KIN_GLUE.has(p) || KIN_GLUE.has(`${p}'`));
 }
+
+const KIN_ELIDED = /^[\p{L}]{1,3}['’]$/u;
+/** Mots de la ligne [[mot, indice du 1er morceau]] : « j' m'arrêterais » recollé, jamais coupé. */
+function kinTokens(text) {
+  const out = [];
+  let glue = false;
+  String(text || '').split(/\s+/).filter(Boolean).forEach((w, i) => {
+    if (glue && out.length) out[out.length - 1][0] += w;
+    else out.push([w, i]);
+    glue = KIN_ELIDED.test(w);
+  });
+  return out;
+}
+const kinJoinElided = (text) => kinTokens(text).map((x) => x[0]).join(' ');
 
 /** Moment où chaque mot de la ligne est dit (« wo » : décalages venus de Whisper, sinon syllabes). */
 function kinWordTimes(line) {
@@ -4754,70 +4763,87 @@ function kinLayout(widths, words, font, layout = 'empile', pos = 'centre', scale
   return ems.map((e, i) => { y += caps[i]; const o = { x: KIN_MARGIN, y: kr(y), em: kr(e) }; y += gaps[i]; return o; });
 }
 
-/** Réaction d'un mot au son à l'image k. */
-function kinState(k, feats, seed, adapt) {
-  const s = { flash: 0, dx: 0, split: 0, sc: 1, alpha: 1 };
-  if (!adapt || !feats || !feats.length) return s;
-  const f = feats[Math.min(feats.length - 1, Math.max(0, k))];
-  const beat = Number(f.beat || 0);
-  const hi = Number(f.h || 0);
-  if (beat >= 0.55) s.flash = 1;
-  if (beat >= 0.3) { s.dx = kr((kinRnd(seed, k) - 0.5) * 44 * beat); s.split = kr(10 + 18 * beat); }
-  if (beat >= 0.75 && kinRnd(seed, k + 101) < 0.35) s.alpha = 0;
-  else if (hi >= 0.8 && kinRnd(seed, k + 211) < 0.18) s.alpha = 0.35;
-  s.sc = kr(1 + 0.05 * beat);
+/** Les vrais coups du morceau (kicks) : [[image, force, niveau]] (niveau 1 : les 40 % plus forts ;
+ *  2 : les 12 % plus gros, au plus un toutes les 1,5 s). */
+function kinHits(feats) {
+  const out = [];
+  let prev = 0;
+  let last = -99;
+  (feats || []).forEach((f, k) => {
+    const b = Number(f.beat || 0);
+    if (b - prev >= 0.3 && b >= 0.5 && k - last >= 6) { out.push([k, kr(Math.min(1, b - prev) * (0.6 + 0.4 * Number(f.b || 0))), 0]); last = k; }
+    prev = b;
+  });
+  if (out.length) {
+    const ss = out.map((h) => h[1]).sort((a, b) => a - b);
+    const strong = ss.length >= 3 ? ss[Math.floor(ss.length * 0.6)] : ss[0];
+    const big = ss.length >= 8 ? ss[Math.floor(ss.length * 0.88)] : 9;
+    let lastbig = -999;
+    for (const h of out) {
+      if (h[1] >= strong) h[2] = 1;
+      if (h[1] >= big && h[0] - lastbig >= 45) { h[2] = 2; lastbig = h[0]; }
+    }
+  }
+  return out;
+}
+function kinLastHit(H, k) {
+  let lo = 0;
+  let hi = H.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (H[mid][0] <= k) lo = mid + 1; else hi = mid; }
+  return lo ? H[lo - 1] : null;
+}
+/** Réaction à l'image k : pulsation qui retombe après chaque coup ; décalage net (3 images) sur les plus gros. */
+function kinReact(k, H) {
+  const s = { dx: 0, split: 0, sc: 1 };
+  const h = H && H.length ? kinLastHit(H, k) : null;
+  if (h) {
+    const d = k - h[0];
+    if (d < 6) { const e = (1 - d / 6) ** 2; s.sc = kr(1 + (h[2] ? 0.08 : 0.035) * e); }
+    if (h[2] === 2 && d < 3) { s.dx = [20, -8, 3][d]; s.split = [16, 7, 0][d]; }
+  }
   return s;
 }
 
-function kinSeed(text, i) {
-  let h = 7 + i * 131;
-  for (const ch of String(text)) h = (h * 31 + ch.codePointAt(0)) % 2147483648;
-  return h;
-}
-
-function kinColors(ink, accent, flash, isAccent) {  // [couleur du mot, couleur de la copie décalée]
+function kinColors(ink, accent, isAccent) {  // [couleur du mot, couleur de la copie décalée] : jamais de clignotement
   const a = KIN_ACCENTS[accent] || null;
   const base = KIN_INKS[ink] || KIN_INKS.blanc;
   const other = base === KIN_INKS.blanc ? KIN_INKS.noir : KIN_INKS.blanc;
-  let col = a && isAccent ? a : base;
-  if (flash) col = a ? (col === a ? base : a) : other;
-  return [col, a || other];
+  const col = a && isAccent ? a : base;
+  return [col, col === a ? base : a || other];  // l'écho : l'autre couleur, pour qu'on le voie
 }
 
 /** Lignes → morceaux à dessiner [{t0, t1, w, x, y, em, col, alt, dx, split, sc, alpha}]. */
 function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre', scale = 1, kase = 'upper', ink = 'blanc', accent = 'aucune', adapt = false, feats = null } = {}) {
+  const H = adapt && feats && feats.length ? kinHits(feats) : [];
   const out = [];
-  lines.forEach((x, i) => {
-    const raw = String(x.t || '').split(/\s+/).filter(Boolean);
-    if (!raw.length) return;
+  lines.forEach((x) => {
+    const tk = kinTokens(x.t);
+    if (!tk.length) return;
+    const raw = tk.map((q) => q[0]);
     const words = raw.map((w) => (kase === 'upper' ? w.toUpperCase() : kase === 'lower' ? w.toLowerCase() : w));
-    const times = kinWordTimes(x);
+    const every = kinWordTimes(x);
+    const times = tk.map((q) => every[q[1]]);
     const acc = KIN_ACCENTS[accent] ? kinAccentWord(raw) : -1;
-    const seed = kinSeed(x.t, i);
     const e = Number(x.e);
     const spans = words.map((_, j) => [j, times[j], layout === 'mot' && j + 1 < words.length ? times[j + 1] : e]);
-    const lay = kinLayout(words.map(measure), words, font, layout, pos, scale);
+    const widths = words.map(measure);
+    const lay = kinLayout(widths, words, font, layout, pos, scale);
     for (const [j, t0, t1] of spans) {
       if (t1 - t0 < 0.02) continue;
-      let hit = false;  // « Suit le son » : un mot dit pile sur un beat prend aussi la couleur secondaire
-      if (adapt && feats && feats.length && Math.floor(t0 * KIN_FPS) < feats.length) {
-        const k0 = Math.floor(t0 * KIN_FPS);
-        let m = 0;
-        for (let q = k0; q < k0 + 3; q++) m = Math.max(m, Number(feats[Math.min(feats.length - 1, q)].beat || 0));
-        hit = m >= 0.5;
-      }
-      const isAcc = j === acc || hit;
       const k0 = Math.floor(t0 * KIN_FPS + 1e-6);
       const k1 = Math.ceil(t1 * KIN_FPS - 1e-6);
+      const onHit = H.some((h) => h[2] >= 1 && Math.abs(h[0] - k0) <= 2);  // mot pile sur un coup fort : couleur secondaire
+      const [col, alt] = kinColors(ink, accent, j === acc || onHit);
+      const wpx = widths[j] * lay[j].em;
       let cur = null;
       for (let k = k0; k < Math.max(k0 + 1, k1); k++) {
-        const st = kinState(k, feats, seed + j * 17, adapt);
-        const [col, alt] = kinColors(ink, accent, st.flash, isAcc);
-        const key = [col.join(','), alt.join(','), st.dx, st.split, st.sc, st.alpha].join('|');
+        const st = kinReact(k, H);
+        const dx = kr(st.dx - ((st.sc - 1) * wpx) / 2);  // grossit depuis son centre : ne sort jamais de l'écran
+        const key = [dx, st.split, st.sc].join('|');
         const a = Math.max(t0, k / KIN_FPS);
         const b = Math.min(t1, (k + 1) / KIN_FPS);
         if (cur && cur.key === key) { cur.t1 = b; continue; }
-        cur = { key, t0: a, t1: b, w: words[j], x: lay[j].x, y: lay[j].y, em: lay[j].em, col, alt, dx: st.dx, split: st.split, sc: st.sc, alpha: st.alpha };
+        cur = { key, t0: a, t1: b, w: words[j], x: lay[j].x, y: lay[j].y, em: lay[j].em, col, alt, dx, split: st.split, sc: st.sc, alpha: 1 };
         out.push(cur);
       }
     }
@@ -11039,7 +11065,7 @@ function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink) {
   const f = fx || { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, reveal: -1, split: 0, gx: 0, gy: 0, ga: 0, glow: 0 };
   if (f.alpha <= 0) return;
   const size = st.px * Math.max(0.6, Math.min(1.6, Number(scale) || 1));
-  const t = promoCase(st, text);
+  const t = promoCase(st, kinJoinElided(text));  // « j' m'arrêterais » jamais coupé
   g.save();
   g.font = `${st.weight} ${size}px "${st.font}"`;
   try { g.letterSpacing = `${st.spacing}px`; } catch { /* ancien navigateur */ }
@@ -11136,8 +11162,9 @@ if (!PROMO_STYLES[promo.style]) promo.style = 'impact';
 function promoFxAt(fx, lines, i, t) {
   if (!fx || fx === 'aucune' || i < 0 || !lines[i]) return null;
   const l = lines[i];
-  const n = [...promoCase(promoStyleOf(promo.style), String(l.t).replace(/[\\{}]/g, ' ').replace(/\n/g, ' '))].length;
-  return fxState(fx, Math.max(0, Math.floor(t * FX_FPS + 1e-6)), Math.max(0.05, l.e - l.s), n, fxSeed(l.t, i));
+  const text = kinJoinElided(l.t);
+  const n = [...promoCase(promoStyleOf(promo.style), String(text).replace(/[\\{}]/g, ' ').replace(/\n/g, ' '))].length;
+  return fxState(fx, Math.max(0, Math.floor(t * FX_FPS + 1e-6)), Math.max(0.05, l.e - l.s), n, fxSeed(text, i));
 }
 function drawCover(g, W, H, v) {
   const vw = v.videoWidth || W;
@@ -11731,7 +11758,7 @@ function renderPromoStyle() {
           onclick: () => { setKin({ accent: k }); changed(); } }))))),
     promoGiant() ? h('label', { class: 'pr-adapt' },
       h('input', { type: 'checkbox', checked: promo.kin.adapt, onchange: (e) => { setKin({ adapt: e.target.checked }); changed(); } }),
-      h('span', {}, h('b', {}, 'Suit le son'), ' — le texte flashe, glitche, laggue et prend la couleur secondaire sur les beats')) : null,
+      h('span', {}, h('b', {}, 'Suit le son'), ' — le texte pulse sur chaque kick ; les plus gros coups le décalent net, et le mot qui tombe dessus prend la couleur secondaire')) : null,
     promoGiant() ? null : h('p', { class: 'pr-lbl' }, 'Animation des paroles'),
     promoGiant() ? null : h('div', { class: 'seg pr-fx' }, Object.entries(PROMO_FX).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${promo.fx === k ? ' active' : ''}`,
       onclick: () => {

@@ -223,8 +223,9 @@ def build(ctx):
             return None
         t = PLAYER.position() / 1000 - st["start"] - ln["s"]
         sty = PM.STYLES.get(st["style"], PM.STYLES["impact"])
-        n = len(PM._ass_text(ln["t"], sty["case"]))
-        return TFX.state(st["fx"], max(0, int(t * TFX.FPS)), max(0.05, ln["e"] - ln["s"]), n, TFX.seed_of(ln["t"], i))
+        text = K.join_elided(ln["t"])
+        n = len(PM._ass_text(text, sty["case"]))
+        return TFX.state(st["fx"], max(0, int(t * TFX.FPS)), max(0.05, ln["e"] - ln["s"]), n, TFX.seed_of(text, i))
 
     def giant():
         return st["kin"]["layout"] != "classique"
@@ -290,7 +291,7 @@ def build(ctx):
             else:
                 return
         sty = PM.STYLES.get(st["style"], PM.STYLES["impact"])
-        text = PM._ass_text(st["lines"][i]["t"], sty["case"])
+        text = PM._ass_text(K.join_elided(st["lines"][i]["t"]), sty["case"])
         fx = fx_now(i) or {}
         if fx.get("alpha", 1) < 0.4:
             return
@@ -1041,7 +1042,7 @@ def build(ctx):
             sw.bind("<Button-1>", lambda e, k=k: set_kin(accent=k))
             sw.pack(side="left", padx=(0, 3))
         if giant():
-            chip(s_sty, ("✓ " if st["kin"]["adapt"] else "") + "Suit le son : flash, glitch, lag et couleur sur les beats",
+            chip(s_sty, ("✓ " if st["kin"]["adapt"] else "") + "Suit le son : pulse sur les kicks, décalage net sur les gros coups",
                  lambda: set_kin(adapt=not st["kin"]["adapt"]), on=st["kin"]["adapt"]).pack(anchor="w", pady=(8, 0))
         else:
             label(s_sty, "Animation des paroles", 9, MUTED).pack(anchor="w", pady=(10, 0))
