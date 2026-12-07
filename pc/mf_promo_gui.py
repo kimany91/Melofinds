@@ -11,14 +11,19 @@ import queue
 import re
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import mf_core as C
+import mf_gen as G
 import mf_promo as PM
+import mf_textfx as TFX
 
 PREVIEW_W, PREVIEW_H = 270, 480
 DURS = (10, 15, 20, 30, 45, 60)
-STYLE_FONTS = {"impact": ("Anton", "Impact"), "pixel": ("Silkscreen", "Consolas"), "bold": ("Archivo Black", "Arial Black")}
+# police de Windows si les polices des sous-titres ne sont pas (encore) là
+CAT_FALLBACK = {"Rap": "Impact", "Graffiti": "Segoe Print", "Arcade": "Consolas", "Glitch": "Impact", "Gothique": "Old English Text MT",
+                "Rock": "Impact", "Futur": "Arial Black"}
 DEFAULT_TAGS = "#rap #rapfr #spotify"
 
 
@@ -70,12 +75,13 @@ def build(ctx):
 
     cfg0 = C.load_config()
     st = {"projects": None, "q": "", "more": False, "audio": None, "title": "", "label": "", "voice": True, "dur_total": 0.0,
-          "vocals": None, "vocals_auto": False, "start": 0.0, "dur": 20, "lines": [], "words": [], "mode": cfg0.get("promo_mode", "court"), "quality": cfg0.get("promo_quality", PM.QUALITY), "visuals": None, "bg": None, "style": cfg0.get("promo_style", "impact"),
+          "vocals": None, "vocals_auto": False, "start": 0.0, "dur": 20, "lines": [], "words": [], "mode": cfg0.get("promo_mode", "court"), "quality": cfg0.get("promo_quality", PM.QUALITY), "visuals": None, "bg": None, "style": cfg0.get("promo_style", "impact") if cfg0.get("promo_style") in PM.STYLES else "impact",
+          "fx": cfg0.get("promo_fx", "pop") if cfg0.get("promo_fx") in TFX.FX else "pop",
           "pos": cfg0.get("promo_pos", "centre"), "scale": float(cfg0.get("promo_scale", 1.0) or 1.0), "busy": None, "result": None,
           "ig_url": None, "accounts": list(cfg0.get("promo_accounts") or PM.ACCOUNTS), "tags": cfg0.get("promo_tags", DEFAULT_TAGS),
           "keep": cfg0.get("promo_keep_tags", True), "frame": None, "playing": False, "cur": -1, "thumbs": {}, "fonts": False,
           # partie du visuel : début dans la vidéo, durée utilisée (None : jusqu'à la fin), vitesse
-          "vis": {"start": 0.0, "len": None, "speed": 1.0}, "text": "", "vdur": 0.0, "pclip": None, "vstream": None, "vimg": None}
+          "vis": {"start": 0.0, "len": None, "speed": 1.0}, "text": "", "gen": None, "gfeats": None, "vdur": 0.0, "pclip": None, "vstream": None, "vimg": None}
     q = queue.Queue()
     tmpdir = Path(tempfile.mkdtemp(prefix="melofinds-promo-ui-"))
 
@@ -196,9 +202,9 @@ def build(ctx):
         root.after(40, bar_tick)
     bar_tick()
 
-    def font_for(px):
-        names = STYLE_FONTS.get(st["style"], STYLE_FONTS["impact"])
-        fam = names[0] if st["fonts"] else names[1]
+    def font_for(px, style=None):
+        sty = PM.STYLES.get(style or st["style"]) or PM.STYLES["impact"]
+        fam = sty["sys"] if st["fonts"] and C.WINDOWS else CAT_FALLBACK.get(sty["cat"], "Impact")
         return (fam, -max(8, int(px)))
 
     def draw_preview():
@@ -209,6 +215,16 @@ def build(ctx):
             prev.create_text(PREVIEW_W / 2, PREVIEW_H / 2, text="Aperçu\n(choisis un visuel)", fill="#6f727b", font=(FONT, 11), justify="center")
         draw_sub()
 
+    def fx_now(i):
+        """État de l'animation de la ligne i à l'instant joué (immobile à l'arrêt)."""
+        ln = st["lines"][i]
+        if not st["playing"] or st["fx"] == "aucune":
+            return None
+        t = PLAYER.position() / 1000 - st["start"] - ln["s"]
+        sty = PM.STYLES.get(st["style"], PM.STYLES["impact"])
+        n = len(PM._ass_text(ln["t"], sty["case"]))
+        return TFX.state(st["fx"], max(0, int(t * TFX.FPS)), max(0.05, ln["e"] - ln["s"]), n, TFX.seed_of(ln["t"], i))
+
     def draw_sub():
         prev.delete("sub")
         i = st["cur"]
@@ -218,10 +234,14 @@ def build(ctx):
             else:
                 return
         sty = PM.STYLES.get(st["style"], PM.STYLES["impact"])
-        text = st["lines"][i]["t"]
-        text = text.upper() if sty["case"] == "upper" else text.lower() if sty["case"] == "lower" else text
+        text = PM._ass_text(st["lines"][i]["t"], sty["case"])
+        fx = fx_now(i) or {}
+        if fx.get("alpha", 1) < 0.4:
+            return
+        if fx.get("reveal", -1) >= 0:
+            text = text[:fx["reveal"]]
         k = PREVIEW_W / PM.W
-        px = sty["size"] * st["scale"] * k
+        px = sty["px"] * st["scale"] * k * (fx.get("sx", 1) + fx.get("sy", 1)) / 2
         f = font_for(px)
         ow = max(1, round(sty["outline"] * k))
         if st["pos"] == "bas":
@@ -230,14 +250,55 @@ def build(ctx):
             x, y, anchor = PREVIEW_W / 2, 360 * k, "n"
         else:
             x, y, anchor = PREVIEW_W / 2, PREVIEW_H / 2, "center"
+        x, y = x + fx.get("dx", 0) * k, y + fx.get("dy", 0) * k
         width = PREVIEW_W - 2 * 90 * k
+        kw = dict(text=text, font=f, width=width, justify="center", anchor=anchor, tags="sub")
+        if fx.get("ga"):  # lag : image fantôme
+            prev.create_text(x + fx["gx"] * k, y + fx["gy"] * k, fill="#8a8a8a", **kw)
+        edge = "#%02x%02x%02x" % TFX.NEON if fx.get("glow") else "#000000"
         for dx in range(-ow, ow + 1):
             for dy in range(-ow, ow + 1):
                 if dx or dy:
-                    prev.create_text(x + dx, y + dy, text=text, fill="#000000", font=f, width=width, justify="center", anchor=anchor, tags="sub")
-        prev.create_text(x, y, text=text, fill="#ffffff", font=f, width=width, justify="center", anchor=anchor, tags="sub")
+                    prev.create_text(x + dx, y + dy, fill=edge, **kw)
+        if fx.get("split"):  # glitch : rouge / cyan décalés
+            prev.create_text(x - fx["split"] * k, y, fill="#ff003c", **kw)
+            prev.create_text(x + fx["split"] * k, y, fill="#00f0ff", **kw)
+        prev.create_text(x, y, fill="#ffffff" if fx.get("alpha", 1) >= 0.9 else "#bdbdbd", **kw)
+
+    def gen_key():
+        return (str(st["audio"]), round(float(st["start"]), 2), float(st["dur"]))
+
+    def with_feats(cb):
+        """Mesures de la musique (pour le fond généré), calculées une fois par extrait."""
+        if not st["audio"]:
+            cb([])
+            return
+        key = gen_key()
+        if st["gfeats"] and st["gfeats"][0] == key:
+            cb(st["gfeats"][1])
+            return
+        audio, start, dur = st["audio"], st["start"], st["dur"]
+
+        def done(f):
+            st["gfeats"] = (key, f)
+            cb(f)
+        bg(lambda: G.audio_features(audio, start, dur), done)
+
+    def gen_still(f):
+        g = st["gen"]
+        if not g:
+            return
+        k = f[min(len(f) - 1, int(G.FPS * 1.5))] if f else {"b": 0.4, "m": 0.4, "h": 0.2, "beat": 0.0, "phase": 1.0}
+        try:
+            st["frame"] = tk.PhotoImage(data=base64.b64encode(G.png(G.frame(g["style"], g["palette"], k, PREVIEW_W // 2, PREVIEW_H // 2))).decode("ascii")).zoom(2)
+        except Exception:
+            st["frame"] = None
+        draw_preview()
 
     def load_frame():
+        if st["gen"]:
+            with_feats(gen_still)
+            return
         if not st["bg"]:
             st["frame"] = None
             draw_preview()
@@ -276,6 +337,9 @@ def build(ctx):
 
     def start_video(t):
         stop_video()
+        if st["gen"]:
+            start_gen(t)
+            return
         if not st["bg"]:
             return
         key, path, vis, total = vis_key(), PM.visuals_dir() / st["bg"]["file"], dict(st["vis"]), st["vdur"] or None
@@ -310,6 +374,32 @@ def build(ctx):
                     p.kill()
         threading.Thread(target=run, daemon=True).start()
 
+    def start_gen(t):
+        """Aperçu du fond généré : images calculées au rythme du son (15 / s, en petit puis agrandies)."""
+        g = dict(st["gen"])
+        token = object()
+        vs = {"token": token, "proc": None, "data": None, "n": 0, "shown": 0, "zoom": 2}
+        st["vstream"] = vs
+
+        def go(feats):
+            if st["vstream"] is not vs or not feats:
+                return
+
+            def run():
+                t0 = time.time() - t
+                while st["vstream"] is vs:
+                    k = int((time.time() - t0) * G.FPS)
+                    f = feats[k % len(feats)]
+                    try:
+                        vs["data"] = G.png(G.frame(g["style"], g["palette"], f, PREVIEW_W // 2, PREVIEW_H // 2))
+                        vs["n"] += 1
+                    except Exception as e:
+                        C.log(f"Promo : aperçu du fond impossible ({e})")
+                        return
+                    time.sleep(max(0.0, 1 / 15 - 0.005))
+            threading.Thread(target=run, daemon=True).start()
+        with_feats(go)
+
     def stop_video():
         vs, st["vstream"] = st["vstream"], None
         if vs and vs.get("proc") and vs["proc"].poll() is None:
@@ -328,6 +418,8 @@ def build(ctx):
         vs["shown"] = vs["n"]
         try:
             st["vimg"] = tk.PhotoImage(data=base64.b64encode(vs["data"]).decode("ascii"))
+            if vs.get("zoom"):
+                st["vimg"] = st["vimg"].zoom(vs["zoom"])
         except Exception:
             return
         prev.delete("vid")
@@ -354,11 +446,11 @@ def build(ctx):
             return
         show_video_frame()
         i = next((n for n, ln in enumerate(st["lines"]) if ln["s"] <= t < ln["e"]), -1)
-        if i != st["cur"]:
+        if i != st["cur"] or (i >= 0 and st["fx"] != "aucune"):  # animation : redessinée à chaque pas
             st["cur"] = i
             draw_sub()
         time_lbl.configure(text=f"{_mmss(t)[:-2]} / {_mmss(st['dur'])[:-2]}")
-        root.after(50, tick_play)
+        root.after(40, tick_play)
 
     # ---------- 1. le son
     def set_audio(path, title, label_, voice):
@@ -635,10 +727,38 @@ def build(ctx):
         bg(lambda: PM.frame_png(src, dest, 72, 128), done)
         return None
 
+    def choose_gen(style, palette):
+        if st["playing"]:
+            stop_play()
+        st.update(gen={"style": style, "palette": palette}, bg=None, result=None)
+        save_cfg(promo_gen=st["gen"])
+        load_frame()
+        render_visuals()
+        render_out()
+        render_desc()
+
+    def render_gen():
+        """« Fond généré » : de l'art en formules (pas d'IA) qui bouge avec ta musique."""
+        box = tk.Frame(s_vis, bg=PANEL2, padx=10, pady=8)
+        box.pack(fill="x", pady=(0, 8))
+        label(box, "Fond généré (sans IA), qui bouge avec ta musique", 10, FG, bold=True).pack(anchor="w")
+        label(box, "Les basses font pulser, les coups font flasher, les médiums changent les couleurs.", 8, FAINT).pack(anchor="w", pady=(2, 6))
+        g = st["gen"] or {}
+        cur_pal = g.get("palette") or (C.load_config().get("promo_gen") or {}).get("palette") or "neon"
+        r1 = tk.Frame(box, bg=PANEL2)
+        r1.pack(anchor="w")
+        for k, name in G.STYLES.items():
+            chip(r1, name, lambda k=k: choose_gen(k, cur_pal), on=g.get("style") == k).pack(side="left", padx=(0, 4))
+        r2 = tk.Frame(box, bg=PANEL2)
+        r2.pack(anchor="w", pady=(6, 0))
+        label(r2, "Couleurs", 9, MUTED).pack(side="left", padx=(0, 8))
+        for k, name in G.PALETTE_NAMES.items():
+            chip(r2, name, lambda k=k: choose_gen(g.get("style") or "aurore", k), on=bool(g) and cur_pal == k).pack(side="left", padx=(0, 4))
+
     def choose_visual(v):
         if st["playing"]:
             stop_play()
-        st.update(bg=v, result=None, vis={"start": 0.0, "len": None, "speed": 1.0}, vdur=0.0, pclip=None)
+        st.update(bg=v, gen=None, result=None, vis={"start": 0.0, "len": None, "speed": 1.0}, vdur=0.0, pclip=None)
         load_frame()
         render_visuals()
         render_out()
@@ -716,6 +836,7 @@ def build(ctx):
 
     def render_visuals():
         clear(s_vis)
+        render_gen()
         if st["ig_url"]:
             ig = tk.Frame(s_vis, bg=PANEL2, padx=10, pady=8)
             ig.pack(fill="x", pady=(0, 8))
@@ -785,7 +906,7 @@ def build(ctx):
             return
 
         def done(v):
-            st.update(bg=v, ig_url=None, result=None)
+            st.update(bg=v, gen=None, ig_url=None, result=None)
             load_visuals()
             load_frame()
             render_desc()
@@ -795,7 +916,7 @@ def build(ctx):
     def pick_video():
         p = ctx.filedialog.askopenfilename(parent=root, title="Choisis ta vidéo", filetypes=[("Vidéos", "*.mp4 *.mov *.webm *.mkv *.m4v")])
         if p:
-            bg(lambda: PM.add_own_video(p), lambda v: (st.update(bg=v, result=None), load_visuals(), load_frame(), render_desc()),
+            bg(lambda: PM.add_own_video(p), lambda v: (st.update(bg=v, gen=None, result=None), load_visuals(), load_frame(), render_desc()),
                busy="Ajout de ta vidéo…")
 
     def remove_visual(v):
@@ -810,14 +931,41 @@ def build(ctx):
         bg(lambda: PM.visuals(), lambda vs: (st.update(visuals=vs), render_visuals()))
 
     # ---------- 4. le style
+    def set_style(k):
+        st.update(style=k, result=None)
+        save_cfg(promo_style=k)
+        render_style()
+        draw_sub()
+
+    def set_fx(k):
+        st.update(fx=k, result=None)
+        save_cfg(promo_fx=k)
+        render_style()
+        if not st["playing"] and st["lines"]:  # montre l'animation tout de suite
+            play_from(st["lines"][max(0, st["cur"])]["s"])
+
     def render_style():
         clear(s_sty)
+        label(s_sty, "Police", 9, MUTED).pack(anchor="w")
+        for cat in PM.STYLE_CATS:
+            row = tk.Frame(s_sty, bg=PANEL)
+            row.pack(anchor="w", pady=(4, 0), fill="x")
+            label(row, cat, 9, FAINT, bold=True).pack(side="left", padx=(0, 8))
+            row.winfo_children()[-1].configure(width=9, anchor="w")
+            for k, v in PM.STYLES.items():
+                if v["cat"] != cat:
+                    continue
+                c = chip(row, v["label"], lambda k=k: set_style(k), on=st["style"] == k)
+                c.configure(font=font_for(14, k))  # chaque police écrite dans sa police
+                c.pack(side="left", padx=(0, 4))
+        label(s_sty, "Animation des paroles", 9, MUTED).pack(anchor="w", pady=(10, 0))
+        fr = tk.Frame(s_sty, bg=PANEL)
+        fr.pack(anchor="w", pady=(4, 0))
+        for n, (k, lab) in enumerate(TFX.FX.items()):
+            chip(fr, lab, lambda k=k: set_fx(k), on=st["fx"] == k).grid(row=n // 5, column=n % 5, padx=(0, 4), pady=(0, 4), sticky="we")
         r1 = tk.Frame(s_sty, bg=PANEL)
-        r1.pack(anchor="w")
-        for k, v in PM.STYLES.items():
-            chip(r1, v["label"], lambda k=k: (st.update(style=k, result=None), save_cfg(promo_style=k), render_style(), draw_sub()),
-                 on=st["style"] == k).pack(side="left", padx=(0, 4))
-        tk.Frame(r1, bg=PANEL, width=16).pack(side="left")
+        r1.pack(anchor="w", pady=(6, 0))
+        label(r1, "Place", 9, MUTED).pack(side="left", padx=(0, 8))
         for k, lab in (("haut", "Haut"), ("centre", "Milieu"), ("bas", "Bas")):
             chip(r1, lab, lambda k=k: (st.update(pos=k, result=None), save_cfg(promo_pos=k), render_style(), draw_sub()),
                  on=st["pos"] == k).pack(side="left", padx=(0, 4))
@@ -834,11 +982,13 @@ def build(ctx):
     # ---------- 5. la vidéo
     def make_video():
         lines = [{"t": ln["t"].strip(), "s": ln["s"], "e": ln["e"]} for ln in st["lines"] if ln["t"].strip()]
-        if not (st["audio"] and st["bg"] and lines):
+        if not (st["audio"] and (st["bg"] or st["gen"]) and lines):
             ctx.toast("Son, paroles et visuel d'abord")
             return
         stop_play()
-        audio, bgv = st["audio"], PM.visuals_dir() / st["bg"]["file"]
+        audio, bgv = st["audio"], (PM.visuals_dir() / st["bg"]["file"]) if st["bg"] else None
+        gen = dict(st["gen"]) if st["gen"] else None
+        fx = st["fx"]
         args = (st["start"], st["dur"], lines, PM.out_name(st["title"] or audio.stem), st["style"], st["pos"], st["scale"])
         vis = dict(st["vis"])
 
@@ -853,12 +1003,12 @@ def build(ctx):
                     pass
             render_out()
             ctx.toast("Vidéo prête : dans le dossier Promo de tes projets")
-        bg(lambda: PM.render(bgv, audio, args[0], args[1], args[2], args[3], args[4], args[5], args[6], progress, visual=vis), done,
+        bg(lambda: PM.render(bgv, audio, args[0], args[1], args[2], args[3], args[4], args[5], args[6], progress, visual=vis, gen=gen, fx=fx), done,
            busy="Création de la vidéo…")
 
     def render_out():
         clear(s_out)
-        ok = bool(st["audio"] and st["bg"] and any(ln["t"].strip() for ln in st["lines"]))
+        ok = bool(st["audio"] and (st["bg"] or st["gen"]) and any(ln["t"].strip() for ln in st["lines"]))
         row = tk.Frame(s_out, bg=PANEL)
         row.pack(fill="x")
         b = Btn(row, "Créer la vidéo (1080x1920)", make_video, kind="primary", padx=14, pady=6)
@@ -926,7 +1076,7 @@ def build(ctx):
                 PM.ensure_fonts()
                 register_fonts()
                 return True
-            bg(fonts, lambda ok: (st.update(fonts=bool(ok)), draw_sub()))
+            bg(fonts, lambda ok: (st.update(fonts=bool(ok)), render_style(), draw_sub()))
     ctx.on_show["promo"] = on_show
     render_all()
     render_visuals()

@@ -3136,3 +3136,46 @@ class PromoDepuisLeTelephone(unittest.TestCase):
         with mock.patch.object(self.PR.PromoRemote, "request", lambda self_, code, msg: got.append((code, msg["c"]))):
             r.command(self.CODE, {"cmd": "promo", "id": "a1b2c3d4", "c": "hello", "a": {}}, mpc.load_config())
         self.assertEqual(got, [(self.CODE, "hello")])
+
+
+@unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy absent")
+class FondGenere(unittest.TestCase):
+    """Fond Promo en formules (pas d'IA) : suit les basses et les coups du son, et reste identique au site."""
+
+    def setUp(self):
+        import numpy as np
+        import mf_gen as G
+        self.np, self.G = np, G
+        sr, t = G.SR, np.arange(G.SR * 4) / G.SR
+        kick = np.sin(2 * np.pi * 60 * t) * np.exp(-12 * np.mod(t, 0.5))  # un coup toutes les 0,5 s
+        self.feats = G.features(0.6 * kick + 0.02 * np.sin(2 * np.pi * 3000 * t))
+
+    def test_mesures_suivent_le_beat(self):
+        f = self.feats
+        self.assertEqual(len(f), 4 * self.G.FPS)
+        coups = [i for i in range(1, len(f)) if f[i]["beat"] > 0.5 and f[i - 1]["beat"] <= 0.5]
+        self.assertGreaterEqual(len(coups), 6)
+        self.assertTrue(all(abs((b - a) / self.G.FPS - 0.5) < 0.07 for a, b in zip(coups, coups[1:])))
+        self.assertTrue(all(b["phase"] > a["phase"] for a, b in zip(f, f[1:])))  # avance toujours
+        self.assertTrue(all(0 <= x[k] <= 1 for x in f for k in ("b", "m", "h", "beat")))
+
+    def test_images_bougent_et_tous_les_styles(self):
+        G, np = self.G, self.np
+        for style in G.STYLES:
+            for pal in G.PALETTES:
+                a = G.frame(style, pal, self.feats[10], 36, 64)
+                self.assertEqual(a.shape, (64, 36, 3))
+                self.assertEqual(a.dtype, np.uint8)
+            b = G.frame(style, "neon", self.feats[70], 36, 64)
+            self.assertGreater(np.abs(G.frame(style, "neon", self.feats[10], 36, 64).astype(int) - b).mean(), 1, style)
+        coup = max(self.feats, key=lambda x: x["beat"])
+        calme = min(self.feats, key=lambda x: x["b"] + x["beat"])
+        self.assertGreater(G.frame("aurore", "feu", coup, 36, 64).mean(), G.frame("aurore", "feu", calme, 36, 64).mean())
+        png = G.png(G.frame("tunnel", "ocean", self.feats[5], 20, 30))
+        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_fond_refuse_les_reglages_inconnus(self):
+        import mf_promo as PM
+        self.assertEqual(PM._gen_arg({"style": "tunnel", "palette": "feu"}), {"style": "tunnel", "palette": "feu"})
+        for bad in ({"style": "../x", "palette": "feu"}, {"style": "tunnel", "palette": "rose"}, "tunnel", None):
+            self.assertIsNone(PM._gen_arg(bad))

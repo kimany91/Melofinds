@@ -5739,11 +5739,10 @@ function setupTarget() {
 // (transcription, vidéo). Dans la fenêtre du logiciel : directement. Sur le site ou l'appli :
 // par messages signés au programme du PC (en direct sur le même Wi-Fi, sinon par ntfy.sh).
 
-const PROMO_STYLE_PX = { impact: 150, pixel: 72, bold: 92 };
 const PROMO_DURS = [10, 15, 20, 30, 45, 60];
 const promo = {
   hello: null, projects: null, visuals: null, audio: null, vocals: null, start: 0, dur: 20, lines: [], bg: null,
-  style: local.get('promoStyle', 'impact'), pos: local.get('promoPos', 'centre'), scale: Number(local.get('promoScale', 1)) || 1,
+  style: local.get('promoStyle', 'impact'), fx: local.get('promoFx', 'pop'), pos: local.get('promoPos', 'centre'), scale: Number(local.get('promoScale', 1)) || 1,
   job: null, result: null, igUrl: null, desc: null,
   tags: local.get('promoTags', ['#rap', '#rapfr', '#spotify']), keepTags: local.get('promoKeepTags', true) !== false,
   accounts: local.get('promoAccounts', null), raf: 0, cur: -1,
@@ -6037,11 +6036,39 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
 }
 
 // --- la vidéo, dessinée sur ce téléphone
+// Polices des paroles (libres, Google Fonts) rangées par ambiance — même liste que Melofinds PC
+// (pc/mf_promo.py). px = hauteur des lettres sur une vidéo de 1080 de large (identique à la vidéo du PC).
 const PROMO_STYLES = {
-  impact: { font: 'Anton', weight: 400, size: 150, outline: 7, shadow: 3, kase: 'upper', spacing: 1 },
-  pixel: { font: 'Silkscreen', weight: 700, size: 72, outline: 6, shadow: 0, kase: 'lower', spacing: 0 },
-  bold: { font: 'Archivo Black', weight: 400, size: 92, outline: 6, shadow: 2, kase: '', spacing: 0 },
+151 72 55
+  impact: { label: 'Impact', cat: 'Rap', font: 'Anton', weight: 400, px: 87, outline: 7, shadow: 3, kase: 'upper', spacing: 1 },
+  bebas: { label: 'Bebas', cat: 'Rap', font: 'Bebas Neue', weight: 400, px: 112, outline: 7, shadow: 3, kase: 'upper', spacing: 2 },
+  bold: { label: 'Gras', cat: 'Rap', font: 'Archivo Black', weight: 400, px: 70, outline: 6, shadow: 2, kase: '', spacing: 0 },
+  ops: { label: 'Commando', cat: 'Rap', font: 'Black Ops One', weight: 400, px: 72, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  marker: { label: 'Marqueur', cat: 'Graffiti', font: 'Permanent Marker', weight: 400, px: 78, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  spray: { label: 'Bombe', cat: 'Graffiti', font: 'Rubik Spray Paint', weight: 400, px: 76, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  tag: { label: 'Tag', cat: 'Graffiti', font: 'Sedgwick Ave Display', weight: 400, px: 92, outline: 6, shadow: 2, kase: '', spacing: 0 },
+  drip: { label: 'Coulures', cat: 'Graffiti', font: 'Rubik Wet Paint', weight: 400, px: 72, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  pixel: { label: 'Pixel', cat: 'Arcade', font: 'Silkscreen', weight: 700, px: 58, outline: 6, shadow: 0, kase: 'lower', spacing: 0 },
+  arcade: { label: 'Arcade', cat: 'Arcade', font: 'Press Start 2P', weight: 400, px: 40, outline: 6, shadow: 0, kase: 'upper', spacing: 0 },
+  vhs: { label: 'VHS', cat: 'Arcade', font: 'VT323', weight: 400, px: 112, outline: 6, shadow: 0, kase: 'upper', spacing: 0 },
+  bungee: { label: 'Bungee', cat: 'Arcade', font: 'Bungee', weight: 400, px: 64, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  glitch: { label: 'Glitch', cat: 'Glitch', font: 'Rubik Glitch', weight: 400, px: 76, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  sale: { label: 'Sale', cat: 'Glitch', font: 'Rubik Dirt', weight: 400, px: 76, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  fraktur: { label: 'Fraktur', cat: 'Gothique', font: 'UnifrakturMaguntia', weight: 400, px: 104, outline: 6, shadow: 2, kase: '', spacing: 0 },
+  pirate: { label: 'Pirate', cat: 'Gothique', font: 'Pirata One', weight: 400, px: 96, outline: 6, shadow: 2, kase: '', spacing: 0 },
+  gotisch: { label: 'Gotisch', cat: 'Gothique', font: 'Grenze Gotisch', weight: 800, px: 82, outline: 6, shadow: 2, kase: '', spacing: 0 },
+  metal: { label: 'Metal', cat: 'Rock', font: 'Metal Mania', weight: 400, px: 88, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  rocker: { label: 'Rocker', cat: 'Rock', font: 'New Rocker', weight: 400, px: 84, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  horreur: { label: 'Horreur', cat: 'Rock', font: 'Creepster', weight: 400, px: 98, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  sang: { label: 'Sang', cat: 'Rock', font: 'Nosifer', weight: 400, px: 48, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  futur: { label: 'Futur', cat: 'Futur', font: 'Orbitron', weight: 800, px: 64, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  neon: { label: 'Néon', cat: 'Futur', font: 'Monoton', weight: 400, px: 64, outline: 4, shadow: 0, kase: 'upper', spacing: 0 },
+  y2k: { label: 'Y2K', cat: 'Futur', font: 'Audiowide', weight: 400, px: 68, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  relief: { label: 'Relief', cat: 'Futur', font: 'Bungee Shade', weight: 400, px: 62, outline: 3, shadow: 0, kase: 'upper', spacing: 0 },
 };
+const PROMO_CATS = ['Rap', 'Graffiti', 'Arcade', 'Glitch', 'Gothique', 'Rock', 'Futur'];
+const promoStyleOf = (k) => PROMO_STYLES[k] || PROMO_STYLES.impact;
+const promoCase = (st, text) => (st.kase === 'upper' ? text.toUpperCase() : st.kase === 'lower' ? text.toLowerCase() : text);
 function promoWrap(g, text, maxW) {
   const words = text.split(/\s+/).filter(Boolean);
   const lines = [];
@@ -6065,33 +6092,68 @@ function promoWrap(g, text, maxW) {
   }
   return lines;
 }
-function drawPromoSub(g, W, H, text, style, pos, scale, pop = 1) {
-  const st = PROMO_STYLES[style] || PROMO_STYLES.impact;
-  const size = st.size * Math.max(0.6, Math.min(1.6, Number(scale) || 1));
-  const t = st.kase === 'upper' ? text.toUpperCase() : st.kase === 'lower' ? text.toLowerCase() : text;
+// Une ligne de paroles dessinée comme dans la vidéo ; fx = état de l'animation (textfx.js) ou null
+function drawPromoSub(g, W, H, text, style, pos, scale, fx) {
+  const st = promoStyleOf(style);
+  const f = fx || { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, reveal: -1, split: 0, gx: 0, gy: 0, ga: 0, glow: 0 };
+  if (f.alpha <= 0) return;
+  const size = st.px * Math.max(0.6, Math.min(1.6, Number(scale) || 1));
+  const t = promoCase(st, text);
   g.save();
   g.font = `${st.weight} ${size}px "${st.font}"`;
   try { g.letterSpacing = `${st.spacing}px`; } catch { /* ancien navigateur */ }
-  g.textAlign = 'center';
+  g.textAlign = 'left';
   g.textBaseline = 'middle';
   g.lineJoin = 'round';
   const lines = promoWrap(g, t, W - 180);
   const lh = size * 1.18;
   const block = lh * lines.length;
-  const top = pos === 'bas' ? H - 430 - block : pos === 'haut' ? 360 : H / 2 - block / 2;
-  const cy = top + block / 2;
-  g.translate(W / 2, cy);
-  g.scale(pop, pop);
-  lines.forEach((ln, i) => {
-    const y = -block / 2 + lh * (i + 0.5);
-    if (st.shadow) { g.fillStyle = 'rgba(0,0,0,.53)'; g.lineWidth = st.outline * 2; g.strokeStyle = 'rgba(0,0,0,.53)'; g.strokeText(ln, st.shadow, y + st.shadow); g.fillText(ln, st.shadow, y + st.shadow); }
-    g.lineWidth = st.outline * 2;
-    g.strokeStyle = '#000';
-    g.strokeText(ln, 0, y);
-    g.fillStyle = '#fff';
-    g.fillText(ln, 0, y);
+  // point d'accroche comme la vidéo : bas du bloc (bas), haut (haut) ou milieu
+  const ay = pos === 'bas' ? H - 430 : pos === 'haut' ? 360 : H / 2;
+  const top = pos === 'bas' ? -block : pos === 'haut' ? 0 : -block / 2;
+  let left = f.reveal;
+  const runs = lines.map((ln, i) => {  // arcade : lettres pas encore tapées, place gardée
+    const chars = [...ln];
+    const vis = left < 0 ? ln : chars.slice(0, Math.max(0, left)).join('');
+    if (left >= 0) left = Math.max(0, left - chars.length - 1);
+    return { vis, w: g.measureText(ln).width, y: top + lh * (i + 0.5) };
+  });
+  const draw = (ox, oy, paint) => runs.forEach((r) => { if (r.vis) paint(r.vis, -r.w / 2 + ox, r.y + oy); });
+  g.translate(W / 2 + f.dx, ay + f.dy);
+  if (f.rot) g.rotate((f.rot * Math.PI) / 180);
+  g.scale(f.sx, f.sy);
+  if (f.blur) { try { g.filter = `blur(${f.blur}px)`; } catch { /* sans flou */ } }
+  const ow = st.outline * 2;
+  if (f.ga) {  // lag : image fantôme
+    g.globalAlpha = f.ga * f.alpha;
+    draw(f.gx, f.gy, (s, x, y) => { g.lineWidth = ow; g.strokeStyle = '#000'; g.strokeText(s, x, y); g.fillStyle = '#fff'; g.fillText(s, x, y); });
+  }
+  if (f.glow) {  // néon : halo rose flou
+    g.globalAlpha = 0.75 * f.glow;
+    g.shadowColor = `rgb(${FX_NEON.join(',')})`;
+    g.shadowBlur = 28;
+    draw(0, 0, (s, x, y) => { g.lineWidth = st.outline * 6; g.strokeStyle = g.shadowColor; g.strokeText(s, x, y); });
+    g.shadowBlur = 0;
+  }
+  if (f.split) {  // glitch : rouge / cyan décalés
+    g.globalAlpha = 0.8 * f.alpha;
+    draw(-f.split, 0, (s, x, y) => { g.fillStyle = 'rgb(255,0,60)'; g.fillText(s, x, y); });
+    draw(f.split, 0, (s, x, y) => { g.fillStyle = 'rgb(0,240,255)'; g.fillText(s, x, y); });
+  }
+  g.globalAlpha = f.alpha;
+  draw(0, 0, (s, x, y) => {
+    if (st.shadow) { g.fillStyle = 'rgba(0,0,0,.53)'; g.lineWidth = ow; g.strokeStyle = 'rgba(0,0,0,.53)'; g.strokeText(s, x + st.shadow, y + st.shadow); g.fillText(s, x + st.shadow, y + st.shadow); }
+    g.lineWidth = ow; g.strokeStyle = '#000'; g.strokeText(s, x, y);
+    g.fillStyle = '#fff'; g.fillText(s, x, y);
   });
   g.restore();
+}
+// État de l'animation de la ligne i, t secondes après son début (comme la vidéo : 30 images / s)
+function promoFxAt(fx, lines, i, t) {
+  if (!fx || fx === 'aucune' || i < 0 || !lines[i]) return null;
+  const l = lines[i];
+  const n = [...promoCase(promoStyleOf(promo.style), String(l.t).replace(/[\\{}]/g, ' ').replace(/\n/g, ' '))].length;
+  return fxState(fx, Math.max(0, Math.floor(t * FX_FPS + 1e-6)), Math.max(0.05, l.e - l.s), n, fxSeed(l.t, i));
 }
 function drawCover(g, W, H, v) {
   const vw = v.videoWidth || W;

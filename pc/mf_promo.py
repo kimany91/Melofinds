@@ -47,9 +47,6 @@ MODEL_DTW = MODELS["rapide"]["dtw"]
 HF = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
 MODEL_URL = HF + MODEL
 MODEL_TREE = "https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/main"
-FONTS_CSS = "https://fonts.googleapis.com/css2?family=Anton&family=Silkscreen:wght@700&family=Archivo+Black"
-FONT_FILES = {"Anton": "Anton.ttf", "Silkscreen": "Silkscreen.ttf", "Archivo Black": "ArchivoBlack.ttf"}
-
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac"}
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
 IG_RE = re.compile(r"^https://(?:www\.)?instagram\.com/(?:[A-Za-z0-9._]{1,30}/)?(?:p|reels?|tv)/([A-Za-z0-9_-]{5,40})/?(?:\?[^\s]*)?$")
@@ -57,12 +54,51 @@ USER_RE = re.compile(r"^[A-Za-z0-9._]{1,30}$")
 ACCOUNTS = ["otisaltaiexp", "godhandusa", "psxsht", "violetnmarlowne"]
 
 W, H = 1080, 1920
-# Styles des sous-titres (comme les vidéos TikTok de visualizers)
+# Styles des sous-titres : polices libres (OFL, Google Fonts), rangées par ambiance
+def _st(label, cat, font, size, outline=6, shadow=2, case="upper", spacing=0, file=None, wght=None):
+    # "sys" : nom de la police une fois installée (graisse 800 : nom propre à cette graisse, pour l'incrustation)
+    return {"label": label, "cat": cat, "font": font, "size": size, "outline": outline, "shadow": shadow, "case": case,
+            "spacing": spacing, "file": file or font.replace(" ", "") + ".ttf", "wght": wght,
+            "sys": f"{font} ExtraBold" if wght == 800 else font}
+
+
 STYLES = {
-    "impact": {"label": "Impact", "font": "Anton", "size": 150, "outline": 7, "shadow": 3, "case": "upper", "spacing": 1},
-    "pixel": {"label": "Pixel", "font": "Silkscreen", "size": 72, "outline": 6, "shadow": 0, "case": "lower", "spacing": 0},
-    "bold": {"label": "Gras", "font": "Archivo Black", "size": 92, "outline": 6, "shadow": 2, "case": "", "spacing": 0},
+    "impact": _st("Impact", "Rap", "Anton", 87, 7, 3, spacing=1),
+    "bebas": _st("Bebas", "Rap", "Bebas Neue", 112, 7, 3, spacing=2),
+    "bold": _st("Gras", "Rap", "Archivo Black", 70, 6, 2, case=""),
+    "ops": _st("Commando", "Rap", "Black Ops One", 72, 6, 2),
+    "marker": _st("Marqueur", "Graffiti", "Permanent Marker", 78, 6, 2),
+    "spray": _st("Bombe", "Graffiti", "Rubik Spray Paint", 76, 5, 2),
+    "tag": _st("Tag", "Graffiti", "Sedgwick Ave Display", 92, 6, 2, case=""),
+    "drip": _st("Coulures", "Graffiti", "Rubik Wet Paint", 72, 5, 2),
+    "pixel": _st("Pixel", "Arcade", "Silkscreen", 58, 6, 0, case="lower", wght=700),
+    "arcade": _st("Arcade", "Arcade", "Press Start 2P", 40, 6, 0, file="PressStart2P.ttf"),
+    "vhs": _st("VHS", "Arcade", "VT323", 112, 6, 0),
+    "bungee": _st("Bungee", "Arcade", "Bungee", 64, 6, 2),
+    "glitch": _st("Glitch", "Glitch", "Rubik Glitch", 76, 5, 2),
+    "sale": _st("Sale", "Glitch", "Rubik Dirt", 76, 5, 2),
+    "fraktur": _st("Fraktur", "Gothique", "UnifrakturMaguntia", 104, 6, 2, case=""),
+    "pirate": _st("Pirate", "Gothique", "Pirata One", 96, 6, 2, case=""),
+    "gotisch": _st("Gotisch", "Gothique", "Grenze Gotisch", 82, 6, 2, case="", wght=800, file="GrenzeGotisch.ttf"),
+    "metal": _st("Metal", "Rock", "Metal Mania", 88, 6, 2),
+    "rocker": _st("Rocker", "Rock", "New Rocker", 84, 6, 2),
+    "horreur": _st("Horreur", "Rock", "Creepster", 98, 6, 2),
+    "sang": _st("Sang", "Rock", "Nosifer", 48, 5, 2),
+    "futur": _st("Futur", "Futur", "Orbitron", 64, 6, 2, wght=800, file="Orbitron.ttf"),
+    "neon": _st("Néon", "Futur", "Monoton", 64, 4, 0),
+    "y2k": _st("Y2K", "Futur", "Audiowide", 68, 6, 2),
+    "relief": _st("Relief", "Futur", "Bungee Shade", 62, 3, 0),
 }
+# taille réelle des lettres : l'incrustation (libass, comme Windows) fait tenir « Fontsize » dans
+# winAscent + winDescent de la police ; em = ce rapport (mesuré) → taille CSS / Tk = size / em
+FONT_EM = {'Anton': 1.733, 'Bebas Neue': 1.3, 'Archivo Black': 1.347, 'Black Ops One': 1.426, 'Permanent Marker': 1.427, 'Rubik Spray Paint': 1.414, 'Sedgwick Ave Display': 3.106, 'Rubik Wet Paint': 1.414, 'Silkscreen': 1.25, 'Press Start 2P': 1.374, 'VT323': 1.28, 'Bungee': 2.574, 'Rubik Glitch': 1.414, 'Rubik Dirt': 1.414, 'UnifrakturMaguntia': 1.035, 'Pirata One': 1.285, 'Grenze Gotisch': 1.491, 'Metal Mania': 1.238, 'New Rocker': 1.229, 'Creepster': 1.169, 'Nosifer': 1.74, 'Orbitron': 1.254, 'Monoton': 1.557, 'Audiowide': 1.275, 'Bungee Shade': 2.574}
+for _v in STYLES.values():  # « size » donné en taille de lettre (px sur 1080) → taille pour l'incrustation
+    _v["em"] = FONT_EM.get(_v["font"], 1.3)
+    _v["px"], _v["size"] = _v["size"], round(_v["size"] * _v["em"])
+STYLE_CATS = ["Rap", "Graffiti", "Arcade", "Glitch", "Gothique", "Rock", "Futur"]
+FONT_FILES = {v["font"]: v["file"] for v in STYLES.values()}
+FONTS_CSS = "https://fonts.googleapis.com/css2?" + "&".join(
+    sorted({"family=" + v["font"].replace(" ", "+") + (f":wght@{v['wght']}" if v["wght"] else "") for v in STYLES.values()}))
 POSITIONS = {"centre": (5, 0), "bas": (2, 430), "haut": (8, 360)}
 # Phrases que Whisper invente sur la musique sans voix (connues) : jamais affichées
 HALLU = re.compile(r"amara\.org|sous-titr|merci d'avoir regard|abonnez-vous|n'oubliez pas de vous abonner|"
@@ -894,21 +930,78 @@ def _ass_text(t, case):
     return t.replace("\\", "/").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
-def make_ass(lines, style="impact", pos="centre", scale=1.0):
+POS_XY = {"centre": (5, H / 2), "bas": (2, H - 430), "haut": (8, 360)}
+
+
+def _ass_col(rgb):
+    r, g, b = rgb
+    return f"&H{b:02X}{g:02X}{r:02X}&"
+
+
+def _ass_alpha(a):
+    return f"&H{max(0, min(255, int(round((1 - a) * 255)))):02X}&"
+
+
+def _fx_events(x, st, pos, size, fx, idx):
+    """Une ligne animée → événements ASS (un par état, au rythme des images : 30 / s)."""
+    import mf_textfx as T
+    text = _ass_text(x["t"], st["case"])
+    an, y0 = POS_XY.get(pos) or POS_XY["centre"]
+    x0 = W / 2
+    d = max(0.05, x["e"] - x["s"])
+    letters = list(text)
+    out = []
+    for k0, k1, s in T.frames(fx, d, len(letters), T.seed_of(x["t"], idx)):
+        t0, t1 = x["s"] + k0 / T.FPS, min(x["e"], x["s"] + k1 / T.FPS)
+        if t1 - t0 < 0.005 or s["alpha"] <= 0:
+            continue
+        if s["reveal"] >= 0:  # arcade : lettres pas encore tapées, invisibles (la ligne ne bouge pas)
+            body = "".join(letters[:s["reveal"]]) + r"{\alpha&HFF&}" + "".join(letters[s["reveal"]:])
+        else:
+            body = text
+        px, py = x0 + s["dx"], y0 + s["dy"]
+        base = (rf"\an{an}\pos({px:.1f},{py:.1f})\fscx{s['sx'] * 100:.0f}\fscy{s['sy'] * 100:.0f}"
+                + (rf"\frz{-s['rot']:.2f}" if s["rot"] else "") + (rf"\blur{s['blur']:.1f}" if s["blur"] else ""))
+        span = f"{_ass_time(t0)},{_ass_time(t1)},Promo,,0,0,0,,"
+        if s["glow"]:  # néon : halo de couleur flou sous le texte
+            c = _ass_col(T.NEON)
+            out.append(f"Dialogue: 0,{span}{{{base}\\bord{st['outline'] * 3}\\blur14\\shad0\\1c{c}\\3c{c}\\alpha{_ass_alpha(0.75 * s['glow'])}}}{body}")
+        if s["ga"]:  # lag : image fantôme
+            out.append(f"Dialogue: 1,{span}{{\\an{an}\\pos({px + s['gx']:.1f},{py + s['gy']:.1f})\\fscx{s['sx'] * 100:.0f}\\fscy{s['sy'] * 100:.0f}"
+                       f"\\alpha{_ass_alpha(s['ga'] * s['alpha'])}}}{body}")
+        if s["split"]:  # glitch : copies rouge et cyan décalées
+            for dx, col in ((-s["split"], (255, 0, 60)), (s["split"], (0, 240, 255))):
+                out.append(f"Dialogue: 1,{span}{{\\an{an}\\pos({px + dx:.1f},{py:.1f})\\fscx{s['sx'] * 100:.0f}\\fscy{s['sy'] * 100:.0f}"
+                           f"\\bord0\\shad0\\1c{_ass_col(col)}\\alpha{_ass_alpha(0.8 * s['alpha'])}}}{body}")
+        alpha = "" if s["alpha"] >= 1 else rf"\alpha{_ass_alpha(s['alpha'])}"
+        out.append(f"Dialogue: 2,{span}{{{base}{alpha}}}{body}")
+    return out
+
+
+def _fx_names():
+    import mf_textfx as T
+    return T.FX
+
+
+def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop"):
+    import mf_textfx as T
     st = STYLES.get(style) or STYLES["impact"]
+    fx = fx if fx in T.FX else "pop"
     align, margin = POSITIONS.get(pos) or POSITIONS["centre"]
     size = int(st["size"] * max(0.6, min(1.6, float(scale or 1))))
     head = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0", "ScaledBorderAndShadow: yes", "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, "
             "StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-            f"Style: Promo,{st['font']},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,{st['spacing']},0,1,"
+            f"Style: Promo,{st['sys']},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,{st['spacing']},0,1,"
             f"{st['outline']},{st['shadow']},{align},90,90,{margin},1", "",
             "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
     ev = []
-    for x in lines:
-        pop = r"{\fscx112\fscy112\t(0,90,\fscx100\fscy100)}"  # petite apparition « pop »
-        ev.append(f"Dialogue: 0,{_ass_time(x['s'])},{_ass_time(x['e'])},Promo,,0,0,0,,{pop}{_ass_text(x['t'], st['case'])}")
+    for i, x in enumerate(lines):
+        if fx == "aucune":
+            ev.append(f"Dialogue: 2,{_ass_time(x['s'])},{_ass_time(x['e'])},Promo,,0,0,0,,{_ass_text(x['t'], st['case'])}")
+        else:
+            ev += _fx_events(x, st, pos, size, fx, i)
     return "\n".join(head + ev) + "\n"
 
 
@@ -981,9 +1074,13 @@ def png_frames(f):
         yield b"".join(parts)
 
 
-def render(bg, audio, start, dur, lines, out, style="impact", pos="centre", scale=1.0, progress=None, visual=None):
+GEN_W, GEN_H = 360, 640  # fond généré : calculé en 360x640 puis agrandi (dégradés doux : aucune perte visible)
+
+
+def render(bg, audio, start, dur, lines, out, style="impact", pos="centre", scale=1.0, progress=None, visual=None, gen=None, fx="pop"):
     """Vidéo 1080x1920 : visuel (la partie choisie, recadré, en boucle) + extrait du son + paroles incrustées.
-    visual : {"start": s dans la vidéo, "len": s utilisées (None : jusqu'à la fin), "speed": vitesse}."""
+    visual : {"start": s dans la vidéo, "len": s utilisées (None : jusqu'à la fin), "speed": vitesse}.
+    gen : {"style", "palette"} → fond généré qui bouge avec la musique (mf_gen), à la place de bg."""
     say = progress or (lambda *_: None)
     ffmpeg = C.tool_path("ffmpeg.exe")
     if not ffmpeg:
@@ -995,24 +1092,48 @@ def render(bg, audio, start, dur, lines, out, style="impact", pos="centre", scal
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="melofinds-promo-", ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
-        (tmp / "paroles.ass").write_text(make_ass(lines, style, pos, scale), encoding="utf-8")
+        (tmp / "paroles.ass").write_text(make_ass(lines, style, pos, scale, fx), encoding="utf-8")
         fd = tmp / "fonts"
         fd.mkdir()
         for f in Path(fonts).glob("*.ttf"):
             shutil.copyfile(f, fd / f.name)
         part = tmp / "promo.mp4"
         vis = visual or {}
-        say("Préparation du visuel…", None)
-        seg, _ = clip_visual(bg, tmp / "visuel.mp4", vis.get("start") or 0.0, vis.get("len"), vis.get("speed") or 1.0)
-        vf = "ass=paroles.ass:fontsdir=fonts"
+        feats = None
+        if gen:  # fond généré : mesures du son, puis images calculées une à une
+            import mf_gen as G
+            say("Écoute de ta musique pour le fond…", None)
+            feats = G.audio_features(audio, start, dur)
+            video_in = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{GEN_W}x{GEN_H}", "-r", str(G.FPS), "-i", "-"]
+            vf = f"scale={W}:{H}:flags=bicubic,ass=paroles.ass:fontsdir=fonts"
+        else:
+            say("Préparation du visuel…", None)
+            seg, _ = clip_visual(bg, tmp / "visuel.mp4", vis.get("start") or 0.0, vis.get("len"), vis.get("speed") or 1.0)
+            video_in = ["-stream_loop", "-1", "-i", str(seg)]
+            vf = "ass=paroles.ass:fontsdir=fonts"
         af = f"afade=t=in:d=0.03,afade=t=out:st={max(0.0, dur - 0.4):.2f}:d=0.4"
         cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-nostats",
-               "-stream_loop", "-1", "-i", str(seg), "-ss", f"{float(start):.3f}", "-t", f"{dur:.3f}", "-i", str(audio),
+               *video_in, "-ss", f"{float(start):.3f}", "-t", f"{dur:.3f}", "-i", str(audio),
                "-map", "0:v:0", "-map", "1:a:0", "-vf", vf, "-af", af, "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-t", f"{dur:.3f}", "-movflags", "+faststart",
                str(part)]
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+        if feats is not None:
+            cmd.remove("-nostdin")
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                stdin=subprocess.PIPE if feats is not None else subprocess.DEVNULL,
                                 creationflags=C.NO_WINDOW, cwd=str(tmp))
+        if feats is not None:
+            def feed():
+                try:
+                    G.write_frames(feats, gen.get("style"), gen.get("palette"), GEN_W, GEN_H, proc.stdin)
+                except (OSError, ValueError):
+                    pass
+                finally:
+                    try:
+                        proc.stdin.close()
+                    except OSError:
+                        pass
+            threading.Thread(target=feed, daemon=True).start()
         for raw in iter(proc.stdout.readline, b""):
             m = re.match(rb"out_time_(?:us|ms)=(\d+)", raw)
             if m:
@@ -1338,6 +1459,15 @@ class IGBrowser:
 # Service appelé par le site (page Promo dans Melofinds PC). Les fichiers ne sont jamais
 # désignés par un chemin venu du site : seulement par un jeton donné par le PC.
 
+def _gen_arg(g):
+    """Fond généré demandé par le site : {style, palette} validés, sinon None."""
+    import mf_gen as G
+    if not isinstance(g, dict):
+        return None
+    st, pal = str(g.get("style") or ""), str(g.get("palette") or "")
+    return {"style": st, "palette": pal} if st in G.STYLES and pal in G.PALETTES else None
+
+
 class Service:
     def __init__(self, ask_file=None, emit=None, reveal=None):
         self.ask_file = ask_file or (lambda kind: None)
@@ -1381,6 +1511,7 @@ class Service:
         if cmd == "hello":
             view, self.want_view = self.want_view, None
             return {"version": C.VERSION, "view": view, "ready": ready(), "accounts": ACCOUNTS, "styles": {k: v["label"] for k, v in STYLES.items()},
+                    "fx": dict(_fx_names()),
                     "folder": str(promo_dir(cfg))}
         if cmd == "projects":
             return self.projects(cfg)
@@ -1444,11 +1575,12 @@ class Service:
                               mode=str(args.get("mode") or "court") if str(args.get("mode") or "") in MODES else "court")
         if cmd == "render":
             audio = self.path_of(args.get("audio"), AUDIO_EXT)
-            bg = self.path_of(args.get("bg"), VIDEO_EXT)
+            bg = None if _gen_arg(args.get("gen")) else self.path_of(args.get("bg"), VIDEO_EXT)
             out = render(bg, audio, float(args.get("start") or 0), float(args.get("dur") or 15), args.get("lines") or [],
                          out_name(args.get("title") or audio.stem, cfg), str(args.get("style") or "impact"),
                          str(args.get("pos") or "centre"), float(args.get("scale") or 1), progress,
-                         visual={k: args["visual"].get(k) for k in ("start", "len", "speed")} if isinstance(args.get("visual"), dict) else None)
+                         visual={k: args["visual"].get(k) for k in ("start", "len", "speed")} if isinstance(args.get("visual"), dict) else None,
+                         gen=_gen_arg(args.get("gen")), fx=str(args.get("fx") or "pop"))
             return {**self.media(out), "path": str(out)}
         if cmd == "visuals":
             return [self._visual(v, cfg) for v in visuals(cfg)]
