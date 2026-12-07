@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-07T22:31:35.378Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-07T22:40:39.649Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1312,7 +1312,7 @@ body.mobile .chan-txt b { font-size: 17px; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 07/12/2026 à 23:31</p>
+    <p class="build-stamp">Version du 07/12/2026 à 23:40</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -10982,16 +10982,13 @@ function cutLoops(words) {
   }
   return out;
 }
-async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'precis', onStep } = {}) {
-  const step = onStep || (() => {});
-  step('Lecture de ton son…', null);
-  const ext = await decodeExtract(blob, start, dur);
-  const real = ext.samples.length / 16000;  // le son peut finir avant la durée choisie
-  const samples = new Float32Array(ext.samples.length + PHONE_LEAD * 16000);
-  samples.set(ext.samples, PHONE_LEAD * 16000);
+// Une passe de Whisper sur ce téléphone (lead = secondes de silence ajoutées devant l'extrait)
+function asrRun(samples16k, model, step, lead) {
+  const audio = new Float32Array(samples16k.length + Math.round(lead * 16000));
+  audio.set(samples16k, Math.round(lead * 16000));
   const id = randHex(6);
   const files = {};
-  const res = await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     asr.jobs.set(id, (m) => {
       if (m.type === 'dl') {
         files[m.file] = [m.loaded, m.total];
@@ -11001,17 +10998,58 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
       } else if (m.type === 'run') step('Écoute des paroles sur ce téléphone…', null);
       else if (m.type === 'done') { asr.jobs.delete(id); resolve(m); } else if (m.type === 'err') { asr.jobs.delete(id); reject(new Error(`Whisper sur ce téléphone : ${m.msg}`.slice(0, 260))); }
     });
-    asrWorker().postMessage({ id, model: (ASR_MODELS[model] || ASR_MODELS.precis).id, audio: samples, language: 'french' }, [samples.buffer]);
+    asrWorker().postMessage({ id, model: (ASR_MODELS[model] || ASR_MODELS.precis).id, audio, language: 'french' }, [audio.buffer]);
   });
-  let words = (res.chunks || []).map((c) => ({ w: String(c.text || '').trim(), s: Math.max(0, Number(c.timestamp?.[0]) - PHONE_SHIFT - PHONE_LEAD), e: Number(c.timestamp?.[1] ?? c.timestamp?.[0]) - PHONE_LEAD + 0.01, g: 0 }))
-    .filter((w) => w.w && Number.isFinite(w.s) && w.s < Math.min(dur, real - 0.1) && !/amara\.org|sous-titr|merci d'avoir regard|abonnez-vous/i.test(w.w));
+}
+const ASR_JUNK = /amara\.org|sous-titr|merci d'avoir regard|abonnez-vous/i;
+// Les mots rendus par Whisper → mots datés sur l'extrait (le silence ajouté devant est retiré)
+function asrWords(chunks, lead, dur, real) {
+  const lim = Math.min(dur, real - 0.1);
+  const out = [];
+  for (const c of chunks || []) {
+    const w = String(c?.text || '').trim();
+    const ts = Array.isArray(c?.timestamp) ? c.timestamp : [];
+    const a = ts[0] == null ? NaN : Number(ts[0]);
+    const b = ts[1] == null ? NaN : Number(ts[1]);
+    // date manquante : juste après le mot d'avant (jamais un mot perdu pour ça)
+    const s0 = Number.isFinite(a) ? a - lead : out.length ? out[out.length - 1].e : Number.isFinite(b) ? b - lead - 0.3 : 0;
+    if (!w || ASR_JUNK.test(w)) continue;
+    const s = Math.max(0, s0 - PHONE_SHIFT);
+    if (s >= lim) continue;
+    const e = Number.isFinite(b) ? b - lead + 0.01 : s + 0.25;
+    out.push({ w, s, e, g: 0 });
+  }
+  return out;
+}
+async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'precis', onStep } = {}) {
+  const step = onStep || (() => {});
+  step('Lecture de ton son…', null);
+  const ext = await decodeExtract(blob, start, dur);
+  const real = ext.samples.length / 16000;  // le son peut finir avant la durée choisie
+  if (!(real > 0.3)) throw new Error('Cet extrait est vide : choisis un autre début (ton son est plus court)');
+  // 1re écoute avec un peu de silence devant (les premiers mots ne sont plus sautés) ;
+  // si Whisper n'y entend rien, 2e écoute du son tel quel
+  const log = [];
+  let words = [];
+  let raw = '';
+  for (const lead of [PHONE_LEAD, 0]) {
+    const res = await asrRun(ext.samples, model, step, lead);
+    raw = String(res.text || '').trim();
+    words = asrWords(res.chunks, lead, dur, real);
+    log.push({ lead, chunks: (res.chunks || []).length, mots: words.length, texte: raw.slice(0, 300) });
+    if (words.length) break;
+  }
+  // Whisper a écrit du texte sans le dater : ce texte est quand même placé sur ta voix
+  const mine = Boolean(String(text || '').trim());
+  if (!words.length && raw && !ASR_JUNK.test(raw) && !mine) text = raw;
+  try { window.__mfAsrLog = log; } catch { /* rien */ }
   words = cutLoops(words);
   words.forEach((w) => { if (!(w.e > w.s)) w.e = w.s + 0.25; w.s = Math.round(w.s * 100) / 100; w.e = Math.round(Math.min(dur, w.e) * 100) / 100; });
   let aligned = null;
   if (String(text || '').trim()) {  // tes paroles : toujours placées (alignées, sinon réparties sur ta voix)
     const r = placeText(words, text, Math.min(dur, real), voicedFromWords(words, Math.min(dur, real)));
     if (!r.words.length) throw new Error('Aucun mot dans tes paroles');
-    aligned = r.info;
+    aligned = mine ? r.info : null;
     words = r.words;
   }
   return { words, lines: linesFromWords(words, mode), aligned };
@@ -11511,7 +11549,8 @@ async function promoTranscribe() {
     promo.lines = (r.lines || []).map((l) => ({ ...l }));
     normLines();
     promo.result = null;
-    if (!promo.lines.length) toast('Aucune parole entendue sur cet extrait : choisis un autre début, ou ajoute la voix seule');
+    if (!promo.lines.length) toast(promoEngine() === 'phone' ? 'Whisper n’a entendu aucune parole sur cet extrait : choisis le passage où tu rappes, ou colle tes paroles (elles seront placées sur ton son)'
+      : 'Aucune parole entendue sur cet extrait : choisis un autre début, ou ajoute la voix seule');
     else if (text && r.aligned) toast(r.aligned.mode === 'reparti' ? 'Tes paroles sont placées à peu près sur ta voix (Whisper entend mal ce passage) : écoute et recale une ligne avec − / + si besoin'
       : `Tes paroles sont placées au moment où tu les dis (${Math.round(r.aligned.retrouves * 100)} % des mots entendus tels quels)`);
     renderPromoAll();

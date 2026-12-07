@@ -49,6 +49,17 @@ const span = pcm.length / SR;
 execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(D, 'voix.wav'), '-f', 'lavfi', '-i', `sine=frequency=55:duration=${span.toFixed(2)}`,
   '-f', 'lavfi', '-i', `aevalsrc=0.6*sin(2*PI*60*t)*exp(-12*mod(t\\,0.43)):d=${span.toFixed(2)}`,
   '-filter_complex', '[0:a]volume=1.6[v];[1:a]volume=0.25[b];[2:a]volume=0.5[k];[v][b][k]amix=3:duration=longest[o]', '-map', '[o]', '-ar', '44100', join(D, 'son.wav')]);
+// cas difficile, comme un vrai son : 5 s d'intro sans voix, beat fort (basse, kick, charleston), la voix
+// trois fois, extrait de 45 s (Whisper l'écoute en plusieurs fenêtres)
+const span2 = 5 + span + 2 + span + 2 + span;
+execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=22050:cl=mono:d=5', '-i', join(D, 'voix.wav'),
+  '-f', 'lavfi', '-i', 'anullsrc=r=22050:cl=mono:d=2', '-i', join(D, 'voix.wav'),
+  '-f', 'lavfi', '-i', 'anullsrc=r=22050:cl=mono:d=2', '-i', join(D, 'voix.wav'),
+  '-f', 'lavfi', '-i', `sine=frequency=55:duration=${span2.toFixed(2)}`,
+  '-f', 'lavfi', '-i', `aevalsrc=0.9*sin(2*PI*55*t)*exp(-9*mod(t\\,0.43)):d=${span2.toFixed(2)}`,
+  '-f', 'lavfi', '-i', `anoisesrc=d=${span2.toFixed(2)}:c=white:a=0.5`,
+  '-filter_complex', '[0:a][1:a][2:a][3:a][4:a][5:a]concat=n=6:v=0:a=1,volume=1.2[v];[6:a]volume=0.5[b];[7:a]volume=1.0[k];[8:a]highpass=f=7000,volume=0.6[h];[v][b][k][h]amix=4:duration=longest[o]',
+  '-map', '[o]', '-ar', '44100', join(D, 'son-difficile.wav')]);
 execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=540x960:rate=30', '-t', '4', '-pix_fmt', 'yuv420p', join(D, 'visuel.mp4')]);
 
 const res = { truth: truth.map((x) => [x.w, +x.s.toFixed(2)]) };
@@ -108,7 +119,26 @@ async function run(model) {
   r.precision_colle = lineErr(r.colle);
   return r;
 }
+// paroles écrites toutes seules sur le cas difficile
+async function hard() {
+  const r = {};
+  await page.goto('http://127.0.0.1:8080/index.html?run=difficile#promo');
+  await page.waitForSelector('#prEngine');
+  await page.click('#prEngine .seg-btn:has-text("Précis")').catch(() => {});
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#prSound .pr-row button')]);
+  await fc.setFiles(join(D, 'son-difficile.wav'));
+  await page.waitForFunction(() => /au total/.test(document.querySelector('#prSound')?.textContent || ''), null, { timeout: 30000 });
+  await page.click('#prSound .seg-btn:has-text("45 s")');
+  await page.fill('#prText', '');
+  r.toast = await job(() => page.click('#prGo'), 900000);
+  r.lignes = await lines();
+  r.ecoutes = await page.evaluate(() => window.__mfAsrLog || null);
+  const got = r.lignes.map((l) => l.t.toLowerCase()).join(' ').replace(/[^\p{L}\p{N}' ]/gu, '').split(/\s+/).filter(Boolean);
+  r.mots_justes = got.filter((w) => words.includes(w)).length;
+  return r;
+}
 try {
+  res.difficile = await hard();
   res.precis = await run('precis');  // le réglage par défaut
   // vidéo créée sur le téléphone (visuel de ce téléphone)
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#prVisual .pr-row button.ghost')]);
@@ -131,6 +161,6 @@ res.erreurs_page = errs.slice(0, 10);
 await browser.close();
 const L = res.precis || {};
 const vdur = Number((String(res.video || '').match(/"duration": "([\d.]+)"/) || [])[1]);
-res.ok = Boolean(L.auto?.length && L.colle_mots_ok && L.precision_colle?.moy != null && L.precision_colle.moy <= 0.12 && L.mots_justes >= words.length * 0.7 && vdur >= 9);
+res.ok = Boolean((res.difficile?.mots_justes || 0) >= words.length * 0.5 && L.auto?.length && L.colle_mots_ok && L.precision_colle?.moy != null && L.precision_colle.moy <= 0.12 && L.mots_justes >= words.length * 0.7 && vdur >= 9);
 console.log(JSON.stringify(res, null, 1));
 process.exit(res.ok ? 0 : 1);
