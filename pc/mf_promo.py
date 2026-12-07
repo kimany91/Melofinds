@@ -484,7 +484,8 @@ def lines_from_words(words, mode="court", hold=1.2):
         e = nxt if nxt is not None and nxt - last <= hold else last + 0.3
         text = re.sub(r"\s+", " ", " ".join(x["w"] for x in g)).strip()
         text = re.sub(r"[,;:.…]+$", "", text)
-        out.append({"t": text, "s": round(s, 2), "e": round(max(e, s + 0.3), 2)})
+        out.append({"t": text, "s": round(s, 2), "e": round(max(e, s + 0.3), 2),
+                    "wo": [round(max(0.0, x["s"] - s), 2) for x in g]})  # moment de chaque mot (texte géant)
     return out
 
 
@@ -910,7 +911,14 @@ def clean_lines(lines, dur=None):
             continue
         if not t or s < 0 or (dur and s >= dur):
             continue
-        out.append({"t": t, "s": s, "e": max(e, s + 0.1)})
+        y = {"t": t, "s": s, "e": max(e, s + 0.1)}
+        wo = x.get("wo")
+        if isinstance(wo, list) and 0 < len(wo) <= 40 and len(wo) == len(t.split()):
+            try:
+                y["wo"] = [round(max(0.0, min(60.0, float(o))), 2) for o in wo]
+            except (TypeError, ValueError):
+                pass
+        out.append(y)
     out.sort(key=lambda x: x["s"])
     for i in range(len(out) - 1):
         out[i]["e"] = min(out[i]["e"], out[i + 1]["s"])
@@ -1192,9 +1200,46 @@ def _fx_names():
     return T.FX
 
 
-def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop"):
+def clean_kin(kin):
+    """Réglages du texte géant venus de l'app : valeurs connues seulement."""
+    import mf_kinetic as K
+    kin = kin if isinstance(kin, dict) else {}
+    out = {"layout": kin.get("layout") if kin.get("layout") in K.LAYOUTS else "classique",
+           "ink": kin.get("ink") if kin.get("ink") in K.INKS else "blanc",
+           "accent": kin.get("accent") if kin.get("accent") in K.ACCENTS else "aucune",
+           "adapt": bool(kin.get("adapt"))}
+    return out
+
+
+def _kin_events(lines, st, pos, scale, kin, feats, fonts):
+    """Texte géant : un événement ASS par mot et par état (couleur, saut, copie décalée…)."""
+    import mf_kinetic as K
+    font = st["font"]
+    measure = K.measurer(Path(fonts or fonts_dir()) / FONT_FILES.get(font, ""))
+    em_r, desc = FONT_EM.get(font, 1.3), K.FONT_DESC.get(font, 0.3)
+    out = []
+    for p in K.plan(lines, font, measure, kin["layout"], pos, scale, st["case"], kin["ink"], kin["accent"], kin["adapt"], feats):
+        if p["alpha"] <= 0:
+            continue
+        span = f"{_ass_time(p['t0'])},{_ass_time(p['t1'])},Promo,,0,0,0,,"
+        text = _ass_text(p["w"], "")
+        fs, bord = p["em"] * em_r, max(2.0, p["em"] * 0.012)
+        x, y = p["x"] + p["dx"], p["y"] + desc * p["em"]
+        sc = f"\\fscx{p['sc'] * 100:.0f}\\fscy{p['sc'] * 100:.0f}" if p["sc"] != 1 else ""
+        al = "" if p["alpha"] >= 1 else f"\\alpha{_ass_alpha(p['alpha'])}"
+        if p["split"]:
+            out.append(f"Dialogue: 1,{span}{{\\an1\\pos({x + p['split']:.1f},{y:.1f})\\fs{fs:.1f}{sc}\\fsp0\\bord0\\shad0"
+                       f"\\1c{_ass_col(p['alt'])}\\alpha{_ass_alpha(0.55 * p['alpha'])}}}{text}")
+        other = (12, 12, 12) if p["col"] != (12, 12, 12) else (255, 255, 255)
+        out.append(f"Dialogue: 2,{span}{{\\an1\\pos({x:.1f},{y:.1f})\\fs{fs:.1f}{sc}\\fsp0\\bord{bord:.1f}\\shad0"
+                   f"\\1c{_ass_col(p['col'])}\\3c{_ass_col(other)}\\3a&H80&{al}}}{text}")
+    return out
+
+
+def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop", kin=None, feats=None, fonts=None):
     import mf_textfx as T
     st = STYLES.get(style) or STYLES["impact"]
+    kin = clean_kin(kin)
     fx = fx if fx in T.FX else "pop"
     align, margin = POSITIONS.get(pos) or POSITIONS["centre"]
     size = int(st["size"] * max(0.6, min(1.6, float(scale or 1))))
@@ -1202,10 +1247,13 @@ def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop"):
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, "
             "StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-            f"Style: Promo,{st['sys']},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,{st['spacing']},0,1,"
+            f"Style: Promo,{st['sys']},{size},{'&H000C0C0C' if kin['ink'] == 'noir' else '&H00FFFFFF'},&H00FFFFFF,"
+            f"{'&H00FFFFFF' if kin['ink'] == 'noir' else '&H00000000'},&H78000000,0,0,0,0,100,100,{st['spacing']},0,1,"
             f"{st['outline']},{st['shadow']},{align},90,90,{margin},1", "",
             "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
     ev = []
+    if kin["layout"] != "classique":
+        return "\n".join(head + _kin_events(lines, st, pos, scale, kin, feats, fonts)) + "\n"
     for i, x in enumerate(lines):
         if fx == "aucune":
             ev.append(f"Dialogue: 2,{_ass_time(x['s'])},{_ass_time(x['e'])},Promo,,0,0,0,,{_ass_text(x['t'], st['case'])}")
@@ -1286,10 +1334,12 @@ def png_frames(f):
 GEN_W, GEN_H = 360, 640  # fond généré : calculé en 360x640 puis agrandi (dégradés doux : aucune perte visible)
 
 
-def render(bg, audio, start, dur, lines, out, style="impact", pos="centre", scale=1.0, progress=None, visual=None, gen=None, fx="pop"):
+def render(bg, audio, start, dur, lines, out, style="impact", pos="centre", scale=1.0, progress=None, visual=None, gen=None, fx="pop",
+           kin=None):
     """Vidéo 1080x1920 : visuel (la partie choisie, recadré, en boucle) + extrait du son + paroles incrustées.
     visual : {"start": s dans la vidéo, "len": s utilisées (None : jusqu'à la fin), "speed": vitesse}.
-    gen : {"style", "palette"} → fond généré qui bouge avec la musique (mf_gen), à la place de bg."""
+    gen : {"style", "palette"} → fond généré qui bouge avec la musique (mf_gen), à la place de bg.
+    kin : {"layout", "ink", "accent", "adapt"} → texte géant (mf_kinetic), qui suit le son si adapt."""
     say = progress or (lambda *_: None)
     ffmpeg = C.tool_path("ffmpeg.exe")
     if not ffmpeg:
@@ -1301,18 +1351,20 @@ def render(bg, audio, start, dur, lines, out, style="impact", pos="centre", scal
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="melofinds-promo-", ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
-        (tmp / "paroles.ass").write_text(make_ass(lines, style, pos, scale, fx), encoding="utf-8")
+        kin = clean_kin(kin)
+        feats = None
+        if gen or (kin["adapt"] and kin["layout"] != "classique"):  # mesures du son (fond généré, texte qui suit le son)
+            import mf_gen as G
+            say("Écoute de ta musique…", None)
+            feats = G.audio_features(audio, start, dur)
+        (tmp / "paroles.ass").write_text(make_ass(lines, style, pos, scale, fx, kin, feats, fonts), encoding="utf-8")
         fd = tmp / "fonts"
         fd.mkdir()
         for f in Path(fonts).glob("*.ttf"):
             shutil.copyfile(f, fd / f.name)
         part = tmp / "promo.mp4"
         vis = visual or {}
-        feats = None
-        if gen:  # fond généré : mesures du son, puis images calculées une à une
-            import mf_gen as G
-            say("Écoute de ta musique pour le fond…", None)
-            feats = G.audio_features(audio, start, dur)
+        if gen:  # fond généré : images calculées une à une
             video_in = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{GEN_W}x{GEN_H}", "-r", str(G.FPS), "-i", "-"]
             vf = f"scale={W}:{H}:flags=bicubic,ass=paroles.ass:fontsdir=fonts"
         else:
@@ -1326,12 +1378,12 @@ def render(bg, audio, start, dur, lines, out, style="impact", pos="centre", scal
                "-map", "0:v:0", "-map", "1:a:0", "-vf", vf, "-af", af, "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-t", f"{dur:.3f}", "-movflags", "+faststart",
                str(part)]
-        if feats is not None:
+        if gen:
             cmd.remove("-nostdin")
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                stdin=subprocess.PIPE if feats is not None else subprocess.DEVNULL,
+                                stdin=subprocess.PIPE if gen else subprocess.DEVNULL,
                                 creationflags=C.NO_WINDOW, cwd=str(tmp))
-        if feats is not None:
+        if gen:
             def feed():
                 try:
                     G.write_frames(feats, gen.get("style"), gen.get("palette"), GEN_W, GEN_H, proc.stdin)
@@ -1720,7 +1772,7 @@ class Service:
         if cmd == "hello":
             view, self.want_view = self.want_view, None
             return {"version": C.VERSION, "view": view, "ready": ready(), "accounts": ACCOUNTS, "styles": {k: v["label"] for k, v in STYLES.items()},
-                    "fx": dict(_fx_names()),
+                    "fx": dict(_fx_names()), "kin": True,
                     "folder": str(promo_dir(cfg))}
         if cmd == "projects":
             return self.projects(cfg)
@@ -1789,7 +1841,7 @@ class Service:
                          out_name(args.get("title") or audio.stem, cfg), str(args.get("style") or "impact"),
                          str(args.get("pos") or "centre"), float(args.get("scale") or 1), progress,
                          visual={k: args["visual"].get(k) for k in ("start", "len", "speed")} if isinstance(args.get("visual"), dict) else None,
-                         gen=_gen_arg(args.get("gen")), fx=str(args.get("fx") or "pop"))
+                         gen=_gen_arg(args.get("gen")), fx=str(args.get("fx") or "pop"), kin=clean_kin(args.get("kin")))
             return {**self.media(out), "path": str(out)}
         if cmd == "visuals":
             return [self._visual(v, cfg) for v in visuals(cfg)]

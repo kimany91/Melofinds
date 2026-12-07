@@ -1157,3 +1157,12 @@ body.mobile .chan-txt b { font-size: 17px; }
 @media (max-width: 860px) { .pr-cols { grid-template-columns: 1fr; } .pr-side { position: static; max-width: 320px; } }
 
 .pc-diag { margin: 0; max-height: 46vh; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); font: 500 11.5px/1.45 var(--f-mono, monospace); white-space: pre-wrap; word-break: break-word; }
+/* Texte géant : encre, couleur secondaire, « suit le son » */
+.pr-kin { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.pr-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.pr-sw { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line, rgba(255,255,255,.18)); padding: 0; cursor: pointer; }
+.pr-sw.none { background: linear-gradient(135deg, transparent 45%, var(--faint) 45%, var(--faint) 55%, transparent 55%); }
+.pr-sw.on { outline: 2px solid var(--text, #fff); outline-offset: 2px; }
+.pr-adapt { display: flex; gap: 10px; align-items: flex-start; margin: 2px 0 14px; font-size: 14px; color: var(--faint); cursor: pointer; }
+.pr-adapt b { color: var(--text, inherit); }
+.pr-adapt input { margin-top: 3px; accent-color: var(--accent, #d61420); }

@@ -86,7 +86,7 @@ export function linesFromWords(words, mode = 'court', hold = 1.2) {
     const nxt = k + 1 < groups.length ? groups[k + 1][0].s : null;
     const e = nxt != null && nxt - last <= hold ? nxt : last + 0.3;
     const t = g.map((x) => x.w).join(' ').replace(/\s+/g, ' ').trim().replace(/[,;:.…]+$/, '');
-    return { t, s: lyrR2(s), e: lyrR2(Math.max(e, s + 0.3)) };
+    return { t, s: lyrR2(s), e: lyrR2(Math.max(e, s + 0.3)), wo: g.map((x) => lyrR2(Math.max(0, x.s - s))) };  // moment de chaque mot (texte géant)
   });
 }
 

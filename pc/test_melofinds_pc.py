@@ -3183,6 +3183,81 @@ class FondGenere(unittest.TestCase):
             self.assertIsNone(PM._gen_arg(bad))
 
 
+class TexteGeant(unittest.TestCase):
+    """Texte géant adaptatif : même plan que le site (fixture), vidéo ASS, polices lues sans rien installer."""
+
+    def setUp(self):
+        import mf_kinetic as K
+        import mf_promo as PM
+        self.K, self.PM = K, PM
+
+    def test_meme_plan_que_le_site(self):
+        K = self.K
+        fx = json.loads((Path(__file__).resolve().parent.parent / "test" / "fixtures" / "kinetic.json").read_text(encoding="utf-8"))
+        meas = lambda w: round(0.42 * len(w) + 0.03 * (sum(map(ord, w)) % 7), 4)
+        for c in fx["cases"]:
+            p = K.plan(fx["lines"], "Anton", meas, c["layout"], c["pos"], 1.1, "upper", c["ink"], c["accent"], c["adapt"], fx["feats"])
+            self.assertEqual(len(p), len(c["plan"]))
+            for q, r in zip(p, c["plan"]):
+                self.assertEqual(list(q["col"]), r["col"])
+                for k in ("t0", "t1", "x", "y", "em", "dx", "split", "sc", "alpha"):
+                    self.assertAlmostEqual(q[k], r[k], places=2)
+
+    def test_ass_geant_couleurs_et_beats(self):
+        PM = self.PM
+        lines = [{"t": "Pour me consoler j'me", "s": 0.2, "e": 2.0, "wo": [0, 0.35, 0.6, 1.2]}, {"t": "vacances", "s": 2.0, "e": 3.0}]
+        feats = [{"b": 0.5, "m": 0.3, "h": 0.2, "beat": max(0.0, 1 - (k % 15) / 6), "phase": 0} for k in range(100)]
+        calm = PM.make_ass(lines, "impact", kin={"layout": "empile", "ink": "blanc", "accent": "rouge"})
+        ev = [x for x in calm.splitlines() if x.startswith("Dialogue")]
+        self.assertEqual(len(ev), 5)  # un mot = un événement (rien ne bouge sans « Suit le son »)
+        self.assertTrue(any("\\1c&H2014D6&" in x and "CONSOLER" in x for x in ev))  # le mot fort en rouge
+        self.assertTrue(all("\\an1\\pos(70.0," in x for x in ev[:4]))
+        live = PM.make_ass(lines, "impact", kin={"layout": "mot", "ink": "noir", "accent": "aucune", "adapt": True}, feats=feats)
+        lev = [x for x in live.splitlines() if x.startswith("Dialogue")]
+        self.assertGreater(len(lev), 20)  # flash / glitch / copie décalée au rythme des beats
+        self.assertTrue(any("\\1c&HFFFFFF&" in x for x in lev) and any("\\1c&H0C0C0C&" in x for x in lev))
+        self.assertIn("Dialogue: 1,", live)
+        # sous-titres classiques en noir : contour blanc
+        self.assertIn("Style: Promo,Anton,151,&H000C0C0C,&H00FFFFFF,&H00FFFFFF", PM.make_ass(lines, kin={"ink": "noir"}))
+
+    def test_reglages_inconnus_ignores(self):
+        self.assertEqual(self.PM.clean_kin({"layout": "x", "ink": "rose", "accent": "<b>", "adapt": 1}),
+                         {"layout": "classique", "ink": "blanc", "accent": "aucune", "adapt": True})
+        self.assertEqual(self.PM.clean_kin(None)["layout"], "classique")
+
+    def test_moments_des_mots_gardes(self):
+        PM = self.PM
+        ws = [{"w": w, "s": 1 + i * 0.3, "e": 1.2 + i * 0.3, "g": 0} for i, w in enumerate("je suis là ce soir".split())]
+        lines = PM.lines_from_words(ws, "court")
+        self.assertTrue(all(len(x["wo"]) == len(x["t"].split()) for x in lines))
+        c = PM.clean_lines([{"t": "a b", "s": 1, "e": 2, "wo": [0, 0.4]}, {"t": "c d", "s": 2, "e": 3, "wo": [0]}])
+        self.assertEqual(c[0]["wo"], [0, 0.4])
+        self.assertNotIn("wo", c[1])  # pas le bon nombre de mots : réparti selon les syllabes
+
+    def test_largeur_lue_dans_la_police(self):
+        import struct
+        K = self.K
+        f = Path(tempfile.mkdtemp()) / "mini.ttf"
+        # police minimale : head, hhea, hmtx, cmap (format 4 : A→1, B→2)
+        upm = 1000
+        head = b"\0" * 18 + struct.pack(">H", upm) + b"\0" * 34
+        hhea = b"\0" * 34 + struct.pack(">H", 3)
+        hmtx = struct.pack(">HhHhHh", 500, 0, 600, 0, 700, 0)
+        seg = struct.pack(">16H", 4, 32, 0, 4, 4, 1, 0, 0x42, 0xFFFF, 0, 0x41, 0xFFFF, (1 - 0x41) & 0xFFFF, 1, 0, 0)
+        cmap = struct.pack(">HHHHI", 0, 1, 3, 1, 12) + seg
+        tabs = [(b"cmap", cmap), (b"head", head), (b"hhea", hhea), (b"hmtx", hmtx)]
+        off = 12 + 16 * len(tabs)
+        dirs, body = b"", b""
+        for tag, data in tabs:
+            dirs += struct.pack(">4sIII", tag, 0, off + len(body), len(data))
+            body += data
+        f.write_bytes(struct.pack(">IHHHH", 0x10000, len(tabs), 0, 0, 0) + dirs + body)
+        m = K.measurer(f)
+        self.assertAlmostEqual(m("AB"), 1.3)
+        self.assertAlmostEqual(m("Z"), 0.5)  # lettre absente : glyphe vide
+        self.assertAlmostEqual(K.measurer(Path("absente.ttf"))("abcd"), 2.2)  # sans police : estimation
+
+
 class PolicesEtAnimations(unittest.TestCase):
     """Polices rap / graffiti / arcade / glitch / gothique / rock / futur + animations des paroles."""
 

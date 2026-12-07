@@ -1,0 +1,36 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { kinPlan, kinGlue, kinWordTimes, kinLayout } from '../src/core/kinetic.js';
+
+const fx = JSON.parse(readFileSync(new URL('./fixtures/kinetic.json', import.meta.url), 'utf8'));
+const meas = (w) => { let s = 0; for (const ch of w) s += ch.codePointAt(0); return Math.round((0.42 * [...w].length + 0.03 * (s % 7)) * 1e4) / 1e4; };
+
+test('texte géant : même plan que Melofinds PC (mots, places, couleurs, réactions au son)', () => {
+  for (const c of fx.cases) {
+    const p = kinPlan(fx.lines, 'Anton', meas, { layout: c.layout, pos: c.pos, scale: 1.1, kase: 'upper', ink: c.ink, accent: c.accent, adapt: c.adapt, feats: fx.feats });
+    assert.equal(p.length, c.plan.length, `${c.layout} ${c.pos} ${c.ink} ${c.accent}`);
+    p.forEach((q, i) => {
+      const r = c.plan[i];
+      for (const k of ['t0', 't1', 'w', 'x', 'y', 'em', 'dx', 'split', 'sc', 'alpha']) assert.ok(k === 'w' ? q[k] === r[k] : Math.abs(q[k] - r[k]) < 0.011, `${k} ${q[k]} ≠ ${r[k]}`);
+      assert.deepEqual(q.col, r.col);
+      assert.deepEqual(q.alt, r.alt);
+    });
+  }
+});
+
+test('texte géant : petits mots plus petits, gros mots en pleine largeur, dans l\'écran', () => {
+  assert.ok(kinGlue("j'me") && kinGlue('ME') && !kinGlue('POUR') && !kinGlue('consoler'));
+  const words = ['POUR', 'ME', 'CONSOLER'];
+  const l = kinLayout([1.9, 1.0, 3.9], words, 'Anton', 'empile', 'centre', 1);
+  assert.ok(Math.abs(70 + 3.9 * l[2].em - 1010) < 1, 'CONSOLER remplit la largeur');
+  assert.ok(l[1].em < l[0].em);
+  assert.ok(l[0].y - l[0].em * 0.86 >= 0 && l[2].y <= 1920);
+});
+
+test('texte géant : moments des mots (Whisper sinon syllabes)', () => {
+  assert.deepEqual(kinWordTimes({ t: 'a b c', s: 1, e: 3, wo: [0, 0.5, 0.9] }), [1, 1.5, 1.9]);
+  const t = kinWordTimes({ t: 'je suis là', s: 2, e: 4 });
+  assert.equal(t[0], 2);
+  assert.ok(t[1] > 2 && t[2] > t[1] && t[2] < 4);
+});

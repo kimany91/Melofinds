@@ -1164,6 +1164,15 @@ body.mobile .chan-txt b { font-size: 17px; }
 @media (max-width: 860px) { .pr-cols { grid-template-columns: 1fr; } .pr-side { position: static; max-width: 320px; } }
 
 .pc-diag { margin: 0; max-height: 46vh; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); font: 500 11.5px/1.45 var(--f-mono, monospace); white-space: pre-wrap; word-break: break-word; }
+/* Texte géant : encre, couleur secondaire, « suit le son » */
+.pr-kin { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.pr-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.pr-sw { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line, rgba(255,255,255,.18)); padding: 0; cursor: pointer; }
+.pr-sw.none { background: linear-gradient(135deg, transparent 45%, var(--faint) 45%, var(--faint) 55%, transparent 55%); }
+.pr-sw.on { outline: 2px solid var(--text, #fff); outline-offset: 2px; }
+.pr-adapt { display: flex; gap: 10px; align-items: flex-start; margin: 2px 0 14px; font-size: 14px; color: var(--faint); cursor: pointer; }
+.pr-adapt b { color: var(--text, inherit); }
+.pr-adapt input { margin-top: 3px; accent-color: var(--accent, #d61420); }
 
 </style>
 
@@ -1283,7 +1292,7 @@ body.mobile .chan-txt b { font-size: 17px; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 07/12/2026 à 21:44</p>
+    <p class="build-stamp">Version du 07/12/2026 à 21:59</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -4094,7 +4103,7 @@ function linesFromWords(words, mode = 'court', hold = 1.2) {
     const nxt = k + 1 < groups.length ? groups[k + 1][0].s : null;
     const e = nxt != null && nxt - last <= hold ? nxt : last + 0.3;
     const t = g.map((x) => x.w).join(' ').replace(/\s+/g, ' ').trim().replace(/[,;:.…]+$/, '');
-    return { t, s: lyrR2(s), e: lyrR2(Math.max(e, s + 0.3)) };
+    return { t, s: lyrR2(s), e: lyrR2(Math.max(e, s + 0.3)), wo: g.map((x) => lyrR2(Math.max(0, x.s - s))) };  // moment de chaque mot (texte géant)
   });
 }
 
@@ -4627,6 +4636,173 @@ function fxState(fx, k, d, n, seed) {
   }
   for (const key of Object.keys(s)) if (key !== 'reveal') s[key] = fxR(s[key]);
   return s;
+}
+
+
+// ===== src/core/kinetic.js =====
+// Texte « géant » adaptatif (Promo) : mots énormes en vertical (empilés ou un par un), encre blanche
+// ou noire + couleur secondaire, et — si « Suit le son » — flash, glitch, lag et clignotement calés
+// sur les beats (mesures genFeatures). Même calcul que Melofinds PC (pc/mf_kinetic.py) : seule la
+// mesure de largeur des mots vient du navigateur.
+
+const KIN_W = 1080;
+const KIN_H = 1920;
+const KIN_FPS = 30;
+const KIN_MARGIN = 70;
+const KIN_LAYOUTS = { classique: 'Sous-titres', empile: 'Géant empilé', mot: 'Mot par mot' };
+const KIN_INKS = { blanc: [255, 255, 255], noir: [12, 12, 12] };
+const KIN_ACCENTS = { aucune: null, rouge: [214, 20, 32], jaune: [255, 214, 0], vert: [60, 220, 90], bleu: [40, 120, 255],
+  violet: [160, 70, 255], rose: [255, 60, 160], orange: [255, 120, 0] };
+const KIN_CAP = { Anton: 0.86, 'Bebas Neue': 0.7, 'Archivo Black': 0.688, 'Black Ops One': 0.648, 'Permanent Marker': 0.741,
+  'Rubik Spray Paint': 0.74, 'Sedgwick Ave Display': 0.813, 'Rubik Wet Paint': 0.7, Silkscreen: 0.625,
+  'Press Start 2P': 1.0, VT323: 0.56, Bungee: 0.72, 'Rubik Glitch': 0.7, 'Rubik Dirt': 0.708,
+  UnifrakturMaguntia: 0.775, 'Pirata One': 0.771, 'Grenze Gotisch': 0.623, 'Metal Mania': 0.723,
+  'New Rocker': 0.74, Creepster: 0.748, Nosifer: 0.671, Orbitron: 0.72, Monoton: 0.809,
+  Audiowide: 0.701, 'Bungee Shade': 0.73 };
+// bas des lettres sous la ligne (winDescent / taille) : point d'accroche identique à la vidéo du PC
+const KIN_DESC = { Anton: 0.329, 'Bebas Neue': 0.35, 'Archivo Black': 0.312, 'Black Ops One': 0.336, 'Permanent Marker': 0.317, 'Rubik Spray Paint': 0.374, 'Sedgwick Ave Display': 0.551, 'Rubik Wet Paint': 0.374, Silkscreen: 0.25, 'Press Start 2P': 0.374, VT323: 0.24, Bungee: 0.927, 'Rubik Glitch': 0.374, 'Rubik Dirt': 0.374, UnifrakturMaguntia: 0.25, 'Pirata One': 0.279, 'Grenze Gotisch': 0.38, 'Metal Mania': 0.296, 'New Rocker': 0.283, Creepster: 0.218, Nosifer: 0.648, Orbitron: 0.243, Monoton: 0.401, Audiowide: 0.285, 'Bungee Shade': 0.927 };
+const KIN_GLUE = new Set(`le la les l' un une des du de d' au aux à a en dans sur sous pour par avec sans chez et ou mais donc ni car que
+qu' qui je j' tu il elle on nous vous ils elles me m' te t' se s' ne n' mon ma mes ton ta tes son sa ses ce c' y si`.split(/\s+/));
+
+function kinRnd(seed, k) {  // hasard reproductible (identique au PC)
+  let x = (Math.imul(seed, 374761393) + Math.imul(k, 668265263)) >>> 0;
+  x = Math.imul(x ^ (x >>> 13), 1274126177) >>> 0;
+  return ((x ^ (x >>> 16)) & 0xffff) / 65536;
+}
+const kr = (x) => Math.floor(x * 100 + 0.5) / 100 + 0;
+const kinSyl = (w) => Math.max(1, (String(w).toLowerCase().match(/[aeiouyàâéèêëîïôûùü]+/g) || []).length);
+
+function kinGlue(w) {  // petit mot (« me », « la », « j'me »…) : plus petit dans le texte géant
+  const b = String(w).toLowerCase().replace(/’/g, "'").replace(/[^\p{L}\p{N}_']/gu, '');
+  if (b.replace(/'/g, '').length > 3) return false;
+  return !b || KIN_GLUE.has(b) || b.endsWith("'") || b.split("'").filter(Boolean).every((p) => KIN_GLUE.has(p) || KIN_GLUE.has(`${p}'`));
+}
+
+/** Moment où chaque mot de la ligne est dit (« wo » : décalages venus de Whisper, sinon syllabes). */
+function kinWordTimes(line) {
+  const words = String(line.t || '').split(/\s+/).filter(Boolean);
+  const s = Number(line.s);
+  const e = Number(line.e);
+  const wo = line.wo;
+  if (Array.isArray(wo) && wo.length === words.length) {
+    let prev = s;
+    return wo.map((o) => { const t = Math.min(e - 0.05, Math.max(prev, s + Number(o))); prev = t; return kr(t); });
+  }
+  const sy = words.map(kinSyl);
+  const tot = sy.reduce((a, b) => a + b, 0) || 1;
+  const span = Math.min(e - s, Math.max(0.25 * words.length, tot / 5));
+  let acc = 0;
+  return sy.map((n) => { const t = kr(s + (span * acc) / tot); acc += n; return t; });
+}
+
+function kinAccentWord(words) {  // le mot en couleur secondaire : le plus long qui n'est pas un petit mot
+  let best = -1;
+  let bl = 0;
+  words.forEach((w, i) => {
+    const n = w.replace(/[^\p{L}\p{N}_]/gu, '').length;
+    if (!kinGlue(w) && n > bl) { best = i; bl = n; }
+  });
+  return best;
+}
+
+/** Largeurs des mots (en em) → [{x, y (ligne de base), em (taille de police en px)}]. */
+function kinLayout(widths, words, font, layout = 'empile', pos = 'centre', scale = 1) {
+  const cap = KIN_CAP[font] || 0.72;
+  const avail = KIN_W - 2 * KIN_MARGIN;
+  scale = Math.max(0.6, Math.min(1.6, Number(scale) || 1));
+  if (layout === 'mot') {
+    return words.map((w, i) => {
+      const wd = widths[i];
+      const em = Math.min(avail / Math.max(0.05, wd), (560 * scale) / cap);
+      const ch = em * cap;
+      const y = pos === 'haut' ? 300 + ch : pos === 'bas' ? KIN_H - 380 : KIN_H / 2 + ch / 2;
+      return { x: kr((KIN_W - wd * em) / 2), y: kr(y), em: kr(em) };
+    });
+  }
+  let ems = words.map((w, i) => {
+    const lim = (words.length > 1 ? 420 : 520) * scale * (kinGlue(w) && words.length > 1 ? 0.62 : 1);
+    return Math.min(avail / Math.max(0.05, widths[i]), lim / cap);
+  });
+  let caps = ems.map((e) => e * cap);
+  let gaps = caps.map((c) => Math.max(14, 0.1 * c));
+  let tot = caps.reduce((a, b) => a + b, 0) + gaps.slice(0, -1).reduce((a, b) => a + b, 0);
+  const k = tot ? Math.min(1, 1300 / tot) : 1;
+  ems = ems.map((e) => e * k); caps = caps.map((c) => c * k); gaps = gaps.map((g) => g * k);
+  tot *= k;
+  const top = pos === 'haut' ? 300 : pos === 'bas' ? KIN_H - 380 - tot : (KIN_H - tot) / 2;
+  let y = top;
+  return ems.map((e, i) => { y += caps[i]; const o = { x: KIN_MARGIN, y: kr(y), em: kr(e) }; y += gaps[i]; return o; });
+}
+
+/** Réaction d'un mot au son à l'image k. */
+function kinState(k, feats, seed, adapt) {
+  const s = { flash: 0, dx: 0, split: 0, sc: 1, alpha: 1 };
+  if (!adapt || !feats || !feats.length) return s;
+  const f = feats[Math.min(feats.length - 1, Math.max(0, k))];
+  const beat = Number(f.beat || 0);
+  const hi = Number(f.h || 0);
+  if (beat >= 0.55) s.flash = 1;
+  if (beat >= 0.3) { s.dx = kr((kinRnd(seed, k) - 0.5) * 44 * beat); s.split = kr(10 + 18 * beat); }
+  if (beat >= 0.75 && kinRnd(seed, k + 101) < 0.35) s.alpha = 0;
+  else if (hi >= 0.8 && kinRnd(seed, k + 211) < 0.18) s.alpha = 0.35;
+  s.sc = kr(1 + 0.05 * beat);
+  return s;
+}
+
+function kinSeed(text, i) {
+  let h = 7 + i * 131;
+  for (const ch of String(text)) h = (h * 31 + ch.codePointAt(0)) % 2147483648;
+  return h;
+}
+
+function kinColors(ink, accent, flash, isAccent) {  // [couleur du mot, couleur de la copie décalée]
+  const a = KIN_ACCENTS[accent] || null;
+  const base = KIN_INKS[ink] || KIN_INKS.blanc;
+  const other = base === KIN_INKS.blanc ? KIN_INKS.noir : KIN_INKS.blanc;
+  let col = a && isAccent ? a : base;
+  if (flash) col = a ? (col === a ? base : a) : other;
+  return [col, a || other];
+}
+
+/** Lignes → morceaux à dessiner [{t0, t1, w, x, y, em, col, alt, dx, split, sc, alpha}]. */
+function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre', scale = 1, kase = 'upper', ink = 'blanc', accent = 'aucune', adapt = false, feats = null } = {}) {
+  const out = [];
+  lines.forEach((x, i) => {
+    const raw = String(x.t || '').split(/\s+/).filter(Boolean);
+    if (!raw.length) return;
+    const words = raw.map((w) => (kase === 'upper' ? w.toUpperCase() : kase === 'lower' ? w.toLowerCase() : w));
+    const times = kinWordTimes(x);
+    const acc = KIN_ACCENTS[accent] ? kinAccentWord(raw) : -1;
+    const seed = kinSeed(x.t, i);
+    const e = Number(x.e);
+    const spans = words.map((_, j) => [j, times[j], layout === 'mot' && j + 1 < words.length ? times[j + 1] : e]);
+    const lay = kinLayout(words.map(measure), words, font, layout, pos, scale);
+    for (const [j, t0, t1] of spans) {
+      if (t1 - t0 < 0.02) continue;
+      let hit = false;  // « Suit le son » : un mot dit pile sur un beat prend aussi la couleur secondaire
+      if (adapt && feats && feats.length && Math.floor(t0 * KIN_FPS) < feats.length) {
+        const k0 = Math.floor(t0 * KIN_FPS);
+        let m = 0;
+        for (let q = k0; q < k0 + 3; q++) m = Math.max(m, Number(feats[Math.min(feats.length - 1, q)].beat || 0));
+        hit = m >= 0.5;
+      }
+      const isAcc = j === acc || hit;
+      const k0 = Math.floor(t0 * KIN_FPS + 1e-6);
+      const k1 = Math.ceil(t1 * KIN_FPS - 1e-6);
+      let cur = null;
+      for (let k = k0; k < Math.max(k0 + 1, k1); k++) {
+        const st = kinState(k, feats, seed + j * 17, adapt);
+        const [col, alt] = kinColors(ink, accent, st.flash, isAcc);
+        const key = [col.join(','), alt.join(','), st.dx, st.split, st.sc, st.alpha].join('|');
+        const a = Math.max(t0, k / KIN_FPS);
+        const b = Math.min(t1, (k + 1) / KIN_FPS);
+        if (cur && cur.key === key) { cur.t1 = b; continue; }
+        cur = { key, t0: a, t1: b, w: words[j], x: lay[j].x, y: lay[j].y, em: lay[j].em, col, alt, dx: st.dx, split: st.split, sc: st.sc, alpha: st.alpha };
+        out.push(cur);
+      }
+    }
+  });
+  return out.map((p) => { const { key, ...q } = p; q.t0 = kr(q.t0); q.t1 = kr(q.t1); return q; }).filter((p) => p.t1 - p.t0 >= 0.01);
 }
 
 
@@ -10475,9 +10651,15 @@ function setupTarget() {
 // par messages signés au programme du PC (en direct sur le même Wi-Fi, sinon par ntfy.sh).
 
 const PROMO_DURS = [10, 15, 20, 30, 45, 60];
+// Texte géant (réglages) : mise en page, encre, couleur secondaire, « suit le son »
+function promoKinClean(k) {
+  k = k && typeof k === 'object' ? k : {};
+  return { layout: KIN_LAYOUTS[k.layout] ? k.layout : 'classique', ink: KIN_INKS[k.ink] ? k.ink : 'blanc',
+    accent: k.accent in KIN_ACCENTS ? k.accent : 'aucune', adapt: Boolean(k.adapt) };
+}
 const promo = {
   hello: null, projects: null, visuals: null, audio: null, vocals: null, start: 0, dur: 20, lines: [], bg: null,
-  style: local.get('promoStyle', 'impact'), fx: local.get('promoFx', 'pop'), pos: local.get('promoPos', 'centre'), scale: Number(local.get('promoScale', 1)) || 1,
+  style: local.get('promoStyle', 'impact'), fx: local.get('promoFx', 'pop'), kin: promoKinClean(local.get('promoKin', null)), pos: local.get('promoPos', 'centre'), scale: Number(local.get('promoScale', 1)) || 1,
   job: null, result: null, igUrl: null, desc: null,
   tags: local.get('promoTags', ['#rap', '#rapfr', '#spotify']), keepTags: local.get('promoKeepTags', true) !== false,
   accounts: local.get('promoAccounts', null), raf: 0, cur: -1,
@@ -10830,7 +11012,9 @@ function promoWrap(g, text, maxW) {
   return lines;
 }
 // Une ligne de paroles dessinée comme dans la vidéo ; fx = état de l'animation (textfx.js) ou null
-function drawPromoSub(g, W, H, text, style, pos, scale, fx) {
+function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink) {
+  const fill = ink === 'noir' ? '#0c0c0c' : '#fff';
+  const line = ink === 'noir' ? '#fff' : '#000';
   const st = promoStyleOf(style);
   const f = fx || { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, reveal: -1, split: 0, gx: 0, gy: 0, ga: 0, glow: 0 };
   if (f.alpha <= 0) return;
@@ -10863,7 +11047,7 @@ function drawPromoSub(g, W, H, text, style, pos, scale, fx) {
   const ow = st.outline * 2;
   if (f.ga) {  // lag : image fantôme
     g.globalAlpha = f.ga * f.alpha;
-    draw(f.gx, f.gy, (s, x, y) => { g.lineWidth = ow; g.strokeStyle = '#000'; g.strokeText(s, x, y); g.fillStyle = '#fff'; g.fillText(s, x, y); });
+    draw(f.gx, f.gy, (s, x, y) => { g.lineWidth = ow; g.strokeStyle = line; g.strokeText(s, x, y); g.fillStyle = fill; g.fillText(s, x, y); });
   }
   if (f.glow) {  // néon : lueur douce
     g.globalAlpha = 0.4 * f.glow;
@@ -10880,11 +11064,52 @@ function drawPromoSub(g, W, H, text, style, pos, scale, fx) {
   g.globalAlpha = f.alpha;
   draw(0, 0, (s, x, y) => {
     if (st.shadow) { g.fillStyle = 'rgba(0,0,0,.53)'; g.lineWidth = ow; g.strokeStyle = 'rgba(0,0,0,.53)'; g.strokeText(s, x + st.shadow, y + st.shadow); g.fillText(s, x + st.shadow, y + st.shadow); }
-    g.lineWidth = ow; g.strokeStyle = '#000'; g.strokeText(s, x, y);
-    g.fillStyle = '#fff'; g.fillText(s, x, y);
+    g.lineWidth = ow; g.strokeStyle = line; g.strokeText(s, x, y);
+    g.fillStyle = fill; g.fillText(s, x, y);
   });
   g.restore();
 }
+// Texte géant : plan (mots, places, couleurs, réactions au son) calculé une fois, puis chaque image
+// dessine les mots visibles à l'instant t (même rendu que la vidéo du PC)
+function promoKinPlan(g, lines, style, pos, scale, kin, feats) {
+  const st = promoStyleOf(style);
+  g.save();
+  g.font = `${st.weight} 100px "${st.font}"`;
+  try { g.letterSpacing = '0px'; } catch { /* ancien navigateur */ }
+  const memo = new Map();
+  const measure = (w) => { if (!memo.has(w)) memo.set(w, g.measureText(w).width / 100); return memo.get(w); };
+  const plan = kinPlan(lines, st.font, measure, { layout: kin.layout, pos, scale, kase: st.kase === 'upper' ? 'upper' : st.kase === 'lower' ? 'lower' : '', ink: kin.ink, accent: kin.accent, adapt: kin.adapt, feats });
+  g.restore();
+  return plan;
+}
+function drawPromoKin(g, plan, style, t) {
+  const st = promoStyleOf(style);
+  const desc = KIN_DESC[st.font] ?? 0.3;
+  const rgb = (c) => `rgb(${c.join(',')})`;
+  for (const p of plan) {
+    if (t < p.t0 || t >= p.t1 || p.alpha <= 0) continue;
+    g.save();
+    g.font = `${st.weight} ${p.em}px "${st.font}"`;
+    try { g.letterSpacing = '0px'; } catch { /* ancien navigateur */ }
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    g.lineJoin = 'round';
+    const ax = p.x + p.dx;
+    const ay = p.y + desc * p.em;  // coin bas-gauche (comme \an1 de la vidéo du PC)
+    const paint = (ox, f) => { g.save(); g.translate(ax + ox, ay); g.scale(p.sc, p.sc); f(0, -desc * p.em); g.restore(); };
+    if (p.split) { g.globalAlpha = 0.55 * p.alpha; g.fillStyle = rgb(p.alt); paint(p.split, (x, y) => g.fillText(p.w, x, y)); }
+    const other = p.col.join(',') === '12,12,12' ? '#fff' : '#0c0c0c';
+    g.globalAlpha = 0.5 * p.alpha;
+    g.lineWidth = 2 * Math.max(2, p.em * 0.012);
+    g.strokeStyle = other;
+    paint(0, (x, y) => g.strokeText(p.w, x, y));
+    g.globalAlpha = p.alpha;
+    g.fillStyle = rgb(p.col);
+    paint(0, (x, y) => g.fillText(p.w, x, y));
+    g.restore();
+  }
+}
+const promoGiant = () => promo.kin.layout !== 'classique';
 // État de l'animation de la ligne i, t secondes après son début (comme la vidéo : 30 images / s)
 if (!PROMO_FX[promo.fx]) promo.fx = 'pop';
 if (!PROMO_STYLES[promo.style]) promo.style = 'impact';
@@ -10909,7 +11134,8 @@ function recorderMime() {
   return '';
 }
 const once = (el, ev) => new Promise((resolve, reject) => { el.addEventListener(ev, resolve, { once: true }); el.addEventListener('error', () => reject(new Error('Visuel illisible sur ce téléphone')), { once: true }); });
-async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title, gen, fx }, onStep) {
+async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title, gen, fx, kin }, onStep) {
+  kin = promoKinClean(kin);
   const step = onStep || (() => {});
   const mime = recorderMime();
   if (!mime || !HTMLCanvasElement.prototype.captureStream) throw new Error('Ce navigateur ne sait pas créer de vidéo : utilise l’appli, Chrome, ou ton PC');
@@ -10949,6 +11175,12 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
     g.imageSmoothingQuality = 'high';
   }
   let gk = -1;
+  const giant = kin.layout !== 'classique';
+  let kplan = null;
+  if (giant) {  // texte géant : mesures du son (s'il suit le son), puis le plan des mots
+    const kf = kin.adapt ? gfeats || genFeatures(await prGenSamples(buf, start, dur), GEN_SR, GEN_FPS, Math.max(1, Math.round(dur * GEN_FPS))) : null;
+    kplan = promoKinPlan(g, lines.filter((l) => String(l.t || '').trim()), style, pos, scale, kin, kf);
+  }
   const dest = ac.createMediaStreamDestination();
   const src = ac.createBufferSource();
   src.buffer = buf;
@@ -10969,9 +11201,10 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
       if (v.currentTime >= vs + vlen - 0.04 || v.ended) { try { v.currentTime = vs; v.play().catch(() => {}); } catch { /* boucle */ } }
       drawCover(g, W, H, v);
     }
+    if (giant) { drawPromoKin(g, kplan, style, t); return; }
     const l = clean.find((x) => t >= x.s && t < x.e);
     const li = l ? clean.indexOf(l) : -1;
-    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s));
+    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink);
   };
   frame(0);
   if (ac.state === 'suspended') await ac.resume();
@@ -11455,6 +11688,10 @@ function renderPromoStyle() {
   if (!el) return;
   const changed = () => { promo.result = null; renderPromoStyle(); renderPromoPreview(); };
   const seg = (opts, cur, set) => h('div', { class: 'seg' }, Object.entries(opts).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${cur === k ? ' active' : ''}`, onclick: () => { set(k); changed(); } }, lab)));
+  const setKin = (o, play) => {
+    promo.kin = promoKinClean({ ...promo.kin, ...o }); local.set('promoKin', promo.kin);
+    if (o.layout || o.adapt) { const a = $('#prAudio'); if (play !== false && a && a.paused && promo.audio && promo.lines.length && promoGiant()) promoPlay(promo.lines[Math.max(0, promo.cur)].s); }
+  };
   prFill(el,
     h('h3', {}, h('span', { class: 'pr-n' }, '4'), 'Le style'),
     h('p', { class: 'pr-lbl' }, 'Police'),
@@ -11463,8 +11700,20 @@ function renderPromoStyle() {
       h('div', { class: 'pr-fchips' }, Object.entries(PROMO_STYLES).filter(([, v]) => v.cat === cat).map(([k, v]) => h('button', {
         type: 'button', class: `pr-font${promo.style === k ? ' on' : ''}`, style: `font-family:"${v.font}";font-weight:${v.weight}`, title: v.font,
         onclick: () => { promo.style = k; local.set('promoStyle', k); changed(); } }, v.label)))))),
-    h('p', { class: 'pr-lbl' }, 'Animation des paroles'),
-    h('div', { class: 'seg pr-fx' }, Object.entries(PROMO_FX).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${promo.fx === k ? ' active' : ''}`,
+    h('p', { class: 'pr-lbl' }, 'Mise en page'),
+    seg(KIN_LAYOUTS, promo.kin.layout, (k) => setKin({ layout: k })),
+    h('div', { class: 'pr-kin' },
+      h('div', {}, h('p', { class: 'pr-lbl' }, 'Couleur du texte'), seg({ blanc: 'Blanc', noir: 'Noir' }, promo.kin.ink, (k) => setKin({ ink: k }))),
+      h('div', {}, h('p', { class: 'pr-lbl' }, 'Couleur secondaire'),
+        h('div', { class: 'pr-swatches' }, Object.entries(KIN_ACCENTS).map(([k, c]) => h('button', {
+          type: 'button', class: `pr-sw${promo.kin.accent === k ? ' on' : ''}${c ? '' : ' none'}`, title: k === 'aucune' ? 'Aucune' : k,
+          'aria-label': k === 'aucune' ? 'Aucune couleur secondaire' : `Couleur ${k}`, style: c ? `background:rgb(${c.join(',')})` : '',
+          onclick: () => { setKin({ accent: k }); changed(); } }))))),
+    promoGiant() ? h('label', { class: 'pr-adapt' },
+      h('input', { type: 'checkbox', checked: promo.kin.adapt, onchange: (e) => { setKin({ adapt: e.target.checked }); changed(); } }),
+      h('span', {}, h('b', {}, 'Suit le son'), ' — le texte flashe, glitche, laggue et prend la couleur secondaire sur les beats')) : null,
+    promoGiant() ? null : h('p', { class: 'pr-lbl' }, 'Animation des paroles'),
+    promoGiant() ? null : h('div', { class: 'seg pr-fx' }, Object.entries(PROMO_FX).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${promo.fx === k ? ' active' : ''}`,
       onclick: () => {
         promo.fx = k; local.set('promoFx', k); changed();
         const a = $('#prAudio');  // montre l'animation tout de suite
@@ -11533,9 +11782,24 @@ function promoSubDraw(i, t, playing) {
   if (!l || !String(l.t || '').trim()) return;
   g.save();
   g.scale(pw / 1080, ph / 1920);
-  drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null);
+  if (promoGiant()) {
+    const plan = promoKinPreviewPlan(g, playing);
+    // à l'arrêt : la ligne entière (tous ses mots), pour voir la mise en page
+    drawPromoKin(g, plan, promo.style, playing ? t : l.e - 0.04);
+  } else drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null, promo.kin.ink);
   g.restore();
 }
+// plan du texte géant pour l'aperçu (recalculé quand les paroles, le style ou le son changent)
+function promoKinPreviewPlan(g, playing) {
+  const kin = { ...promo.kin, adapt: promo.kin.adapt && playing };  // à l'arrêt : le texte au calme
+  const feats = kin.adapt ? promo.genFeats?.feats || null : null;
+  if (kin.adapt && !feats && promo.audio && !promo.genFeats?.pending) promoGenFeats().then(() => promoTick(true)).catch(() => {});
+  const lines = promo.lines.filter((l) => String(l.t || '').trim());
+  const key = JSON.stringify([lines.map((l) => [l.t, l.s, l.e, l.wo]), promo.style, promo.pos, promo.scale, kin, feats ? feats.length : 0, promo.genFeats?.key, promoFontReady()]);
+  if (promo.kinCache?.key !== key) promo.kinCache = { key, plan: promoKinPlan(g, lines, promo.style, promo.pos, promo.scale, kin, feats) };
+  return promo.kinCache.plan;
+}
+function promoFontReady() { const st = promoStyleOf(promo.style); try { return document.fonts.check(`${st.weight} 40px "${st.font}"`); } catch { return true; } }
 function promoNow() { const a = $('#prAudio'); return a && !a.paused ? a.currentTime - promo.start : (promo.lastT || 0); }
 function promoTick(once) {
   const a = $('#prAudio');
@@ -11543,7 +11807,7 @@ function promoTick(once) {
   if (a && !a.paused && t >= promo.dur) { a.pause(); a.currentTime = promo.start; promo.lastT = 0; }
   const i = promo.lines.findIndex((l) => t >= l.s && t < l.e);
   const playing = a && !a.paused;
-  if (i !== promo.cur || once || (playing && i >= 0 && promo.fx !== 'aucune')) { promo.cur = i; promoSubDraw(i, t, playing); }
+  if (i !== promo.cur || once || (playing && i >= 0 && (promo.fx !== 'aucune' || promoGiant()))) { promo.cur = i; promoSubDraw(i, t, playing); }
   promoGenDraw();
   const tm = $('#prTime');
   if (tm) tm.textContent = `${fmtSec(Math.max(0, t)).slice(0, -2)} / ${fmtSec(promo.dur).slice(0, -2)}`;
@@ -11579,7 +11843,7 @@ function renderPromoExport() {
     h('div', { class: 'pr-row' },
       h('button', { type: 'button', class: 'primary', 'data-busy': '1', disabled: !ok || Boolean(promo.job), onclick: async () => {
         try {
-          const lines = promo.lines.filter((l) => l.t.trim()).map((l) => ({ t: l.t.trim(), s: l.s, e: l.e }));
+          const lines = promo.lines.filter((l) => l.t.trim()).map((l) => ({ t: l.t.trim(), s: l.s, e: l.e, ...(Array.isArray(l.wo) ? { wo: l.wo } : {}) }));
           if (promoEngine() === 'phone') {  // dessinée et enregistrée ici
             const a = promo.audio;
             const v = promo.bg;
@@ -11588,7 +11852,7 @@ function renderPromoExport() {
               const audioBlob = await promoAudioBlob(a);
               const bgUrl = gen ? null : v.local || (await prFetch('media', { token: v.token, kind: 'video' }, `vfull:${v.token}`, 'Le visuel arrive sur ce téléphone…')).url;
               promoStep('Création de la vidéo sur ce téléphone…', 0);
-              return renderOnPhone({ audioBlob, start: promo.start, dur: promo.dur, lines, bgUrl, vis: { ...promo.vis }, style: promo.style, pos: promo.pos, scale: promo.scale, title: a.title, gen, fx: promo.fx }, promoStep);
+              return renderOnPhone({ audioBlob, start: promo.start, dur: promo.dur, lines, bgUrl, vis: { ...promo.vis }, style: promo.style, pos: promo.pos, scale: promo.scale, title: a.title, gen, fx: promo.fx, kin: { ...promo.kin } }, promoStep);
             });
             promo.result = { phone: true, name: media.name, media };
             renderPromoExport();
@@ -11599,7 +11863,7 @@ function renderPromoExport() {
           const gen = promo.gen ? { ...promo.gen } : null;
           const bgTok = gen ? undefined : await prOnPc(promo.bg, 'video');
           promo.result = await prCall('render', { audio, bg: bgTok, gen: gen || undefined, start: promo.start, dur: promo.dur, lines,
-            style: promo.style, fx: promo.fx, pos: promo.pos, scale: promo.scale, title: promo.audio.title, visual: gen ? undefined : { ...promo.vis } }, 'Création de la vidéo…');
+            style: promo.style, fx: promo.fx, kin: { ...promo.kin }, pos: promo.pos, scale: promo.scale, title: promo.audio.title, visual: gen ? undefined : { ...promo.vis } }, 'Création de la vidéo…');
           renderPromoExport();
           toast(pcBridge() ? 'Vidéo prête : dans le dossier Promo de tes projets' : 'Vidéo prête sur ton PC : récupère-la sur ce téléphone');
         } catch (e) { prErr(e); }
