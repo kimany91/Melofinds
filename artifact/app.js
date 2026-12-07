@@ -6027,10 +6027,10 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
   words = cutLoops(words);
   words.forEach((w) => { if (!(w.e > w.s)) w.e = w.s + 0.25; w.s = Math.round(w.s * 100) / 100; w.e = Math.round(Math.min(dur, w.e) * 100) / 100; });
   let aligned = null;
-  if (String(text || '').trim()) {
-    const r = alignText(words, text);
-    if (!r.words.length || r.q < 0.3) throw new Error('Tes paroles ne correspondent pas à cet extrait : vérifie le début choisi, ou laisse le champ vide pour les écrire automatiquement');
-    aligned = { retrouves: Math.round(r.q * 100) / 100, mots: r.words.length };
+  if (String(text || '').trim()) {  // tes paroles : toujours placées (alignées, sinon réparties sur ta voix)
+    const r = placeText(words, text, Math.min(dur, real));
+    if (!r.words.length) throw new Error('Aucun mot dans tes paroles');
+    aligned = r.info;
     words = r.words;
   }
   return { words, lines: linesFromWords(words, mode), aligned };
@@ -6389,7 +6389,8 @@ async function promoTranscribe() {
     normLines();
     promo.result = null;
     if (!promo.lines.length) toast('Aucune parole entendue sur cet extrait : choisis un autre début, ou ajoute la voix seule');
-    else if (text && r.aligned) toast(`Tes paroles sont placées (${Math.round(r.aligned.retrouves * 100)} % des mots entendus tels quels)`);
+    else if (text && r.aligned) toast(r.aligned.mode === 'reparti' ? 'Tes paroles sont placées à peu près sur ta voix (Whisper entend mal ce passage) : écoute et recale une ligne avec − / + si besoin'
+      : `Tes paroles sont placées au moment où tu les dis (${Math.round(r.aligned.retrouves * 100)} % des mots entendus tels quels)`);
     renderPromoAll();
   } catch (e) { prErr(e); }
 }

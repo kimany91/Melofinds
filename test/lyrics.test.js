@@ -50,3 +50,17 @@ test('début de ligne pas entendu du tout : gardé, placé juste avant', () => {
   assert.ok(words[0].s < 1.3 && words[0].s >= 0.9, String(words[0].s));
   assert.ok(!words.some((w) => w.w === 'autre'));
 });
+
+test('paroles toujours placées : Whisper entend mal → réparties sur ta voix (jamais refusées)', async () => {
+  const { placeText, lyricSim } = await import('../src/core/lyrics.js');
+  const text = "J'suis dans la zone avec mes gars on fait des sous\nJ'compte les billets j'oublie pas d'où j'viens";
+  const heard = 'yeah oh han musique merci'.split(' ').map((w, i) => ({ w, s: 3 + i * 0.6, e: 3.4 + i * 0.6 }));
+  const { words, info } = placeText(heard, text, 15);
+  assert.equal(info.mode, 'reparti');
+  assert.equal(words.length, 18);
+  assert.ok(words[0].s >= 3 && words[words.length - 1].e <= 15);
+  assert.ok(words.every((w, i) => i === 0 || w.s >= words[i - 1].s));
+  const good = 'je suis dans la zone avec mes gars on fait des sous'.split(' ').map((w, i) => ({ w, s: 1 + i * 0.3, e: 1.25 + i * 0.3 }));
+  assert.equal(placeText(good, text, 15).info.mode, 'aligne');
+  assert.ok(lyricSim('sa', 'ca') >= 0.6 || lyricSim('sa', 'ça') >= 0.6);
+});

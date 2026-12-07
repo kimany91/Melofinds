@@ -2743,8 +2743,19 @@ def manager_window(selftest=False, embedtest=None):
                 last["hist"] = None
                 refresh()
             fill_wait([])
-            dl_title.configure(text="Aucun téléchargement en cours")
-            dl_stage.configure(text="Les prods envoyées depuis ton téléphone s'affichent ici pendant qu'elles arrivent.")
+            waiting = C.inbox_waiting()
+            if waiting:  # reçues (page du logiciel, téléphone sur le Wi-Fi) mais pas encore prises
+                running = I.worker_running()
+                if not running and time.time() - last.get("autostart", 0) > 60:
+                    last["autostart"] = time.time()
+                    threading.Thread(target=I.go_online, daemon=True).start()
+                dl_title.configure(text="Prod reçue : elle part dans un instant")
+                dl_stage.configure(text="Le programme en ligne était arrêté : il démarre et la télécharge." if not running else
+                                   "Le programme en ligne finit ce qu'il fait (une fenêtre YouTube ou Tunebat attend peut-être "
+                                   "ta validation), puis la télécharge.")
+            else:
+                dl_title.configure(text="Aucun téléchargement en cours")
+                dl_stage.configure(text="Les prods envoyées depuis ton téléphone s'affichent ici pendant qu'elles arrivent.")
             dl_queue.configure(text="")
             dl.configure(highlightbackground=LINE)
             nav_items["home"][4].configure(text="")

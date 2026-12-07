@@ -20,6 +20,7 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unicodedata
 import urllib.error
@@ -471,6 +472,19 @@ def text_words(text):
     return out
 
 
+_SOUND = [("eaux", "o"), ("eau", "o"), ("aux", "o"), ("au", "o"), ("ph", "f"), ("qu", "k"), ("ck", "k"), ("ç", "s"),
+          ("ai", "e"), ("ei", "e"), ("er", "e"), ("ez", "e"), ("et", "e"), ("y", "i"), ("h", ""), ("x", "s"), ("z", "s"),
+          ("c", "s"), ("w", "v"), ("ou", "u"), ("an", "a"), ("en", "a"), ("am", "a"), ("em", "a"), ("on", "o"), ("om", "o")]
+
+
+def _sound(k):
+    """Clé « au son » (français approximatif) : « ça » / « sa », « mé » / « mais », « j'suis » / « jsui »…"""
+    k = re.sub(r"(.)\1+", r"\1", str(k or ""))
+    for a, b in _SOUND:
+        k = k.replace(a, b)
+    return re.sub(r"[estdpx]+$", "", k) or k[:1]
+
+
 def _sim(a, b):
     if a == b:
         return 1.0
@@ -478,7 +492,47 @@ def _sim(a, b):
         return 0.0
     if len(a) >= 3 and len(b) >= 3 and (a.startswith(b) or b.startswith(a)):
         return 0.8
-    return difflib.SequenceMatcher(None, a, b).ratio()
+    sa, sb = _sound(a), _sound(b)
+    if sa == sb and len(sa) >= 2:
+        return 0.85
+    return max(difflib.SequenceMatcher(None, a, b).ratio(), difflib.SequenceMatcher(None, sa, sb).ratio() * 0.95)
+
+
+def _syllables(w):
+    return max(1, len(re.findall(r"[aeiouyàâéèêëîïôûùü]+", str(w).lower())))
+
+
+def place_text(heard, text, dur):
+    """Tes paroles collées → tes mots, datés, TOUJOURS (jamais « ne correspondent pas ») :
+    - assez de mots bien entendus : alignement (align_text) ;
+    - sinon (beat fort, rap rapide, Whisper qui entend mal) : tes lignes sont réparties sur le temps
+      où ta voix est là (du 1er au dernier mot entendu), selon le nombre de syllabes, en gardant les
+      quelques mots sûrs comme repères ; le recalage sur la voix fait le reste.
+    → (mots, {"mode": "aligne" | "reparti", "retrouves": part, "mots": n})."""
+    words, q = align_text(heard, text)
+    good = sum(1 for w in words if w.get("_ok"))
+    for w in words:
+        w.pop("_ok", None)
+    T = text_words(text)
+    if words and good >= 3 and good >= 0.25 * len(words):
+        return words, {"mode": "aligne", "retrouves": round(q, 2), "mots": len(words)}
+    if not T:
+        return [], {"mode": "vide", "retrouves": 0, "mots": 0}
+    heard = [w for w in heard if _key(w.get("w"))]
+    t0 = heard[0]["s"] if heard else 0.0
+    t1 = heard[-1]["e"] if heard else dur
+    sy = [_syllables(w["w"]) for w in T]
+    tot, acc, out = sum(sy), 0, []
+    t0, t1 = max(0.0, t0), min(dur, t1)
+    if t1 - t0 < tot / 7.0:  # trop court pour tout dire (rap rapide : ~5 syllabes / s)
+        t1 = min(dur, t0 + tot / 4.5)
+    if t1 - t0 < tot / 7.0:
+        t0, t1 = 0.0, dur
+    for w, n in zip(T, sy):
+        s = t0 + (t1 - t0) * acc / tot
+        acc += n
+        out.append({"w": w["w"], "g": w["g"], "s": round(s, 2), "e": round(t0 + (t1 - t0) * acc / tot, 2)})
+    return out, {"mode": "reparti", "retrouves": round(q, 2), "mots": len(out)}
 
 
 def align_text(heard, text):
@@ -538,7 +592,9 @@ def align_text(heard, text):
         if t in pairs:
             r = R[pairs[t]]
             w["s"], w["e"] = round(r["s"], 2), round(r["e"], 2)
-            good += _sim(r["k"], T[t]["k"]) >= 0.6
+            if _sim(r["k"], T[t]["k"]) >= 0.6:
+                good += 1
+                w["_ok"] = True
         out.append(w)
     # mots ratés par Whisper : répartis entre le mot d'avant et celui d'après (selon leur longueur)
     k = 0
@@ -719,12 +775,10 @@ def transcribe(audio, start=0.0, dur=None, vocals=None, progress=None, lang="fr"
             for w in words:
                 w["s"] = round(max(0.0, w["s"] - DTW_SHIFTS.get(quality, DTW_SHIFT)), 2)
         aligned = None
-        if str(text or "").strip():  # tes paroles collées : tes mots, au moment où Whisper les a entendus
-            mine, q = align_text(words, text)
-            if not mine or q < 0.3:
-                raise PromoError("tes paroles ne correspondent pas à cet extrait : vérifie le début choisi, "
-                                 "ou laisse le champ vide pour les écrire automatiquement")
-            aligned = {"retrouves": round(q, 2), "mots": len(mine)}
+        if str(text or "").strip():  # tes paroles collées : tes mots, au moment où tu les dis
+            mine, aligned = place_text(words, text, dur)
+            if not mine:
+                raise PromoError("aucun mot dans tes paroles")
             words = mine
         if how != "mix" and snap:  # voix seule : chaque mot recalé sur l'attaque réelle de la voix
             say("Calage des mots sur ta voix…", None)
@@ -1360,7 +1414,10 @@ class Service:
                 raise PromoError("appareil inconnu de ce PC")
             C.inbox_put(code, str(args.get("body") or ""))
             import mf_install as I
-            return {"online": bool(I.worker_running())}
+            on = bool(I.worker_running())
+            if not on:  # programme en ligne arrêté : la prod envoyée depuis le logiciel le démarre
+                threading.Thread(target=I.go_online, daemon=True).start()
+            return {"online": on, "starting": not on}
         if cmd == "pick":
             kind = "video" if args.get("kind") == "video" else "audio"
             p = self.ask_file(kind)

@@ -1618,7 +1618,7 @@ class LimiteNtfy(unittest.TestCase):
         with self.assertRaises(PM.PromoError):
             PM.Service().call("send", {"code": "melofinds-" + "f" * 32, "body": "{}"}, lambda *a: None)
         with mock.patch("mf_install.worker_running", lambda: True):
-            self.assertEqual(PM.Service().call("send", {"code": self.CODE, "body": "{}"}, lambda *a: None), {"online": True})
+            self.assertEqual(PM.Service().call("send", {"code": self.CODE, "body": "{}"}, lambda *a: None), {"online": True, "starting": False})
 
     def test_budget_du_jour(self):
         mpc._ntfy.update(day="", n=0, blocked=0.0)
@@ -3041,6 +3041,20 @@ class PromoDepuisLeTelephone(unittest.TestCase):
         self.assertTrue(0.9 <= ws2[0]["s"] < 1.3)
         h3 = [dict(w, s=w["s"] - 1.25, e=w["e"] - 1.25) for w in h2]
         self.assertEqual(PM.align_text(h3, "elle veut que je reste avec")[0][0]["w"], "veut")  # pas la place : extrait coupé
+
+    def test_paroles_toujours_placees(self):
+        """« Les paroles ne correspondent pas » n'arrive plus : mal entendues → réparties sur la voix."""
+        PM = self.PM
+        text = "J'suis dans la zone avec mes gars on fait des sous\nJ'compte les billets j'oublie pas d'où j'viens"
+        heard = [{"w": w, "s": 3 + i * 0.6, "e": 3.4 + i * 0.6} for i, w in enumerate("yeah oh han musique merci".split())]
+        words, info = PM.place_text(heard, text, 15)
+        self.assertEqual(info["mode"], "reparti")
+        self.assertEqual(len(words), 18)
+        self.assertTrue(words[0]["s"] >= 3 and words[-1]["e"] <= 15)
+        self.assertTrue(all(b["s"] >= a["s"] for a, b in zip(words, words[1:])))
+        good = [{"w": w, "s": 1 + i * 0.3, "e": 1.25 + i * 0.3} for i, w in enumerate("je suis dans la zone avec mes gars on fait des sous".split())]
+        self.assertEqual(PM.place_text(good, text, 15)[1]["mode"], "aligne")
+        self.assertGreaterEqual(PM._sim("sa", "ca"), 0.6)  # « sa » / « ça »
 
     def test_commandes_autorisees_seulement(self):
         r = self.PR.PromoRemote()

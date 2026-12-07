@@ -496,7 +496,9 @@ def build(ctx):
         def done2(r):
             done(r)
             if text and r.get("aligned"):
-                ctx.toast(f"Tes paroles sont placées : {int(r['aligned']['retrouves'] * 100)} % des mots entendus tels quels")
+                ctx.toast("Tes paroles sont placées à peu près sur ta voix (Whisper entend mal ce passage) : écoute et recale une ligne si besoin"
+                          if r["aligned"].get("mode") == "reparti" else
+                          f"Tes paroles sont placées : {int(r['aligned']['retrouves'] * 100)} % des mots entendus tels quels")
         bg(lambda: PM.transcribe(audio, start, dur, vocals, progress, mode=mode, quality=quality, title=title, text=text), done2,
            busy="Placement de tes paroles…" if text else "Écoute des paroles…")
 
