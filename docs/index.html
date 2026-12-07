@@ -1303,7 +1303,7 @@ body.mobile .chan-txt b { font-size: 17px; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 07/12/2026 à 20:59</p>
+    <p class="build-stamp">Version du 07/12/2026 à 21:44</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -4121,20 +4121,6 @@ function linesFromWords(words, mode = 'court', hold = 1.2) {
 // ---------- paroles collées
 const lyricKey = (w) => String(w || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/** Texte collé → mots (avec leur ponctuation) ; g = numéro de la ligne. « [Refrain] », « (x2) » ignorés. */
-function textWords(text) {
-  const out = [];
-  String(text || '').replace(/\r/g, '').split('\n').forEach((raw, li) => {
-    const line = /^\s*[[(].*?[\])]\s*$/.test(raw) ? '' : raw;
-    for (const tok of line.match(/\S+/g) || []) {
-      const k = lyricKey(tok);
-      if (k) out.push({ w: tok.slice(0, 40), k, g: li });
-      else if (out.length && out[out.length - 1].g === li) out[out.length - 1].w = (out[out.length - 1].w + tok).slice(0, 40);
-    }
-  });
-  return out;
-}
-
 function lyrRatio(a, b) {  // ressemblance de deux mots (comme difflib : 2 × communs / total)
   const n = a.length;
   const m = b.length;
@@ -4161,8 +4147,120 @@ function lyricSim(a, b) {
   return Math.max(lyrRatio(a, b), lyrRatio(sa, sb) * 0.95);
 }
 
-/** Mots entendus (datés) + tes paroles → { words: tes mots datés, q: part des mots entendus retrouvés }. */
-function alignText(heard, text) {
+
+// ---------- Où ta voix est-elle là ? (moments chantés) : les mots ne sont placés que là
+
+/** Mots entendus → moments chantés [[début, fin]] (sans voix seule : là où des mots sont entendus). */
+function voicedFromWords(words, dur) {
+  const out = [];
+  for (const w of [...(words || [])].sort((x, y) => x.s - y.s)) {
+    const a = Math.max(0, w.s);
+    let b = Math.max(w.e, w.s + 0.15) + 0.05;
+    if (dur) b = Math.min(b, dur);
+    if (out.length && a - out[out.length - 1][1] < 0.15) out[out.length - 1][1] = Math.max(out[out.length - 1][1], b);
+    else if (b > a) out.push([a, b]);
+  }
+  return out.map(([a, b]) => [lyrR2(a), lyrR2(b)]);
+}
+
+const lyrVclip = (voiced, t0, t1) => (voiced || [])
+  .filter(([a, b]) => b > t0 && a < t1 && Math.min(b, t1) - Math.max(a, t0) > 0.005)
+  .map(([a, b]) => [Math.max(a, t0), Math.min(b, t1)]);
+const voicedLen = (voiced, t0, t1) => lyrVclip(voiced, t0, t1).reduce((s, [a, b]) => s + b - a, 0);
+
+/** Place des mots entre t0 et t1 selon leurs syllabes, UNIQUEMENT sur les moments chantés
+ *  (respirations et silences respectés) ; sans moments chantés fiables : régulièrement. */
+function lyricSpread(ws, t0, t1, voiced) {
+  if (!ws.length) return ws;
+  [t0, t1] = [Math.min(t0, t1), Math.max(t0, t1)];
+  const sy = ws.map((w) => lyrSyl(w.w));
+  const tot = sy.reduce((a, b) => a + b, 0);
+  let segs = lyrVclip(voiced, t0, t1);
+  let V = segs.reduce((s, [a, b]) => s + b - a, 0);
+  if (!segs.length || V < Math.max(0.12 * ws.length, 0.25 * (t1 - t0))) { segs = [[t0, t1]]; V = t1 - t0; }
+  const at = (v, end) => {
+    for (const [a, b] of segs) {
+      if (v < b - a || (end && v <= b - a + 1e-9)) return a + v;
+      v -= b - a;
+    }
+    return segs[segs.length - 1][1];
+  };
+  let acc = 0;
+  ws.forEach((w, i) => {
+    w.s = lyrR2(at((V * acc) / tot, false));
+    acc += sy[i];
+    w.e = lyrR2(Math.max(w.s + 0.05, at((V * acc) / tot, true)));
+  });
+  return ws;
+}
+
+// débit mesuré (syllabes par seconde chantée) sur des mots bien placés : 3 à 9
+function lyrRate(words, voiced) {
+  if (!words.length) return 5;
+  const a = words[0].s;
+  const b = words[words.length - 1].e;
+  const v = voiced ? voicedLen(voiced, a, b) : b - a;
+  if (v < 0.5) return 5;
+  return Math.max(3, Math.min(9, words.reduce((s, w) => s + lyrSyl(w.w), 0) / v));
+}
+
+/** Mot daté pendant un silence (Whisper met souvent le 1er mot d'une phrase trop tôt, pendant
+ *  l'intro ou une respiration) : la suite de mots silencieux est décalée jusqu'à l'attaque réelle
+ *  de la voix, sans jamais dépasser le mot suivant bien placé. */
+function desilence(words, voiced, dur, most = 3) {
+  if (!words?.length || !voiced?.length) return words;
+  const out = words.map((w) => ({ ...w }));
+  const silent = (w) => voicedLen(voiced, w.s, w.s + 0.1) < 0.02;
+  const onset = (t) => { const v = voiced.find(([a]) => a >= t - 1e-9); return v ? v[0] : null; };
+  const n = out.length;
+  for (let i = 0; i < n;) {
+    if (!silent(out[i])) { i++; continue; }
+    let j = i;
+    while (j < n && silent(out[j])) j++;
+    const on = onset(out[i].s);
+    const limit = j < n ? out[j].s : (dur || out[j - 1].s + most + 1);
+    if (on != null && on - out[i].s <= most && on < limit - 0.05) {
+      const d = on - out[i].s;
+      for (let k = i; k < j; k++) {
+        out[k].s = lyrR2(Math.min(out[k].s + d, limit - 0.05 * (j - k)));
+        out[k].e = lyrR2(Math.max(out[k].s + 0.05, Math.min(out[k].e + d, limit)));
+      }
+    }
+    i = j;
+  }
+  for (let k = 1; k < n; k++) out[k].s = lyrR2(Math.max(out[k].s, out[k - 1].s + 0.03));
+  return out;
+}
+
+// Lignes qui ne sont pas des paroles : « [Refrain] », « (x2) », « (Couplet 2) »… Une ligne de backs
+// entre parenthèses (« (Ouais, j'arrive) ») est chantée : gardée.
+const LYR_HEADER = /^\s*\[[^\]]*\]\s*$|^\s*\(\s*(?:x\s*\d+|\d+\s*x|bis|refrain|couplet|intro|outro|pont|bridge|hook|chorus|verse|pr[ée]-?refrain|interlude|break|instru\w*|[\w\s]*feat\.?[^)]*)[^)]*\)\s*$/i;
+
+/** Texte collé → mots (avec leur ponctuation) ; g = numéro de la ligne ; b = back (entre parenthèses).
+ *  « [Refrain] », « (x2) », « (Couplet 2) » ignorés. */
+function textWords(text) {
+  const out = [];
+  String(text || '').replace(/\r/g, '').split('\n').forEach((line, li) => {
+    if (LYR_HEADER.test(line)) return;
+    let depth = 0;
+    for (const tok of line.match(/\S+/g) || []) {
+      const k = lyricKey(tok);
+      const b = depth > 0 || tok.startsWith('(');  // back / ad-lib écrite entre parenthèses
+      depth = Math.max(0, depth + (tok.split('(').length - 1) - (tok.split(')').length - 1));
+      if (k) out.push({ w: tok.slice(0, 40), k, g: li, b });
+      else if (out.length && out[out.length - 1].g === li) out[out.length - 1].w = (out[out.length - 1].w + tok).slice(0, 40);
+    }
+  });
+  return out;
+}
+
+const lyrSyl = (w) => Math.max(1, (String(w).toLowerCase().match(/[aeiouyàâéèêëîïôûùü]+/g) || []).length);
+const lyrCopy = (x) => (x.b ? { w: x.w, g: x.g, b: true } : { w: x.w, g: x.g });
+
+/** Mots entendus (datés) + tes paroles → { words: tes mots datés, q: part des mots entendus retrouvés }.
+ *  Les backs : écrites et chantées → placées ; pas écrites → les mots entendus sont ignorés ;
+ *  écrites mais pas entendues → sautées sans rien décaler. */
+function alignText(heard, text, voiced) {
   const T = textWords(text);
   const R = heard.map((w) => ({ ...w, k: lyricKey(w.w) })).filter((w) => w.k);
   const n = R.length;
@@ -4176,9 +4274,11 @@ function alignText(heard, text) {
     H[i][0] = H[i - 1][0] + GAP_R; B[i][0] = 2;
     for (let j = 1; j <= m; j++) {
       const sim = lyricSim(R[i - 1].k, T[j - 1].k);
-      const d = H[i - 1][j - 1] + (sim >= 0.6 ? 2 * sim : -1);
+      // mots qui ne se ressemblent pas : jamais associés (plus cher que d'ignorer les deux) ;
+      // une back que tu n'as pas écrite reste ainsi un mot entendu « en trop », sans rien décaler
+      const d = H[i - 1][j - 1] + (sim >= 0.6 ? 2 * sim : sim >= 0.5 ? -1.2 : -2.0);
       const u = H[i - 1][j] + GAP_R;
-      const l = H[i][j - 1] + GAP_T;
+      const l = H[i][j - 1] + (T[j - 1].b ? GAP_T * 0.3 : GAP_T);  // back pas entendue : normal
       const b = Math.max(d, u, l);
       H[i][j] = b;
       B[i][j] = b === d ? 1 : b === u ? 2 : 3;
@@ -4195,24 +4295,28 @@ function alignText(heard, text) {
   if (!pairs.size) return { words: [], q: 0 };
   let lo = Math.min(...pairs.keys());
   let hi = Math.max(...pairs.keys());
-  // bords de l'extrait : mots entendus avant le 1er mot retrouvé (ou après le dernier) = tes mots
-  // juste avant (ou après) mal compris par Whisper (« Et » pour « elle ») : gardés
+  // bords de l'extrait : mots entendus juste avant (ou après) = tes mots mal compris par Whisper
+  // (« Et » pour « elle ») … seulement s'ils leur ressemblent un peu (sinon : back pas écrite, ignorée)
   const rFirst = pairs.get(lo);
   const rLast = pairs.get(hi);
   const lo0 = lo;
   const hi0 = hi;
-  lo = Math.max(0, lo - Math.min(rFirst, 3));
-  hi = Math.min(m - 1, hi + Math.min(n - 1 - rLast, 3));
-  for (let t = lo; t < lo0; t++) if (rFirst - (lo0 - t) >= 0) pairs.set(t, rFirst - (lo0 - t));
-  for (let t = hi0 + 1; t <= hi; t++) if (rLast + (t - hi0) < n) pairs.set(t, rLast + (t - hi0));
+  let k = 0;
+  while (k < Math.min(rFirst, 3, lo0) && lyricSim(R[rFirst - k - 1].k, T[lo0 - k - 1].k) >= 0.4) k++;
+  lo = lo0 - k;
+  for (let t = lo; t < lo0; t++) pairs.set(t, rFirst - (lo0 - t));
+  k = 0;
+  while (k < Math.min(n - 1 - rLast, 3, m - 1 - hi0) && lyricSim(R[rLast + k + 1].k, T[hi0 + k + 1].k) >= 0.4) k++;
+  hi = hi0 + k;
+  for (let t = hi0 + 1; t <= hi; t++) pairs.set(t, rLast + (t - hi0));
   // début de ligne que Whisper n'a pas entendu du tout (« elle » avant « veut… ») : gardé, placé
   // juste avant, s'il y a la place (sinon l'extrait commence au milieu de la ligne)
   const room = R[pairs.get(lo)].s;
   while (lo > 0 && T[lo - 1].g === T[lo].g && lo0 - lo < 3 && room >= 0.25 * (lo0 - lo + 1)) lo--;
-  const out = [];
+  let out = [];
   let good = 0;
   for (let t = lo; t <= hi; t++) {
-    const w = { w: T[t].w, g: T[t].g };
+    const w = lyrCopy(T[t]);
     if (pairs.has(t)) {
       const r = R[pairs.get(t)];
       w.s = lyrR2(r.s); w.e = lyrR2(r.e);
@@ -4220,42 +4324,112 @@ function alignText(heard, text) {
     }
     out.push(w);
   }
-  for (let k = 0; k < out.length;) {  // mots ratés : répartis entre leurs voisins (selon leur longueur)
-    if (out[k].s != null) { k++; continue; }
-    const a = k;
-    while (k < out.length && out[k].s == null) k++;
-    let t0 = a > 0 ? out[a - 1].e : out[k].s - 0.25 * (k - a);
-    let t1 = k < out.length ? out[k].s : t0 + 0.25 * (k - a);
-    if (t0 > t1) [t0, t1] = [t1, t0];
-    const lens = out.slice(a, k).map((x) => Math.max(1, x.w.length));
-    const tot = lens.reduce((x, y) => x + y, 0);
-    let acc = 0;
-    out.slice(a, k).forEach((x, q) => { x.s = lyrR2(t0 + ((t1 - t0) * acc) / tot); acc += lens[q]; x.e = lyrR2(t0 + ((t1 - t0) * acc) / tot); });
+  // mots ratés par Whisper : placés entre le mot d'avant et celui d'après, selon leurs syllabes,
+  // sur les moments où ta voix chante
+  for (let q = 0; q < out.length;) {
+    if (out[q].s != null) { q++; continue; }
+    const a = q;
+    while (q < out.length && out[q].s == null) q++;
+    const t0 = a > 0 ? out[a - 1].e : out[q].s - 0.25 * (q - a);
+    const t1 = q < out.length ? out[q].s : t0 + 0.25 * (q - a);
+    lyricSpread(out.slice(a, q), t0, t1, voiced);
+  }
+  const okWords = () => { const o = out.filter((x) => x.ok); return o.length ? o : out; };
+  // fin d'une ligne mal entendue (ta voix continue après le dernier mot retrouvé) : la ligne est
+  // finie avec tes mots, sur le temps chanté qui suit
+  if (out.length && hi + 1 < m && T[hi + 1].g === T[hi].g) {
+    const last = out[out.length - 1].e;
+    const nxt = T.slice(hi + 1).filter((x) => x.g === T[hi].g);
+    const after = R.filter((r) => r.s >= last - 0.05);
+    const vAfter = voiced ? voicedLen(voiced, last, last + 3) : 0;
+    if (after.length || vAfter >= 0.2) {
+      const rate = lyrRate(okWords(), voiced);
+      const need = nxt.reduce((s, x) => s + lyrSyl(x.w), 0) / rate;
+      let end = after.length ? after[Math.min(after.length, nxt.length) - 1].e : last + need;
+      end = Math.max(end, last + 0.15 * nxt.length);
+      const add = nxt.map(lyrCopy);
+      lyricSpread(add, last, end, voiced);
+      out = out.concat(add);
+    }
+  }
+  // début de l'extrait : lignes de ton texte que Whisper n'a pas entendues du tout (le tout début,
+  // des backs…) mais où ta voix chante déjà → gardées, autant que le temps chanté le permet
+  if (lo > 0 && voiced?.length && out.length) {
+    const first = out[0].s;
+    const rate = lyrRate(okWords(), voiced);
+    // chant juste avant : on remonte les moments chantés, jamais au-delà d'un vrai silence (> 1,2 s)
+    let edge = first;
+    let start = first;
+    for (const [a, b] of lyrVclip(voiced, 0, first - 0.05).reverse()) {
+      if (edge - b > 1.2) break;
+      start = a; edge = a;
+    }
+    let cap = voicedLen(voiced, start, first - 0.05) * rate;
+    const early = R.filter((r) => r.s < first - 0.05 && r.s >= start - 0.1);
+    let add = [];
+    let jj = lo - 1;
+    while (jj >= 0 && cap >= 1.5) {
+      let g0 = jj;
+      while (g0 > 0 && T[g0 - 1].g === T[jj].g) g0--;
+      const line = T.slice(g0, jj + 1);
+      const ls = line.reduce((s, x) => s + lyrSyl(x.w), 0);
+      // Whisper a entendu autre chose ici (une back que tu n'as pas écrite) : ligne pas ajoutée
+      if (early.length && !early.some((r) => line.some((x) => lyricSim(r.k, x.k) >= 0.6))) break;
+      // ta voix démarre après un silence : c'est le début d'une ligne → la ligne entière
+      if (ls <= cap * 1.25 || (start > 0.2 && !add.length && ls <= cap * 2.2)) {
+        add = line.concat(add);
+        cap -= ls;
+        jj = g0 - 1;
+        continue;
+      }
+      const part = [];  // l'extrait commence au milieu de cette ligne : sa fin seulement
+      for (const x of [...line].reverse()) {
+        const s = lyrSyl(x.w);
+        if (s > cap) break;
+        part.unshift(x);
+        cap -= s;
+      }
+      add = part.concat(add);
+      break;
+    }
+    if (add.length) {
+      const need = add.reduce((s, x) => s + lyrSyl(x.w), 0) / rate;
+      let t0 = first - 0.05;
+      let v = 0;
+      for (const [a, b] of lyrVclip(voiced, start, first - 0.05).reverse()) {
+        if (v + (b - a) >= need) { t0 = b - (need - v); break; }
+        v += b - a;
+        t0 = a;
+      }
+      const neu = add.map(lyrCopy);
+      lyricSpread(neu, Math.max(start, t0), first - 0.03, voiced);
+      out = neu.concat(out);
+    }
   }
   out.forEach((x) => { x.s = lyrR2(Math.max(0, x.s)); });
-  return { words: out, q: good / Math.max(1, out.length, R.length) };
+  return { words: out, q: good / Math.max(1, out.length, R.length) };  // part des mots entendus retrouvés
 }
 
-const lyrSyl = (w) => Math.max(1, (String(w).toLowerCase().match(/[aeiouyàâéèêëîïôûùü]+/g) || []).length);
-
 /** Tes paroles → tes mots datés, TOUJOURS : alignées si assez de mots sont bien entendus, sinon
- *  réparties (selon les syllabes) sur le temps où ta voix est là. → { words, info: { mode, retrouves, mots } }. */
-function placeText(heard, text, dur) {
-  const { words, q } = alignText(heard, text);
+ *  réparties (selon les syllabes) sur les moments où ta voix chante. → { words, info: { mode, retrouves, mots } }. */
+function placeText(heard, text, dur, voiced) {
+  voiced = voiced?.length ? voiced : voicedFromWords(heard, dur);
+  const { words, q } = alignText(heard, text, voiced);
   const good = words.filter((w) => w.ok).length;
   words.forEach((w) => { delete w.ok; });
   if (words.length && good >= 3 && good >= 0.25 * words.length) return { words, info: { mode: 'aligne', retrouves: lyrR2(q), mots: words.length } };
   const T = textWords(text);
   if (!T.length) return { words: [], info: { mode: 'vide', retrouves: 0, mots: 0 } };
   const hs = heard.filter((w) => lyricKey(w.w));
-  let t0 = Math.max(0, hs.length ? hs[0].s : 0);
-  let t1 = Math.min(dur, hs.length ? hs[hs.length - 1].e : dur);
-  const sy = T.map((w) => lyrSyl(w.w));
-  const tot = sy.reduce((a, b) => a + b, 0);
+  let t0 = hs.length ? hs[0].s : 0;
+  let t1 = hs.length ? hs[hs.length - 1].e : dur;
+  if (voiced.length) { t0 = Math.min(t0, voiced[0][0]); t1 = Math.max(t1, voiced[voiced.length - 1][1]); }
+  const tot = T.reduce((s, w) => s + lyrSyl(w.w), 0);
+  t0 = Math.max(0, t0); t1 = Math.min(dur, t1);
   if (t1 - t0 < tot / 7) t1 = Math.min(dur, t0 + tot / 4.5);
   if (t1 - t0 < tot / 7) { t0 = 0; t1 = dur; }
-  let acc = 0;
-  const out = T.map((w, i) => { const s0 = t0 + ((t1 - t0) * acc) / tot; acc += sy[i]; return { w: w.w, g: w.g, s: lyrR2(s0), e: lyrR2(t0 + ((t1 - t0) * acc) / tot) }; });
+  const out = T.map((w) => ({ w: w.w, g: w.g }));
+  lyricSpread(out, t0, t1, voiced);  // sur les moments chantés : respirations respectées
   return { words: out, info: { mode: 'reparti', retrouves: lyrR2(q), mots: out.length } };
 }
 
@@ -10523,6 +10697,7 @@ const ASR_MODELS = {
   leger: { id: 'onnx-community/whisper-base_timestamped', label: 'Léger', size: '~80 Mo' },
 };
 const PHONE_SHIFT = 0.08;
+const PHONE_LEAD = 0.5;  // silence ajouté avant l'extrait : Whisper ne saute plus les premiers mots
 const ASR_WORKER_SRC = `
 let pipe = null, cur = '';
 self.onmessage = async (e) => {
@@ -10586,8 +10761,10 @@ function cutLoops(words) {
 async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'precis', onStep } = {}) {
   const step = onStep || (() => {});
   step('Lecture de ton son…', null);
-  const { samples } = await decodeExtract(blob, start, dur);
-  const real = samples.length / 16000;  // le son peut finir avant la durée choisie
+  const ext = await decodeExtract(blob, start, dur);
+  const real = ext.samples.length / 16000;  // le son peut finir avant la durée choisie
+  const samples = new Float32Array(ext.samples.length + PHONE_LEAD * 16000);
+  samples.set(ext.samples, PHONE_LEAD * 16000);
   const id = randHex(6);
   const files = {};
   const res = await new Promise((resolve, reject) => {
@@ -10602,13 +10779,13 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
     });
     asrWorker().postMessage({ id, model: (ASR_MODELS[model] || ASR_MODELS.precis).id, audio: samples, language: 'french' }, [samples.buffer]);
   });
-  let words = (res.chunks || []).map((c) => ({ w: String(c.text || '').trim(), s: Math.max(0, Number(c.timestamp?.[0]) - PHONE_SHIFT), e: Number(c.timestamp?.[1] ?? c.timestamp?.[0]) + 0.01, g: 0 }))
+  let words = (res.chunks || []).map((c) => ({ w: String(c.text || '').trim(), s: Math.max(0, Number(c.timestamp?.[0]) - PHONE_SHIFT - PHONE_LEAD), e: Number(c.timestamp?.[1] ?? c.timestamp?.[0]) - PHONE_LEAD + 0.01, g: 0 }))
     .filter((w) => w.w && Number.isFinite(w.s) && w.s < Math.min(dur, real - 0.1) && !/amara\.org|sous-titr|merci d'avoir regard|abonnez-vous/i.test(w.w));
   words = cutLoops(words);
   words.forEach((w) => { if (!(w.e > w.s)) w.e = w.s + 0.25; w.s = Math.round(w.s * 100) / 100; w.e = Math.round(Math.min(dur, w.e) * 100) / 100; });
   let aligned = null;
   if (String(text || '').trim()) {  // tes paroles : toujours placées (alignées, sinon réparties sur ta voix)
-    const r = placeText(words, text, Math.min(dur, real));
+    const r = placeText(words, text, Math.min(dur, real), voicedFromWords(words, Math.min(dur, real)));
     if (!r.words.length) throw new Error('Aucun mot dans tes paroles');
     aligned = r.info;
     words = r.words;

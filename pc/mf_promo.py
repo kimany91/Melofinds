@@ -109,6 +109,7 @@ PROMPT = "Paroles d'un morceau de rap français, avec de l'argot."
 DTW_SHIFT = 0.14
 # large-v3 complet n'a pas ce retard (mesuré : 0,01 s d'avance en moyenne) : rien à corriger
 DTW_SHIFTS = {"precise": 0.0, "rapide": 0.14}
+LEAD = 0.5  # silence ajouté avant l'extrait pour Whisper (s)
 LEX_MAX = 80
 
 
@@ -493,16 +494,26 @@ def _key(w):
     return re.sub(r"[^a-z0-9]", "", "".join(c for c in w if not unicodedata.combining(c)))
 
 
+# Lignes qui ne sont pas des paroles : « [Refrain] », « (x2) », « (Couplet 2) »… Une ligne de backs
+# entre parenthèses (« (Ouais, j'arrive) ») est chantée : gardée.
+HEADER = re.compile(r"^\s*\[[^\]]*\]\s*$|^\s*\(\s*(?:x\s*\d+|\d+\s*x|bis|refrain|couplet|intro|outro|pont|bridge|hook|chorus|"
+                    r"verse|pr[ée]-?refrain|interlude|break|instru\w*|[\w\s]*feat\.?[^)]*)[^)]*\)\s*$", re.I)
+
+
 def text_words(text):
     """Paroles collées → mots (avec leur ponctuation) ; « g » = numéro de la ligne (jamais deux
     lignes de ton texte dans le même sous-titre)."""
     out = []
     for li, line in enumerate(str(text or "").replace("\r", "").split("\n")):
-        line = re.sub(r"^\s*[\[(].*?[\])]\s*$", "", line)  # « [Refrain] », « (x2) » : pas des paroles
+        if HEADER.match(line):
+            continue
+        depth = 0
         for tok in re.findall(r"\S+", line):
             k = _key(tok)
+            back = depth > 0 or tok.startswith("(")  # back / ad-lib écrite entre parenthèses
+            depth = max(0, depth + tok.count("(") - tok.count(")"))
             if k:
-                out.append({"w": tok[:40], "k": k, "g": li})
+                out.append({"w": tok[:40], "k": k, "g": li, "b": back})
             elif out and out[-1]["g"] == li:
                 out[-1]["w"] = (out[-1]["w"] + tok)[:40]  # « , » ou « ! » isolé : collé au mot d'avant
     return out
@@ -538,14 +549,136 @@ def _syllables(w):
     return max(1, len(re.findall(r"[aeiouyàâéèêëîïôûùü]+", str(w).lower())))
 
 
-def place_text(heard, text, dur):
+# ---------- Où ta voix est-elle là ? (moments chantés) : les mots ne sont placés que là
+
+def voiced_from_env(env, hop=0.01):
+    """Énergie de la voix seule (dB / 10 ms) → moments chantés [(début, fin)] : trous de moins de
+    0,15 s bouchés (consonnes), éclats de moins de 0,06 s ignorés. None : pas de voix nette."""
+    if not env:
+        return None
+    srt = sorted(env)
+    floor, peak = srt[len(env) // 10], srt[int(len(env) * 0.95)]
+    if peak - floor < 12:
+        return None
+    thr = floor + (peak - floor) * 0.3
+    segs, a = [], None
+    for i, v in enumerate(list(env) + [floor - 1]):
+        if v > thr and a is None:
+            a = i
+        elif v <= thr and a is not None:
+            segs.append([a * hop, i * hop])
+            a = None
+    out = []
+    for x in segs:
+        if out and x[0] - out[-1][1] < 0.15:
+            out[-1][1] = x[1]
+        else:
+            out.append(list(x))
+    return [(round(a, 2), round(b, 2)) for a, b in out if b - a >= 0.06]
+
+
+def voiced_from_words(words, dur=None):
+    """Sans voix seule : les moments où Whisper a entendu des mots."""
+    out = []
+    for w in sorted(words or [], key=lambda x: x["s"]):
+        a, b = max(0.0, w["s"]), max(w["e"], w["s"] + 0.15) + 0.05
+        if dur:
+            b = min(b, dur)
+        if out and a - out[-1][1] < 0.15:
+            out[-1][1] = max(out[-1][1], b)
+        elif b > a:
+            out.append([a, b])
+    return [(round(a, 2), round(b, 2)) for a, b in out]
+
+
+def _vclip(voiced, t0, t1):
+    return [(max(a, t0), min(b, t1)) for a, b in (voiced or []) if b > t0 and a < t1 and min(b, t1) - max(a, t0) > 0.005]
+
+
+def voiced_len(voiced, t0, t1):
+    return sum(b - a for a, b in _vclip(voiced, t0, t1))
+
+
+def spread(ws, t0, t1, voiced=None):
+    """Place des mots entre t0 et t1 selon leurs syllabes, UNIQUEMENT sur les moments chantés
+    (respirations et silences respectés) ; sans moments chantés fiables : régulièrement."""
+    if not ws:
+        return ws
+    t0, t1 = min(t0, t1), max(t0, t1)
+    sy = [_syllables(w["w"]) for w in ws]
+    tot = float(sum(sy))
+    segs = _vclip(voiced, t0, t1)
+    V = sum(b - a for a, b in segs)
+    if not segs or V < max(0.12 * len(ws), 0.25 * (t1 - t0)):
+        segs, V = [(t0, t1)], t1 - t0
+
+    def at(v, end=False):
+        for a, b in segs:
+            if v < b - a or (end and v <= b - a + 1e-9):
+                return a + v
+            v -= b - a
+        return segs[-1][1]
+    acc = 0
+    for w, n in zip(ws, sy):
+        w["s"] = round(at(V * acc / tot), 2)
+        acc += n
+        w["e"] = round(max(w["s"] + 0.05, at(V * acc / tot, end=True)), 2)
+    return ws
+
+
+def _rate(words, voiced):
+    """Débit mesuré (syllabes par seconde chantée) sur des mots bien placés : 3 à 9."""
+    if not words:
+        return 5.0
+    v = voiced_len(voiced, words[0]["s"], words[-1]["e"]) if voiced else words[-1]["e"] - words[0]["s"]
+    if v < 0.5:
+        return 5.0
+    return max(3.0, min(9.0, sum(_syllables(w["w"]) for w in words) / v))
+
+
+def desilence(words, voiced, dur=None, most=3.0):
+    """Mot daté pendant un silence (Whisper met souvent le 1er mot d'une phrase trop tôt, pendant
+    l'intro ou une respiration) : la suite de mots silencieux est décalée jusqu'à l'attaque réelle de
+    la voix, sans jamais dépasser le mot suivant bien placé."""
+    if not (words and voiced):
+        return words
+    out = [dict(w) for w in words]
+
+    def silent(w):
+        return voiced_len(voiced, w["s"], w["s"] + 0.1) < 0.02
+
+    def onset(t):
+        return next((a for a, b in voiced if a >= t - 1e-9), None)
+    n, i = len(out), 0
+    while i < n:
+        if not silent(out[i]):
+            i += 1
+            continue
+        j = i
+        while j < n and silent(out[j]):
+            j += 1
+        on = onset(out[i]["s"])
+        limit = out[j]["s"] if j < n else (dur if dur else out[j - 1]["s"] + most + 1)
+        if on is not None and on - out[i]["s"] <= most and on < limit - 0.05:
+            d = on - out[i]["s"]
+            for k in range(i, j):
+                out[k]["s"] = round(min(out[k]["s"] + d, limit - 0.05 * (j - k)), 2)
+                out[k]["e"] = round(max(out[k]["s"] + 0.05, min(out[k]["e"] + d, limit)), 2)
+        i = j
+    for k in range(1, n):
+        out[k]["s"] = round(max(out[k]["s"], out[k - 1]["s"] + 0.03), 2)
+    return out
+
+
+def place_text(heard, text, dur, voiced=None):
     """Tes paroles collées → tes mots, datés, TOUJOURS (jamais « ne correspondent pas ») :
     - assez de mots bien entendus : alignement (align_text) ;
     - sinon (beat fort, rap rapide, Whisper qui entend mal) : tes lignes sont réparties sur le temps
       où ta voix est là (du 1er au dernier mot entendu), selon le nombre de syllabes, en gardant les
       quelques mots sûrs comme repères ; le recalage sur la voix fait le reste.
     → (mots, {"mode": "aligne" | "reparti", "retrouves": part, "mots": n})."""
-    words, q = align_text(heard, text)
+    voiced = voiced or voiced_from_words(heard, dur)
+    words, q = align_text(heard, text, voiced)
     good = sum(1 for w in words if w.get("_ok"))
     for w in words:
         w.pop("_ok", None)
@@ -557,21 +690,20 @@ def place_text(heard, text, dur):
     heard = [w for w in heard if _key(w.get("w"))]
     t0 = heard[0]["s"] if heard else 0.0
     t1 = heard[-1]["e"] if heard else dur
-    sy = [_syllables(w["w"]) for w in T]
-    tot, acc, out = sum(sy), 0, []
+    if voiced:  # du premier au dernier moment chanté
+        t0, t1 = min(t0, voiced[0][0]), max(t1, voiced[-1][1])
+    tot = sum(_syllables(w["w"]) for w in T)
     t0, t1 = max(0.0, t0), min(dur, t1)
     if t1 - t0 < tot / 7.0:  # trop court pour tout dire (rap rapide : ~5 syllabes / s)
         t1 = min(dur, t0 + tot / 4.5)
     if t1 - t0 < tot / 7.0:
         t0, t1 = 0.0, dur
-    for w, n in zip(T, sy):
-        s = t0 + (t1 - t0) * acc / tot
-        acc += n
-        out.append({"w": w["w"], "g": w["g"], "s": round(s, 2), "e": round(t0 + (t1 - t0) * acc / tot, 2)})
+    out = [{"w": w["w"], "g": w["g"]} for w in T]
+    spread(out, t0, t1, voiced)  # sur les moments chantés : respirations respectées
     return out, {"mode": "reparti", "retrouves": round(q, 2), "mots": len(out)}
 
 
-def align_text(heard, text):
+def align_text(heard, text, voiced=None):
     """Mots entendus par Whisper (datés) + tes paroles (le morceau entier ou juste l'extrait) →
     tes mots, datés. Alignement global des deux suites (programmation dynamique) : on retrouve la
     partie de ton texte chantée dans l'extrait, chaque mot prend le moment du mot entendu qui lui
@@ -589,9 +721,11 @@ def align_text(heard, text):
         H[i][0], B[i][0] = H[i - 1][0] + GAP_R, 2
         for j in range(1, m + 1):
             sim = _sim(R[i - 1]["k"], T[j - 1]["k"])
-            d = H[i - 1][j - 1] + (2.0 * sim if sim >= 0.6 else -1.0)
+            # mots qui ne se ressemblent pas : jamais associés (plus cher que d'ignorer les deux) ;
+            # une back que tu n'as pas écrite reste ainsi un mot entendu « en trop », sans rien décaler
+            d = H[i - 1][j - 1] + (2.0 * sim if sim >= 0.6 else -1.2 if sim >= 0.5 else -2.0)
             u = H[i - 1][j] + GAP_R
-            left = H[i][j - 1] + GAP_T
+            left = H[i][j - 1] + (GAP_T * 0.3 if T[j - 1].get("b") else GAP_T)  # back pas entendue : normal
             best = max(d, u, left)
             H[i][j], B[i][j] = best, (1 if best == d else 2 if best == u else 3)
     j = max(range(m + 1), key=lambda x: H[n][x])  # le texte peut continuer après l'extrait
@@ -610,10 +744,18 @@ def align_text(heard, text):
     lo, hi = min(pairs), max(pairs)
     # bords de l'extrait : des mots entendus avant le premier mot retrouvé (ou après le dernier)
     # sont tes mots juste avant (ou après) que Whisper a mal compris (« Et » pour « elle ») : gardés
+    # … seulement s'ils lui ressemblent un peu : sinon c'est une back que tu n'as pas écrite (ignorée)
     r_first, r_last, lo0, hi0 = pairs[lo], pairs[hi], lo, hi
-    lo, hi = max(0, lo - min(r_first, 3)), min(m - 1, hi + min(n - 1 - r_last, 3))
+    k = 0
+    while k < min(r_first, 3, lo0) and _sim(R[r_first - k - 1]["k"], T[lo0 - k - 1]["k"]) >= 0.4:
+        k += 1
+    lo = lo0 - k
     for t in range(lo, lo0):
         pairs[t] = r_first - (lo0 - t)
+    k = 0
+    while k < min(n - 1 - r_last, 3, m - 1 - hi0) and _sim(R[r_last + k + 1]["k"], T[hi0 + k + 1]["k"]) >= 0.4:
+        k += 1
+    hi = hi0 + k
     for t in range(hi0 + 1, hi + 1):
         pairs[t] = r_last + (t - hi0)
     # début de ligne que Whisper n'a pas entendu du tout (« elle » avant « veut… ») : gardé, placé
@@ -625,6 +767,8 @@ def align_text(heard, text):
     good = 0
     for t in range(lo, hi + 1):
         w = {"w": T[t]["w"], "g": T[t]["g"]}
+        if T[t].get("b"):
+            w["b"] = True
         if t in pairs:
             r = R[pairs[t]]
             w["s"], w["e"] = round(r["s"], 2), round(r["e"], 2)
@@ -632,7 +776,8 @@ def align_text(heard, text):
                 good += 1
                 w["_ok"] = True
         out.append(w)
-    # mots ratés par Whisper : répartis entre le mot d'avant et celui d'après (selon leur longueur)
+    # mots ratés par Whisper : placés entre le mot d'avant et celui d'après, selon leurs syllabes,
+    # sur les moments où ta voix chante
     k = 0
     while k < len(out):
         if "s" in out[k]:
@@ -643,15 +788,73 @@ def align_text(heard, text):
             k += 1
         t0 = out[a - 1]["e"] if a > 0 else out[k]["s"] - 0.25 * (k - a)
         t1 = out[k]["s"] if k < len(out) else t0 + 0.25 * (k - a)
-        t0, t1 = min(t0, t1), max(t0, t1)
-        lens = [max(1, len(x["w"])) for x in out[a:k]]
-        tot, acc = sum(lens), 0
-        for x, ln in zip(out[a:k], lens):
-            x["s"] = round(t0 + (t1 - t0) * acc / tot, 2)
-            acc += ln
-            x["e"] = round(t0 + (t1 - t0) * acc / tot, 2)
-    for x in out:
-        x["s"] = round(max(0.0, x["s"]), 2)
+        spread(out[a:k], t0, t1, voiced)
+    # fin d'une ligne mal entendue (ta voix continue après le dernier mot retrouvé) : la ligne est
+    # finie avec tes mots, sur le temps chanté qui suit
+    if out and hi + 1 < m and T[hi + 1]["g"] == T[hi]["g"]:
+        last = out[-1]["e"]
+        nxt = [x for x in T[hi + 1:] if x["g"] == T[hi]["g"]]
+        after = [r for r in R if r["s"] >= last - 0.05]
+        v_after = voiced_len(voiced, last, last + 3.0) if voiced else 0.0
+        if after or v_after >= 0.2:
+            rate = _rate([x for x in out if x.get("_ok")] or out, voiced)
+            need = sum(_syllables(x["w"]) for x in nxt) / rate
+            end = after[min(len(after), len(nxt)) - 1]["e"] if after else last + need
+            end = max(end, last + 0.15 * len(nxt))
+            new = [dict({"w": x["w"], "g": x["g"]}, **({"b": True} if x.get("b") else {})) for x in nxt]
+            spread(new, last, end, voiced)
+            out += new
+    # début de l'extrait : lignes de ton texte que Whisper n'a pas entendues du tout (le tout début,
+    # des backs…) mais où ta voix chante déjà → gardées, autant que le temps chanté le permet
+    if lo > 0 and voiced and out:
+        first = out[0]["s"]
+        rate = _rate([x for x in out if x.get("_ok")] or out, voiced)
+        # chant juste avant : on remonte les moments chantés, jamais au-delà d'un vrai silence (> 1,2 s)
+        near, edge = _vclip(voiced, 0.0, first - 0.05), first
+        start = first
+        for a_, b_ in reversed(near):
+            if edge - b_ > 1.2:
+                break
+            start, edge = a_, a_
+        cap = voiced_len(voiced, start, first - 0.05) * rate
+        early = [r for r in R if r["s"] < first - 0.05 and r["s"] >= start - 0.1]
+        add, j = [], lo - 1
+        while j >= 0 and cap >= 1.5:
+            g0 = j
+            while g0 > 0 and T[g0 - 1]["g"] == T[j]["g"]:
+                g0 -= 1
+            line = T[g0:j + 1]
+            ls = sum(_syllables(x["w"]) for x in line)
+            # Whisper a entendu autre chose ici (une back que tu n'as pas écrite) : ligne pas ajoutée
+            if early and not any(_sim(r["k"], x["k"]) >= 0.6 for r in early for x in line):
+                break
+            # ta voix démarre après un silence : c'est le début d'une ligne → la ligne entière
+            if ls <= cap * 1.25 or (start > 0.2 and not add and ls <= cap * 2.2):
+                add = line + add
+                cap -= ls
+                j = g0 - 1
+                continue
+            part = []  # l'extrait commence au milieu de cette ligne : sa fin seulement
+            for x in reversed(line):
+                n_ = _syllables(x["w"])
+                if n_ > cap:
+                    break
+                part.insert(0, x)
+                cap -= n_
+            add = part + add
+            break
+        if add:
+            need = sum(_syllables(x["w"]) for x in add) / rate
+            t0, v = first - 0.05, 0.0
+            for a_, b_ in reversed(_vclip(voiced, start, first - 0.05)):
+                if v + (b_ - a_) >= need:
+                    t0 = b_ - (need - v)
+                    break
+                v += b_ - a_
+                t0 = a_
+            new = [dict({"w": x["w"], "g": x["g"]}, **({"b": True} if x.get("b") else {})) for x in add]
+            spread(new, max(start, t0), first - 0.03, voiced)
+            out = new + out
     return out, good / max(1, len(out), len(R))  # part des mots entendus retrouvés dans ton texte
 
 
@@ -771,6 +974,8 @@ def transcribe(audio, start=0.0, dur=None, vocals=None, progress=None, lang="fr"
                     C.log(f"Promo : voix non séparée ({e})")
         wav = Path(tmp) / "extrait.wav"
         flt = "highpass=f=100,lowpass=f=7000,dynaudnorm=f=150" if how == "mix" else "highpass=f=70,dynaudnorm=f=150"
+        # un court silence avant le son : Whisper ne rate plus les mots dits tout au début
+        flt = f"adelay={int(LEAD * 1000)}:all=1," + flt
         # slow (< 1) : la voix est ralentie (même hauteur) pour que Whisper suive un débit rapide ;
         # les moments des mots sont ensuite remis à la vraie vitesse
         slow = MODELS[quality]["slow"] if slow is None else slow
@@ -803,7 +1008,7 @@ def transcribe(audio, start=0.0, dur=None, vocals=None, progress=None, lang="fr"
                   if isinstance(t.get("t_dtw"), (int, float)) and t["t_dtw"] >= 0)
         words = []
         for w in words_from_json(data):
-            s, e = w["s"] * slow - pad, w["e"] * slow - pad
+            s, e = w["s"] * slow - pad - LEAD, w["e"] * slow - pad - LEAD
             if e <= 0 or s >= dur:
                 continue
             words.append({"w": w["w"], "s": round(max(0.0, s), 2), "e": round(min(dur, e), 2), "g": w.get("g", 0)})
@@ -811,14 +1016,18 @@ def transcribe(audio, start=0.0, dur=None, vocals=None, progress=None, lang="fr"
             for w in words:
                 w["s"] = round(max(0.0, w["s"] - DTW_SHIFTS.get(quality, DTW_SHIFT)), 2)
         aligned = None
+        # moments où ta voix chante vraiment (voix seule), sinon ceux où Whisper a entendu des mots
+        env = _voice_env(voice, off + pad, dur) if how != "mix" else None
+        voiced = voiced_from_env(env) or voiced_from_words(words, dur)
+        words = desilence(words, voiced if env else None, dur)  # 1er mot daté pendant l'intro : recalé
         if str(text or "").strip():  # tes paroles collées : tes mots, au moment où tu les dis
-            mine, aligned = place_text(words, text, dur)
+            mine, aligned = place_text(words, text, dur, voiced)
             if not mine:
                 raise PromoError("aucun mot dans tes paroles")
-            words = mine
+            words = desilence(mine, voiced if env else None, dur)
         if how != "mix" and snap:  # voix seule : chaque mot recalé sur l'attaque réelle de la voix
             say("Calage des mots sur ta voix…", None)
-            words = snap_words(words, voice, off + pad, dur)
+            words = snap_words(words, voice, off + pad, dur, env=env)
     lines = lines_from_words(words, mode)
     return {"words": words, "lines": lines, "dur": round(dur, 2), "dtw": dtw, "voice": how, "quality": quality, "aligned": aligned}
 
@@ -846,12 +1055,12 @@ def _voice_env(voice, off, dur):
     return env
 
 
-def snap_words(words, voice, off, dur, reach=0.12, later=0.05):
+def snap_words(words, voice, off, dur, reach=0.12, later=0.05, env=None):
     """Recale les mots sur les attaques de la voix seule (montées d'énergie). Mise en
     correspondance globale dans l'ordre (programmation dynamique) : chaque mot prend une attaque
     différente, la plus proche de son moment Whisper (jusqu'à `reach` s avant, `later` s après) ;
     sinon il garde ce moment. Mesuré (CI) : 0,05 s d'erreur moyenne → environ 0,03 s."""
-    env = _voice_env(voice, off, dur)
+    env = env or _voice_env(voice, off, dur)
     if not env or not words:
         return words
     srt = sorted(env)

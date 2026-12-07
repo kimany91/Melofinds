@@ -3231,3 +3231,83 @@ class PolicesEtAnimations(unittest.TestCase):
         T = self.T
         self.assertEqual(T.seed_of("Vert vert vert é", 3), 3726022142)  # même nombre que le site (textfx.js)
         self.assertEqual([T.state("tremble", k, 2, 10, 7) for k in range(10)], [T.state("tremble", k, 2, 10, 7) for k in range(10)])
+
+
+class ParolesBacksEtDebut(unittest.TestCase):
+    """Le début n'est plus sauté, et les backs (écrites ou non dans ton texte) ne cassent rien."""
+
+    def setUp(self):
+        import mf_promo as PM
+        self.PM = PM
+
+    @staticmethod
+    def heard(text, t0, step=0.35):
+        return [{"w": w, "s": round(t0 + i * step, 2), "e": round(t0 + i * step + 0.28, 2), "g": 0} for i, w in enumerate(text.split())]
+
+    def test_backs_entre_parentheses_gardees_titres_ignores(self):
+        ws = self.PM.text_words("[Couplet 1]\n(Ouais, j'arrive)\n(x2)\n(Refrain)\nJ'compte les billets (billets)")
+        self.assertEqual([w["w"] for w in ws], ["(Ouais,", "j'arrive)", "J'compte", "les", "billets", "(billets)"])
+        self.assertEqual([bool(w["b"]) for w in ws], [True, True, False, False, False, True])
+
+    def test_premiere_ligne_pas_entendue_mais_chantee_retrouvee(self):
+        PM = self.PM
+        text = "Je sors du bloc avec mes gars\nOn fait des sous on compte jamais\nLe reste c'est pour plus tard"
+        heard = self.heard("on fait des sous on compte jamais le reste c'est pour plus tard", 3.0)
+        voiced = [(1.1, 2.7)] + PM.voiced_from_words(heard)  # ta voix chante déjà la 1re ligne
+        words, info = PM.place_text(heard, text, 10, voiced)
+        self.assertEqual(info["mode"], "aligne")
+        self.assertEqual([w["w"] for w in words[:7]], "Je sors du bloc avec mes gars".split())
+        self.assertTrue(1.0 <= words[0]["s"] <= 1.6, words[0])
+        self.assertTrue(words[6]["e"] <= 3.0)
+        self.assertTrue(all(b["s"] >= a["s"] for a, b in zip(words, words[1:])))
+
+    def test_back_pas_ecrite_au_debut_ne_fait_pas_entrer_la_ligne_d_avant(self):
+        PM = self.PM
+        text = "Ligne d'avant pas dans l'extrait\nOn fait des sous on compte jamais\nLe reste c'est pour plus tard"
+        heard = self.heard("yeah yeah gang", 0.5) + self.heard("on fait des sous on compte jamais le reste c'est pour plus tard", 2.5)
+        words, info = PM.place_text(heard, text, 10, PM.voiced_from_words(heard))
+        self.assertEqual(words[0]["w"], "On")
+        self.assertAlmostEqual(words[0]["s"], 2.5, delta=0.05)
+
+    def test_back_ecrite_pas_entendue_affichee_entre_ses_voisins(self):
+        PM = self.PM
+        text = "On fait des sous (ouais ouais) on compte jamais\nLe reste c'est pour plus tard"
+        heard = self.heard("on fait des sous", 1.0) + self.heard("on compte jamais le reste c'est pour plus tard", 3.0)
+        words, _ = PM.place_text(heard, text, 10, PM.voiced_from_words(heard) + [(2.4, 2.9)])
+        ws = [w["w"] for w in words]
+        self.assertIn("(ouais", ws)
+        b = words[ws.index("(ouais")]
+        self.assertTrue(2.2 <= b["s"] <= 3.0, b)
+        self.assertTrue(b.get("b"))
+
+    def test_back_pas_ecrite_au_milieu_ne_decale_pas_la_suite(self):
+        PM = self.PM
+        text = "On fait des sous on compte jamais\nLe reste c'est pour plus tard"
+        heard = self.heard("on fait des sous", 1.0) + self.heard("skrr skrr yeah", 2.4) + self.heard("on compte jamais le reste c'est pour plus tard", 3.6)
+        words, _ = PM.place_text(heard, text, 12, PM.voiced_from_words(heard))
+        self.assertEqual([w["w"] for w in words], text.split())
+        on2 = words[4]
+        self.assertAlmostEqual(on2["s"], 3.6, delta=0.05)
+
+    def test_premier_mot_date_pendant_l_intro_recale_sur_la_voix(self):
+        PM = self.PM
+        heard = [{"w": "elle", "s": 0.0, "e": 0.3}, {"w": "veut", "s": 0.2, "e": 0.5}, {"w": "que", "s": 2.3, "e": 2.5}]
+        out = PM.desilence(heard, [(1.8, 3.0)], 10)
+        self.assertAlmostEqual(out[0]["s"], 1.8, delta=0.01)
+        self.assertTrue(1.8 < out[1]["s"] < 2.3)
+        self.assertEqual(out[2]["s"], 2.3)
+
+    def test_reparti_seulement_quand_tu_chantes(self):
+        PM = self.PM
+        text = "un deux trois quatre\ncinq six sept huit"
+        voiced = [(1.0, 2.0), (4.0, 5.0)]
+        words, info = PM.place_text([], text, 8, voiced)
+        self.assertEqual(info["mode"], "reparti")
+        for w in words:
+            self.assertTrue(1.0 <= w["s"] < 2.0 or 4.0 <= w["s"] < 5.0, w)
+        self.assertGreaterEqual(words[4]["s"], 4.0)  # la 2e ligne attend que ta voix reprenne
+
+    def test_moments_chantes_depuis_l_energie(self):
+        env = [-10.0] * 100 + [40.0] * 50 + [-10.0] * 5 + [40.0] * 40 + [-10.0] * 100 + [40.0] * 3 + [-10.0] * 50
+        v = self.PM.voiced_from_env(env)
+        self.assertEqual(v, [(1.0, 1.95)])  # petit trou bouché, éclat de 30 ms ignoré

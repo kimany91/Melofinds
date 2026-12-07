@@ -5942,6 +5942,7 @@ const ASR_MODELS = {
   leger: { id: 'onnx-community/whisper-base_timestamped', label: 'Léger', size: '~80 Mo' },
 };
 const PHONE_SHIFT = 0.08;
+const PHONE_LEAD = 0.5;  // silence ajouté avant l'extrait : Whisper ne saute plus les premiers mots
 const ASR_WORKER_SRC = `
 let pipe = null, cur = '';
 self.onmessage = async (e) => {
@@ -6005,8 +6006,10 @@ function cutLoops(words) {
 async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'precis', onStep } = {}) {
   const step = onStep || (() => {});
   step('Lecture de ton son…', null);
-  const { samples } = await decodeExtract(blob, start, dur);
-  const real = samples.length / 16000;  // le son peut finir avant la durée choisie
+  const ext = await decodeExtract(blob, start, dur);
+  const real = ext.samples.length / 16000;  // le son peut finir avant la durée choisie
+  const samples = new Float32Array(ext.samples.length + PHONE_LEAD * 16000);
+  samples.set(ext.samples, PHONE_LEAD * 16000);
   const id = randHex(6);
   const files = {};
   const res = await new Promise((resolve, reject) => {
@@ -6021,13 +6024,13 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
     });
     asrWorker().postMessage({ id, model: (ASR_MODELS[model] || ASR_MODELS.precis).id, audio: samples, language: 'french' }, [samples.buffer]);
   });
-  let words = (res.chunks || []).map((c) => ({ w: String(c.text || '').trim(), s: Math.max(0, Number(c.timestamp?.[0]) - PHONE_SHIFT), e: Number(c.timestamp?.[1] ?? c.timestamp?.[0]) + 0.01, g: 0 }))
+  let words = (res.chunks || []).map((c) => ({ w: String(c.text || '').trim(), s: Math.max(0, Number(c.timestamp?.[0]) - PHONE_SHIFT - PHONE_LEAD), e: Number(c.timestamp?.[1] ?? c.timestamp?.[0]) - PHONE_LEAD + 0.01, g: 0 }))
     .filter((w) => w.w && Number.isFinite(w.s) && w.s < Math.min(dur, real - 0.1) && !/amara\.org|sous-titr|merci d'avoir regard|abonnez-vous/i.test(w.w));
   words = cutLoops(words);
   words.forEach((w) => { if (!(w.e > w.s)) w.e = w.s + 0.25; w.s = Math.round(w.s * 100) / 100; w.e = Math.round(Math.min(dur, w.e) * 100) / 100; });
   let aligned = null;
   if (String(text || '').trim()) {  // tes paroles : toujours placées (alignées, sinon réparties sur ta voix)
-    const r = placeText(words, text, Math.min(dur, real));
+    const r = placeText(words, text, Math.min(dur, real), voicedFromWords(words, Math.min(dur, real)));
     if (!r.words.length) throw new Error('Aucun mot dans tes paroles');
     aligned = r.info;
     words = r.words;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alignText, linesFromWords, textWords, lyricGlue } from '../src/core/lyrics.js';
+import { alignText, linesFromWords, textWords, lyricGlue, placeText, desilence, voicedFromWords } from '../src/core/lyrics.js';
 
 const heard = "elle veut que j'la capte sous la lune on fais des billets".split(' ').map((w, i) => ({ w, s: i * 0.4, e: i * 0.4 + 0.3 }));
 const text = "[Couplet]\nOuais ouais\nElle veut que j'la capte, sous la lune\nOn fait des billets, on compte jamais\nLe reste c'est pour plus tard";
@@ -63,4 +63,63 @@ test('paroles toujours placées : Whisper entend mal → réparties sur ta voix 
   const good = 'je suis dans la zone avec mes gars on fait des sous'.split(' ').map((w, i) => ({ w, s: 1 + i * 0.3, e: 1.25 + i * 0.3 }));
   assert.equal(placeText(good, text, 15).info.mode, 'aligne');
   assert.ok(lyricSim('sa', 'ca') >= 0.6 || lyricSim('sa', 'ça') >= 0.6);
+});
+
+// ---------- début jamais sauté, backs écrites ou non (même cas que les tests PC)
+const said = (s, t0, step = 0.35) => s.split(' ').map((w, i) => ({ w, s: lyrR(t0 + i * step), e: lyrR(t0 + i * step + 0.28), g: 0 }));
+const lyrR = (x) => Math.round(x * 100) / 100;
+
+test('backs entre parenthèses gardées, titres ignorés', () => {
+  const ws = textWords("[Couplet 1]\n(Ouais, j'arrive)\n(x2)\n(Refrain)\nJ'compte les billets (billets)");
+  assert.deepEqual(ws.map((w) => w.w), ['(Ouais,', "j'arrive)", "J'compte", 'les', 'billets', '(billets)']);
+  assert.deepEqual(ws.map((w) => w.b), [true, true, false, false, false, true]);
+});
+
+test("1re ligne pas entendue mais chantée : retrouvée", () => {
+  const text = "Je sors du bloc avec mes gars\nOn fait des sous on compte jamais\nLe reste c'est pour plus tard";
+  const h = said("on fait des sous on compte jamais le reste c'est pour plus tard", 3.0);
+  const { words, info } = placeText(h, text, 10, [[1.1, 2.7], ...voicedFromWords(h)]);
+  assert.equal(info.mode, 'aligne');
+  assert.deepEqual(words.slice(0, 7).map((w) => w.w), 'Je sors du bloc avec mes gars'.split(' '));
+  assert.ok(words[0].s >= 1.0 && words[0].s <= 1.6, JSON.stringify(words[0]));
+  assert.ok(words[6].e <= 3.0);
+  words.slice(1).forEach((w, i) => assert.ok(w.s >= words[i].s));
+});
+
+test("back pas écrite au début : la ligne d'avant n'entre pas", () => {
+  const text = "Ligne d'avant pas dans l'extrait\nOn fait des sous on compte jamais\nLe reste c'est pour plus tard";
+  const h = [...said('yeah yeah gang', 0.5), ...said("on fait des sous on compte jamais le reste c'est pour plus tard", 2.5)];
+  const { words } = placeText(h, text, 10, voicedFromWords(h));
+  assert.equal(words[0].w, 'On');
+  assert.ok(Math.abs(words[0].s - 2.5) <= 0.05);
+});
+
+test('back écrite mais pas entendue : affichée entre ses voisins', () => {
+  const text = "On fait des sous (ouais ouais) on compte jamais\nLe reste c'est pour plus tard";
+  const h = [...said('on fait des sous', 1.0), ...said("on compte jamais le reste c'est pour plus tard", 3.0)];
+  const { words } = placeText(h, text, 10, [...voicedFromWords(h), [2.4, 2.9]]);
+  const b = words.find((w) => w.w === '(ouais');
+  assert.ok(b && b.s >= 2.2 && b.s <= 3.0 && b.b, JSON.stringify(b));
+});
+
+test('back pas écrite au milieu : la suite ne bouge pas', () => {
+  const text = "On fait des sous on compte jamais\nLe reste c'est pour plus tard";
+  const h = [...said('on fait des sous', 1.0), ...said('skrr skrr yeah', 2.4), ...said("on compte jamais le reste c'est pour plus tard", 3.6)];
+  const { words } = placeText(h, text, 12, voicedFromWords(h));
+  assert.deepEqual(words.map((w) => w.w), text.split(/\s+/));
+  assert.ok(Math.abs(words[4].s - 3.6) <= 0.05);
+});
+
+test("1er mot daté pendant l'intro : recalé sur la voix", () => {
+  const out = desilence([{ w: 'elle', s: 0, e: 0.3 }, { w: 'veut', s: 0.2, e: 0.5 }, { w: 'que', s: 2.3, e: 2.5 }], [[1.8, 3.0]], 10);
+  assert.ok(Math.abs(out[0].s - 1.8) <= 0.01);
+  assert.ok(out[1].s > 1.8 && out[1].s < 2.3);
+  assert.equal(out[2].s, 2.3);
+});
+
+test('réparti seulement quand tu chantes', () => {
+  const { words, info } = placeText([], 'un deux trois quatre\ncinq six sept huit', 8, [[1, 2], [4, 5]]);
+  assert.equal(info.mode, 'reparti');
+  for (const w of words) assert.ok((w.s >= 1 && w.s < 2) || (w.s >= 4 && w.s < 5), JSON.stringify(w));
+  assert.ok(words[4].s >= 4);
 });
