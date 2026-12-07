@@ -50,6 +50,22 @@ function toast(msg, action) {
   toastTimer = setTimeout(() => t.classList.remove('show'), action?.ms || (action?.label ? 5000 : 2200));
 }
 
+// Nouvelle version en ligne (l'appli Android garde la page ouverte des jours) : vue au retour dans
+// l'app et toutes les 10 min ; rechargée tout de suite si rien n'est en cours, sinon proposée.
+const mfUpdate = { last: 0, told: false };
+async function mfCheckUpdate() {
+  if (window.MF_TARGET !== 'web' || !window.MF_BUILD || !/^https?:$/.test(location.protocol) || Date.now() - mfUpdate.last < 60000) return;
+  mfUpdate.last = Date.now();
+  let id = '';
+  try { id = (await (await fetch(`build.txt?${Date.now()}`, { cache: 'no-store' })).text()).trim(); } catch { return; }
+  if (!/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(id) || id <= window.MF_BUILD) return;
+  const busy = (typeof promo !== 'undefined' && (promo.job || promo.lines.length)) || (typeof isPlaying === 'function' && isPlaying());
+  if (!busy) { location.reload(); return; }
+  if (!mfUpdate.told) { mfUpdate.told = true; toast('Nouvelle version de Melofinds', { label: 'Mettre à jour', run: () => location.reload(), ms: 15000 }); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') mfCheckUpdate(); });
+setInterval(mfCheckUpdate, 600000);
+
 // ---------------------------------------------------------------------------
 // Données gardées dans le compte Claude (sinon dans ce navigateur)
 

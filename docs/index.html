@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-07T22:31:35.378Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1312,7 +1312,7 @@ body.mobile .chan-txt b { font-size: 17px; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 07/12/2026 à 22:12</p>
+    <p class="build-stamp">Version du 07/12/2026 à 23:31</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -5006,6 +5006,22 @@ function toast(msg, action) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), action?.ms || (action?.label ? 5000 : 2200));
 }
+
+// Nouvelle version en ligne (l'appli Android garde la page ouverte des jours) : vue au retour dans
+// l'app et toutes les 10 min ; rechargée tout de suite si rien n'est en cours, sinon proposée.
+const mfUpdate = { last: 0, told: false };
+async function mfCheckUpdate() {
+  if (window.MF_TARGET !== 'web' || !window.MF_BUILD || !/^https?:$/.test(location.protocol) || Date.now() - mfUpdate.last < 60000) return;
+  mfUpdate.last = Date.now();
+  let id = '';
+  try { id = (await (await fetch(`build.txt?${Date.now()}`, { cache: 'no-store' })).text()).trim(); } catch { return; }
+  if (!/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(id) || id <= window.MF_BUILD) return;
+  const busy = (typeof promo !== 'undefined' && (promo.job || promo.lines.length)) || (typeof isPlaying === 'function' && isPlaying());
+  if (!busy) { location.reload(); return; }
+  if (!mfUpdate.told) { mfUpdate.told = true; toast('Nouvelle version de Melofinds', { label: 'Mettre à jour', run: () => location.reload(), ms: 15000 }); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') mfCheckUpdate(); });
+setInterval(mfCheckUpdate, 600000);
 
 // ---------------------------------------------------------------------------
 // Données gardées dans le compte Claude (sinon dans ce navigateur)

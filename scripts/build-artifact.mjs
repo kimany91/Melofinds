@@ -44,6 +44,8 @@ function stripModule(src, name) {
 }
 
 const core = MODULES.map((m) => stripModule(read(m), m)).join('\n\n');
+// identifiant de cette construction : l'app (APK, onglet resté ouvert) voit qu'une nouvelle version est en ligne
+const BUILD_ID = new Date().toISOString();
 const html = read('artifact/template.html')
   .replace('__BUILD__', () => new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(' ', ' à '))
   .replace('/*__STYLE__*/', () => read('artifact/style.css'))
@@ -74,7 +76,7 @@ const webHead = [
   '<link rel="preconnect" href="https://i.ytimg.com">',
   '<link rel="preconnect" href="https://www.google.com">',
   '<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>',
-  '<script>window.MF_TARGET = "web";</script>',
+  `<script>window.MF_TARGET = "web"; window.MF_BUILD = "${BUILD_ID}";</script>`,
   '</head>',
   '<body>',
 ].join('\n');
@@ -82,6 +84,7 @@ const web = `${webHead}\n${html}\n</body>\n</html>\n`;
 mkdirSync(join(ROOT, 'docs'), { recursive: true });
 writeFileSync(join(ROOT, 'docs/index.html'), web);
 writeFileSync(join(ROOT, 'docs/.nojekyll'), '');
+writeFileSync(join(ROOT, 'docs/build.txt'), `${BUILD_ID}\n`);
 for (const f of ['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'manifest.webmanifest']) {
   copyFileSync(join(ROOT, 'public', f), join(ROOT, 'docs', f));
 }
