@@ -143,7 +143,7 @@ export function w3dClean(c) {
 }
 
 // ---------- le terrain
-export const W3D_N = 129;
+export const W3D_N = 193;
 export function w3dWorld(cfg) {
   cfg = w3dClean(cfg);
   const T = cfg.terrain;
@@ -182,11 +182,25 @@ export function w3dWorld(cfg) {
 const idx = (w, i, j) => clamp(j, 0, w.N - 1) * w.N + clamp(i, 0, w.N - 1);
 const toI = (w, x) => (x / w.L + 0.5) * (w.N - 1);
 const toX = (w, i) => (i / (w.N - 1) - 0.5) * w.L;
+// hauteur du sol, exactement comme le maillage affiché (deux triangles par case, diagonale (i+1,j)–(i,j+1)) :
+// ce qui est posé dessus touche vraiment le sol, ni enfoncé ni en l'air
 export function w3dHeight(w, x, z) {
   const fi = clamp(toI(w, x), 0, w.N - 1.001), fj = clamp(toI(w, z), 0, w.N - 1.001);
   const i = Math.floor(fi), j = Math.floor(fj), a = fi - i, b = fj - j;
   const H = w.H, N = w.N;
-  return lerp(lerp(H[j * N + i], H[j * N + i + 1], a), lerp(H[(j + 1) * N + i], H[(j + 1) * N + i + 1], a), b);
+  const h00 = H[j * N + i], h10 = H[j * N + i + 1], h01 = H[(j + 1) * N + i], h11 = H[(j + 1) * N + i + 1];
+  return a + b <= 1 ? h00 + a * (h10 - h00) + b * (h01 - h00) : h11 + (1 - a) * (h01 - h11) + (1 - b) * (h10 - h11);
+}
+// le point le plus bas sous une emprise de rayon r : la base d'un objet posé là ne flotte nulle part
+export function w3dGround(w, x, z, r) {
+  let g = w3dHeight(w, x, z);
+  if (r > 0) for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; g = Math.min(g, w3dHeight(w, x + Math.cos(a) * r, z + Math.sin(a) * r)); }
+  return g;
+}
+// pente locale (dérivées), pour coucher un rocher ou une fleur sur le terrain
+export function w3dGrad(w, x, z) {
+  const d = w.cell * 0.75;
+  return [(w3dHeight(w, x + d, z) - w3dHeight(w, x - d, z)) / (2 * d), (w3dHeight(w, x, z + d) - w3dHeight(w, x, z - d)) / (2 * d)];
 }
 // pente (0 = plat, 1 = 45°)
 export function w3dSlope(w, x, z) {
@@ -200,7 +214,7 @@ export function w3dRiverDist(w, x, z) {
   if (!w.rdist) {  // carte des distances à la rivière, calculée une fois
     const N = w.N, D = new Float32Array(N * N).fill(Infinity);
     const r = w.river, step = Math.max(1, Math.floor(r.length / 400));
-    const near = Math.max(30, (w.riverWidth || 4) * 8);
+    const near = Math.max(45, (w.riverWidth || 4) * 8);
     const rc = Math.ceil(near / w.cell);
     for (let k = 0; k < r.length; k += step) {
       const ci = Math.round(toI(w, r[k].x)), cj = Math.round(toI(w, r[k].z));
@@ -315,11 +329,15 @@ function astar(N, start, goal, cost) {
 // ---------- le décor : chaque objet à un endroit qui lui va
 function dry(w, x, z, margin = 1) { return w3dHeight(w, x, z) > w.water + margin && (!w.river.length || w3dRiverDist(w, x, z) > (w.riverWidth || 4) * 1.3); }
 function inside(w, x, z, m = 0.06) { const e = w.L * (0.5 - m); return Math.abs(x) < e && Math.abs(z) < e; }
-function freeFrom(w, x, z, r) { for (const f of w.flat) if (Math.hypot(f.x - x, f.z - z) < f.r + r) return false; return true; }
+function clearOfRiver(w, x, z, r) { return !w.river.length || w3dRiverDist(w, x, z) > r + (w.riverWidth || 4) * 1.5; }
+// ro : rayon extérieur d'un terrassement (fondu compris) ; deux terrassements ne se recouvrent jamais
+function freeFrom(w, x, z, r, ro = 0) { for (const f of w.flat) if (Math.hypot(f.x - x, f.z - z) < (ro ? (f.ro || f.r) + ro : f.r + r)) return false; return true; }
+const outer = (w, r) => r * 1.6 + w.cell * 1.5;
 // aplanit le sol sous un bâtiment (fondu sur les bords)
 function flatten(w, x, z, r) {
   const ci = Math.round(toI(w, x)), cj = Math.round(toI(w, z));
-  const rc = Math.ceil((r * 1.6) / w.cell);
+  const r0 = r + w.cell * 1.5;  // tout à fait plat jusqu'au bord de l'emprise, même entre deux sommets du maillage
+  const rc = Math.ceil((r0 + r * 0.6) / w.cell);
   let s = 0, n = 0;
   for (let dj = -rc; dj <= rc; dj++) for (let di = -rc; di <= rc; di++) { const d = Math.hypot(di, dj) * w.cell; if (d <= r) { s += w.H[idx(w, ci + di, cj + dj)]; n++; } }
   const y = n ? s / n : w3dHeight(w, x, z);
@@ -327,7 +345,7 @@ function flatten(w, x, z, r) {
     const i = ci + di, j = cj + dj;
     if (i < 0 || j < 0 || i >= w.N || j >= w.N) continue;
     const d = Math.hypot(di, dj) * w.cell;
-    const k = 1 - smooth(r, r * 1.6, d);
+    const k = 1 - smooth(r0, r0 + r * 0.6, d);
     w.H[j * w.N + i] = lerp(w.H[j * w.N + i], y, k);
   }
   return y;
@@ -347,19 +365,19 @@ function placeProps(w, rnd) {
   const hmax = Math.max(...w.H), hmin = w.water;
   const hn = (x, z) => (w3dHeight(w, x, z) - hmin) / Math.max(1, hmax - hmin);
   if (P.chateau.on) {  // sur une hauteur assez plate, loin du bord, au sec
-    const r = 22 * P.chateau.size * sc;
-    const site = bestSite(w, rnd, 500, (x, z) => (inside(w, x, z, 0.12) && dry(w, x, z, 3) ? hn(x, z) * 2 - w3dSlope(w, x, z) * 3 - (Math.hypot(x, z) / w.L) * 0.6 : -Infinity));
+    const r = 30 * P.chateau.size * sc;  // tours d'angle comprises (17·√2 + 4)
+    const site = bestSite(w, rnd, 500, (x, z) => (inside(w, x, z, 0.12) && dry(w, x, z, 3) && clearOfRiver(w, x, z, r) ? hn(x, z) * 2 - w3dSlope(w, x, z) * 3 - (Math.hypot(x, z) / w.L) * 0.6 : -Infinity));
     if (site) {
       const y = flatten(w, site.x, site.z, r);
       w.objects.push({ k: 'chateau', x: site.x, y, z: site.z, s: P.chateau.size * sc, r: rnd() * Math.PI * 2, fx: P.chateau.fx });
-      w.flat.push({ x: site.x, z: site.z, r: r * 1.15 });
+      w.flat.push({ x: site.x, z: site.z, r: r * 1.05, ro: outer(w, r) });
       w.pois.push({ x: site.x, y: y + 18 * P.chateau.size * sc, z: site.z, w: 3, name: 'chateau' });
     }
   }
   if (P.cachot.on) {  // creusé dans un flanc de colline, l'entrée vers la pente
-    const r = 9 * P.cachot.size * sc;
+    const r = 11 * P.cachot.size * sc;
     const site = bestSite(w, rnd, 500, (x, z) => {
-      if (!inside(w, x, z, 0.1) || !dry(w, x, z, 2) || !freeFrom(w, x, z, r)) return -Infinity;
+      if (!inside(w, x, z, 0.1) || !dry(w, x, z, 2) || !freeFrom(w, x, z, r, outer(w, r)) || !clearOfRiver(w, x, z, r)) return -Infinity;
       const s = w3dSlope(w, x, z);
       return -Math.abs(s - 0.45) * 3 + hn(x, z) * 0.5 + (w.objects[0] ? -Math.abs(Math.hypot(x - w.objects[0].x, z - w.objects[0].z) - w.L * 0.18) / w.L : 0);
     });
@@ -367,32 +385,32 @@ function placeProps(w, rnd) {
       const d = w.cell;
       const gx = w3dHeight(w, site.x + d, site.z) - w3dHeight(w, site.x - d, site.z);
       const gz = w3dHeight(w, site.x, site.z + d) - w3dHeight(w, site.x, site.z - d);
-      const y = flatten(w, site.x, site.z, r * 0.8);
+      const y = flatten(w, site.x, site.z, r);
       w.objects.push({ k: 'cachot', x: site.x, y, z: site.z, s: P.cachot.size * sc, r: Math.atan2(-gx, -gz), fx: P.cachot.fx });
-      w.flat.push({ x: site.x, z: site.z, r });
+      w.flat.push({ x: site.x, z: site.z, r, ro: outer(w, r) });
       w.pois.push({ x: site.x, y: y + 4 * sc, z: site.z, w: 2, name: 'cachot' });
     }
   }
   if (P.ruines.on) {
     const n = 1 + Math.round(P.ruines.density * 6);
     for (let k = 0; k < n; k++) {
-      const r = 10 * P.ruines.size * sc;
-      const site = bestSite(w, rnd, 120, (x, z) => (inside(w, x, z) && dry(w, x, z, 1.5) && freeFrom(w, x, z, r) ? -w3dSlope(w, x, z) * 4 + rnd() : -Infinity));
+      const r = 11 * P.ruines.size * sc;
+      const site = bestSite(w, rnd, 120, (x, z) => (inside(w, x, z) && dry(w, x, z, 1.5) && freeFrom(w, x, z, r, outer(w, r)) && clearOfRiver(w, x, z, r) ? -w3dSlope(w, x, z) * 4 + rnd() : -Infinity));
       if (!site) continue;
-      const y = flatten(w, site.x, site.z, r * 0.8);
+      const y = flatten(w, site.x, site.z, r);
       w.objects.push({ k: 'ruines', x: site.x, y, z: site.z, s: P.ruines.size * sc, r: rnd() * Math.PI * 2, v: rnd(), fx: P.ruines.fx });
-      w.flat.push({ x: site.x, z: site.z, r });
+      w.flat.push({ x: site.x, z: site.z, r, ro: outer(w, r) });
       if (k < 2) w.pois.push({ x: site.x, y: y + 4 * sc, z: site.z, w: 1, name: 'ruines' });
     }
   }
   if (P.statues.on) {
     const n = 1 + Math.round(P.statues.density * 5);
     for (let k = 0; k < n; k++) {
-      const site = bestSite(w, rnd, 80, (x, z) => (inside(w, x, z) && dry(w, x, z, 1.5) && freeFrom(w, x, z, 4 * sc) ? -w3dSlope(w, x, z) * 3 + hn(x, z) + rnd() : -Infinity));
+      const site = bestSite(w, rnd, 80, (x, z) => (inside(w, x, z) && dry(w, x, z, 1.5) && freeFrom(w, x, z, 4.5 * P.statues.size * sc, outer(w, 4.5 * P.statues.size * sc)) && clearOfRiver(w, x, z, 5 * sc) ? -w3dSlope(w, x, z) * 3 + hn(x, z) + rnd() : -Infinity));
       if (!site) continue;
-      const y = flatten(w, site.x, site.z, 4 * P.statues.size * sc);
+      const y = flatten(w, site.x, site.z, 4.5 * P.statues.size * sc);
       w.objects.push({ k: 'statue', x: site.x, y, z: site.z, s: P.statues.size * sc, r: rnd() * Math.PI * 2, v: rnd(), fx: P.statues.fx });
-      w.flat.push({ x: site.x, z: site.z, r: 4 * P.statues.size * sc });
+      w.flat.push({ x: site.x, z: site.z, r: 4.5 * P.statues.size * sc, ro: outer(w, 4.5 * P.statues.size * sc) });
       if (k === 0) w.pois.push({ x: site.x, y: y + 6 * sc, z: site.z, w: 1, name: 'statue' });
     }
   }
@@ -405,7 +423,8 @@ function placeProps(w, rnd) {
       for (let q = 0; q < m; q++) {
         const a = rnd() * Math.PI * 2, d = rnd() * 3 * sc * P.cristaux.size;
         const x = site.x + Math.cos(a) * d, z = site.z + Math.sin(a) * d;
-        w.objects.push({ k: 'cristal', x, y: w3dHeight(w, x, z) - 0.3, z, s: P.cristaux.size * sc * (0.5 + rnd()), r: rnd() * Math.PI * 2, t: (rnd() - 0.5) * 0.7, v: rnd(), fx: P.cristaux.fx });
+        const cs = P.cristaux.size * sc * (0.5 + rnd());
+        w.objects.push({ k: 'cristal', x, y: w3dGround(w, x, z, 0.8 * cs) - 0.5 * cs, z, s: cs, r: rnd() * Math.PI * 2, t: (rnd() - 0.5) * 0.7, v: rnd(), fx: P.cristaux.fx });
       }
       if (k < 2) w.pois.push({ x: site.x, y: w3dHeight(w, site.x, site.z) + 3, z: site.z, w: 0.8, name: 'cristaux' });
     }
@@ -419,13 +438,15 @@ function placeProps(w, rnd) {
       const x2 = site.x + Math.cos(a) * len, z2 = site.z + Math.sin(a) * len;
       if (!dry(w, x2, z2, 0.5) || !inside(w, x2, z2)) continue;
       const hp = (7 + rnd() * 5) * P.chaines.size * sc;
-      w.objects.push({ k: 'chaine', x: site.x, y: w3dHeight(w, site.x, site.z), z: site.z, x2, y2: w3dHeight(w, x2, z2), z2, h: hp, sag: 0.25 + rnd() * 0.3, s: P.chaines.size * sc, fx: P.chaines.fx });
+      w.objects.push({ k: 'chaine', x: site.x, y: w3dGround(w, site.x, site.z, 0.5 * sc), z: site.z, x2, y2: w3dGround(w, x2, z2, 0.5 * sc), z2, h: hp, sag: 0.25 + rnd() * 0.3, s: P.chaines.size * sc, fx: P.chaines.fx });
     }
     const sky = Math.round(P.chaines.density * 14);
-    for (let k = 0; k < sky; k++) {
+    for (let k = 0; k < sky; k++) {  // elles descendent jusqu'au sol, scellées dans un bloc de pierre (rien ne pend dans le vide)
       const x = (rnd() - 0.5) * w.L * 0.85, z = (rnd() - 0.5) * w.L * 0.85;
-      const g = Math.max(w.water, w3dHeight(w, x, z));
-      w.objects.push({ k: 'chaineciel', x, z, y: g + (4 + rnd() * 25) * sc, top: g + (90 + rnd() * 60) * sc, s: P.chaines.size * sc * (0.8 + rnd() * 0.8), r: rnd() * Math.PI, fx: P.chaines.fx });
+      if (!dry(w, x, z, 0.5) || !freeFrom(w, x, z, 3 * sc)) continue;
+      const g = w3dGround(w, x, z, 1.2 * sc);
+      w.flat.push({ x, z, r: 2 * sc });
+      w.objects.push({ k: 'chaineciel', x, z, y: g, top: g + (90 + rnd() * 60) * sc, s: P.chaines.size * sc * (0.8 + rnd() * 0.8), r: rnd() * Math.PI, fx: P.chaines.fx });
     }
   }
 }
@@ -462,13 +483,14 @@ function placeNature(w, rnd) {
     w.objects.push(...scatter(sp, 2600, (x, z) => {
       const y = w3dHeight(w, x, z);
       const s = w3dSlope(w, x, z);
-      if (!dry(w, x, z, 1.2) || s > 0.9 || !freeFrom(w, x, z, 2)) return null;
+      if (!dry(w, x, z, 1.2) || s > 0.75 || !freeFrom(w, x, z, 2)) return null;
       const forest = fbm(nf, x / (90 * sc), z / (90 * sc), 3, 0.5);
       if (forest < 0.05 - c.trees.density * 0.35) return null;
       let best = types[0], bv = -Infinity;
       for (const t of types) { const v = TREE_LIKES[t](hn(y), s, wd(x, z)) + rnd() * 0.6; if (v > bv) { bv = v; best = t; } }
       if (c.biome === 'neige' && best !== 'sapin' && best !== 'mort' && rnd() < 0.6) return null;
-      return { k: 'arbre', t: best, x, y: y - 0.2, z, s: c.trees.size * sc * (0.7 + rnd() * 0.6), r: rnd() * Math.PI * 2, v: rnd(), fx: c.trees.fx };
+      const ts = c.trees.size * sc * (0.7 + rnd() * 0.6);
+      return { k: 'arbre', t: best, x, y: w3dGround(w, x, z, 0.7 * ts) - 0.15 * ts, z, s: ts, r: rnd() * Math.PI * 2, v: rnd(), fx: c.trees.fx };
     }));
   }
   if (c.flowers.on && c.flowers.density > 0) {
@@ -480,14 +502,15 @@ function placeNature(w, rnd) {
       if (meadow < 0.08 - c.flowers.density * 0.3) return null;
       const t = types[((Math.floor((meadow * 7 + rnd() * 0.8) * types.length) % types.length) + types.length) % types.length];  // par massifs
       const cols = FLOWER_COLORS[t];
-      return { k: 'fleur', t, x, y: w3dHeight(w, x, z) - 0.05, z, s: c.flowers.size * sc * (0.75 + rnd() * 0.5), r: rnd() * Math.PI * 2, c: cols[Math.floor(rnd() * cols.length)], fx: c.flowers.fx };
+      return { k: 'fleur', t, x, y: w3dGround(w, x, z, 0.15 * sc) - 0.05, z, s: c.flowers.size * sc * (0.75 + rnd() * 0.5), r: rnd() * Math.PI * 2, c: cols[Math.floor(rnd() * cols.length)], fx: c.flowers.fx };
     }));
   }
   if (c.grass.on && c.grass.density > 0) {
     const sp = lerp(7, 2.2, c.grass.density) * sc;
     w.objects.push(...scatter(sp, 9000, (x, z) => {
       if (!dry(w, x, z, 0.6) || w3dSlope(w, x, z) > 0.7 || hn(w3dHeight(w, x, z)) > 0.8) return null;
-      return { k: 'herbe', x, y: w3dHeight(w, x, z) - 0.05, z, s: sc * (0.6 + rnd() * 0.8), r: rnd() * Math.PI * 2, v: rnd() };
+      const [gx, gz] = w3dGrad(w, x, z);
+      return { k: 'herbe', x, y: w3dGround(w, x, z, 0.35 * sc) - 0.08, z, s: sc * (0.6 + rnd() * 0.8), r: rnd() * Math.PI * 2, v: rnd(), gx, gz };
     }));
   }
   if (c.rocks.on && c.rocks.density > 0) {
@@ -496,7 +519,9 @@ function placeNature(w, rnd) {
       const s = w3dSlope(w, x, z);
       if (w3dHeight(w, x, z) < w.water - 1 || !freeFrom(w, x, z, 1)) return null;
       if (rnd() > 0.25 + s + (w.river.length && w3dRiverDist(w, x, z) < 14 ? 0.5 : 0)) return null;
-      return { k: 'rocher', x, y: w3dHeight(w, x, z) - 0.4, z, s: c.rocks.size * sc * (0.5 + rnd() * 1.4), r: rnd() * Math.PI * 2, v: rnd(), fx: c.rocks.fx };
+      const rs = c.rocks.size * sc * (0.5 + rnd() * 1.4);
+      const [gx, gz] = w3dGrad(w, x, z);  // couché sur la pente, un tiers dans le sol
+      return { k: 'rocher', x, y: w3dHeight(w, x, z) - 0.35 * rs, z, s: rs, r: rnd() * Math.PI * 2, v: rnd(), gx, gz, fx: c.rocks.fx };
     }));
   }
   // lieux à regarder : le plus haut sommet, la rivière, un champ de fleurs
@@ -510,16 +535,18 @@ function placeNature(w, rnd) {
 function groundColors(w) {
   const { N, H } = w;
   const P = GROUND[w.cfg.biome];
+  w.palette = P;
   const col = new Float32Array(N * N * 3);
   const hmax = Math.max(...H);
   const nz = w3dPerlin(w.cfg.seed + 77);
+  const beach = clamp((hmax - w.water) * 0.025, 0.6, 2.2);  // la plage suit le relief : pas un désert de sable en plaine
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = toX(w, i), z = toX(w, j), y = H[j * N + i];
     const s = w3dSlope(w, x, z);
     const hn = clamp((y - w.water) / Math.max(1, hmax - w.water), 0, 1);
     const n = nz(x / 40, z / 40) * 0.5 + 0.5;
     let c = P[0].map((v, k) => lerp(v, P[1][k], n));
-    if (y < w.water + 2.2) c = P[2];
+    if (y < w.water + beach) c = P[2];
     else if (hn > 0.78 && w.cfg.biome !== 'desert') c = c.map((v, k) => lerp(v, P[4][k], smooth(0.78, 0.86, hn)));
     if (s > 0.55) c = c.map((v, k) => lerp(v, P[3][k], smooth(0.55, 0.95, s)));
     if (w.river.length && w3dRiverDist(w, x, z) < (w.riverWidth || 4) * 1.6) c = c.map((v, k) => lerp(v, P[5][k], 0.6));
@@ -656,17 +683,17 @@ export function w3dRoute(w, dur) {
       const x = even[k].x + (nx / nl) * sd, z = even[k].z + (nz / nl) * sd;
       if (!dry(w, x, z, 0.2)) continue;
       objs = objs === w.objects ? [...objs] : objs;
-      objs.push({ k: 'lanterne', x, y: w3dHeight(w, x, z), z, s: c.props.lanternes.size * sc, r: Math.atan2(nx, nz), fx: c.props.lanternes.fx });
+      objs.push({ k: 'lanterne', x, y: w3dGround(w, x, z, 0.3 * sc) - 0.2, z, s: c.props.lanternes.size * sc, r: Math.atan2(nx, nz), fx: c.props.lanternes.fx });
     }
   }
   // hauteur : au-dessus du relief ET des objets (jamais à travers un arbre ou une tour), lissée
   const tops = new Map();
   const tkey = (x, z) => `${Math.floor(x / 6)},${Math.floor(z / 6)}`;
   for (const o of objs) {
-    const ht = o.k === 'arbre' ? 12 * o.s : o.k === 'chateau' ? 34 * o.s : o.k === 'cachot' ? 9 * o.s : o.k === 'ruines' ? 9 * o.s : o.k === 'statue' ? 9 * o.s
+    const ht = o.k === 'arbre' ? 12 * o.s : o.k === 'chateau' ? 37 * o.s : o.k === 'cachot' ? 11 * o.s : o.k === 'ruines' ? 9 * o.s : o.k === 'statue' ? 9 * o.s
       : o.k === 'chaine' ? o.h + 1 : o.k === 'lanterne' ? 3 * o.s : o.k === 'cristal' ? 5 * o.s : 0;
     if (!ht) continue;
-    const span = o.k === 'chateau' ? Math.ceil((26 * o.s) / 6) : o.k === 'chaine' ? 0 : 1;
+    const span = o.k === 'chateau' ? Math.ceil((29 * o.s) / 6) : o.k === 'chaine' ? 0 : 1;
     for (let dz = -span; dz <= span; dz++) for (let dx = -span; dx <= span; dx++) {
       const k = `${Math.floor(o.x / 6) + dx},${Math.floor(o.z / 6) + dz}`;
       tops.set(k, Math.max(tops.get(k) || -Infinity, o.y + ht));

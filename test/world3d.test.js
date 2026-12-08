@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { w3dWorld, w3dRoute, w3dCam, w3dHeight, w3dSlope, w3dRiverDist, w3dClean, w3dGrade, w3dPerlin,
+import { w3dWorld, w3dRoute, w3dCam, w3dHeight, w3dGround, w3dSlope, w3dRiverDist, w3dClean, w3dGrade, w3dPerlin,
   W3D_BIOMES, W3D_CAMS, W3D_GRADES } from '../src/core/world3d.js';
 
 const ALL = { chateau: { on: true }, cachot: { on: true }, chaines: { on: true }, ruines: { on: true }, cristaux: { on: true }, lanternes: { on: true }, statues: { on: true } };
@@ -116,6 +116,36 @@ test('monde 3D : le regard tourne comme un vrai panoramique (jamais de coup de f
         assert.ok(deg < 55, `${biome}/${style} : le regard tourne à ${deg.toFixed(0)}°/s`);
       }
       prev = n;
+    }
+  }
+});
+
+test('monde 3D : rien ne flotte ni ne s’enfonce (hauteur = le maillage affiché, base posée au point le plus bas)', () => {
+  for (const biome of ['montagnes', 'collines', 'canyon', 'ile']) {
+    const w = w3dWorld({ seed: 13, biome, props: ALL, terrain: { river: true }, trees: { density: 0.9 }, rocks: { on: true, density: 0.8 } });
+    const N = w.N;
+    // au milieu d'une case, sur la diagonale du maillage : la moyenne des deux sommets de la diagonale
+    for (let k = 0; k < 50; k++) {
+      const i = 3 + ((k * 37) % (N - 6)), j = 3 + ((k * 53) % (N - 6));
+      const x = ((i + 0.5) / (N - 1) - 0.5) * w.L, z = ((j + 0.5) / (N - 1) - 0.5) * w.L;
+      const want = (w.H[j * N + i + 1] + w.H[(j + 1) * N + i]) / 2;
+      assert.ok(Math.abs(w3dHeight(w, x, z) - want) < 1e-3, `${biome} hauteur ≠ maillage`);
+    }
+    for (const o of w.objects) {
+      if (o.k === 'arbre') assert.ok(o.y <= w3dGround(w, o.x, o.z, 0.7 * o.s) + 1e-6, `${biome} arbre en l'air`);
+      if (o.k === 'arbre') assert.ok(o.y > w3dGround(w, o.x, o.z, 0.7 * o.s) - 0.5 * o.s, `${biome} arbre enterré`);
+      if (o.k === 'rocher') { const g = w3dHeight(w, o.x, o.z); assert.ok(o.y < g && o.y > g - o.s, `${biome} rocher mal posé`); }
+      if (o.k === 'cristal' || o.k === 'fleur' || o.k === 'herbe') assert.ok(o.y <= w3dHeight(w, o.x, o.z), `${biome} ${o.k} en l'air`);
+      if (o.k === 'chaineciel') assert.ok(Math.abs(o.y - w3dGround(w, o.x, o.z, 1.2 * (w.L / 480))) < 1e-6 && o.top > o.y + 50, `${biome} chaîne qui pend dans le vide`);
+      if (o.k === 'chateau' || o.k === 'ruines' || o.k === 'cachot' || o.k === 'statue') {
+        // le sol est plat sous toute l'emprise (tours d'angle du château comprises)
+        const R = { chateau: 28, ruines: 10, cachot: 10, statue: 4 }[o.k] * o.s;
+        for (let a = 0; a < 16; a++) for (const f of [0.5, 1]) {
+          const g = w3dHeight(w, o.x + Math.cos(a) * R * f, o.z + Math.sin(a) * R * f);
+          assert.ok(Math.abs(g - o.y) < 0.6, `${biome} ${o.k} : sol pas plat sous l'emprise (${(g - o.y).toFixed(2)})`);
+        }
+        if (w.river.length && o.k !== 'statue') assert.ok(w3dRiverDist(w, o.x, o.z) > R, `${biome} ${o.k} sur la rivière`);
+      }
     }
   }
 });

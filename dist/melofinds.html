@@ -1360,7 +1360,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 08/12/2026 à 10:13</p>
+    <p class="build-stamp">Version du 08/12/2026 à 12:21</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -5291,7 +5291,7 @@ function w3dClean(c) {
 }
 
 // ---------- le terrain
-const W3D_N = 129;
+const W3D_N = 193;
 function w3dWorld(cfg) {
   cfg = w3dClean(cfg);
   const T = cfg.terrain;
@@ -5330,11 +5330,25 @@ function w3dWorld(cfg) {
 const idx = (w, i, j) => clamp(j, 0, w.N - 1) * w.N + clamp(i, 0, w.N - 1);
 const toI = (w, x) => (x / w.L + 0.5) * (w.N - 1);
 const toX = (w, i) => (i / (w.N - 1) - 0.5) * w.L;
+// hauteur du sol, exactement comme le maillage affiché (deux triangles par case, diagonale (i+1,j)–(i,j+1)) :
+// ce qui est posé dessus touche vraiment le sol, ni enfoncé ni en l'air
 function w3dHeight(w, x, z) {
   const fi = clamp(toI(w, x), 0, w.N - 1.001), fj = clamp(toI(w, z), 0, w.N - 1.001);
   const i = Math.floor(fi), j = Math.floor(fj), a = fi - i, b = fj - j;
   const H = w.H, N = w.N;
-  return lerp(lerp(H[j * N + i], H[j * N + i + 1], a), lerp(H[(j + 1) * N + i], H[(j + 1) * N + i + 1], a), b);
+  const h00 = H[j * N + i], h10 = H[j * N + i + 1], h01 = H[(j + 1) * N + i], h11 = H[(j + 1) * N + i + 1];
+  return a + b <= 1 ? h00 + a * (h10 - h00) + b * (h01 - h00) : h11 + (1 - a) * (h01 - h11) + (1 - b) * (h10 - h11);
+}
+// le point le plus bas sous une emprise de rayon r : la base d'un objet posé là ne flotte nulle part
+function w3dGround(w, x, z, r) {
+  let g = w3dHeight(w, x, z);
+  if (r > 0) for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; g = Math.min(g, w3dHeight(w, x + Math.cos(a) * r, z + Math.sin(a) * r)); }
+  return g;
+}
+// pente locale (dérivées), pour coucher un rocher ou une fleur sur le terrain
+function w3dGrad(w, x, z) {
+  const d = w.cell * 0.75;
+  return [(w3dHeight(w, x + d, z) - w3dHeight(w, x - d, z)) / (2 * d), (w3dHeight(w, x, z + d) - w3dHeight(w, x, z - d)) / (2 * d)];
 }
 // pente (0 = plat, 1 = 45°)
 function w3dSlope(w, x, z) {
@@ -5348,7 +5362,7 @@ function w3dRiverDist(w, x, z) {
   if (!w.rdist) {  // carte des distances à la rivière, calculée une fois
     const N = w.N, D = new Float32Array(N * N).fill(Infinity);
     const r = w.river, step = Math.max(1, Math.floor(r.length / 400));
-    const near = Math.max(30, (w.riverWidth || 4) * 8);
+    const near = Math.max(45, (w.riverWidth || 4) * 8);
     const rc = Math.ceil(near / w.cell);
     for (let k = 0; k < r.length; k += step) {
       const ci = Math.round(toI(w, r[k].x)), cj = Math.round(toI(w, r[k].z));
@@ -5463,11 +5477,15 @@ function astar(N, start, goal, cost) {
 // ---------- le décor : chaque objet à un endroit qui lui va
 function dry(w, x, z, margin = 1) { return w3dHeight(w, x, z) > w.water + margin && (!w.river.length || w3dRiverDist(w, x, z) > (w.riverWidth || 4) * 1.3); }
 function inside(w, x, z, m = 0.06) { const e = w.L * (0.5 - m); return Math.abs(x) < e && Math.abs(z) < e; }
-function freeFrom(w, x, z, r) { for (const f of w.flat) if (Math.hypot(f.x - x, f.z - z) < f.r + r) return false; return true; }
+function clearOfRiver(w, x, z, r) { return !w.river.length || w3dRiverDist(w, x, z) > r + (w.riverWidth || 4) * 1.5; }
+// ro : rayon extérieur d'un terrassement (fondu compris) ; deux terrassements ne se recouvrent jamais
+function freeFrom(w, x, z, r, ro = 0) { for (const f of w.flat) if (Math.hypot(f.x - x, f.z - z) < (ro ? (f.ro || f.r) + ro : f.r + r)) return false; return true; }
+const outer = (w, r) => r * 1.6 + w.cell * 1.5;
 // aplanit le sol sous un bâtiment (fondu sur les bords)
 function flatten(w, x, z, r) {
   const ci = Math.round(toI(w, x)), cj = Math.round(toI(w, z));
-  const rc = Math.ceil((r * 1.6) / w.cell);
+  const r0 = r + w.cell * 1.5;  // tout à fait plat jusqu'au bord de l'emprise, même entre deux sommets du maillage
+  const rc = Math.ceil((r0 + r * 0.6) / w.cell);
   let s = 0, n = 0;
   for (let dj = -rc; dj <= rc; dj++) for (let di = -rc; di <= rc; di++) { const d = Math.hypot(di, dj) * w.cell; if (d <= r) { s += w.H[idx(w, ci + di, cj + dj)]; n++; } }
   const y = n ? s / n : w3dHeight(w, x, z);
@@ -5475,7 +5493,7 @@ function flatten(w, x, z, r) {
     const i = ci + di, j = cj + dj;
     if (i < 0 || j < 0 || i >= w.N || j >= w.N) continue;
     const d = Math.hypot(di, dj) * w.cell;
-    const k = 1 - smooth(r, r * 1.6, d);
+    const k = 1 - smooth(r0, r0 + r * 0.6, d);
     w.H[j * w.N + i] = lerp(w.H[j * w.N + i], y, k);
   }
   return y;
@@ -5495,19 +5513,19 @@ function placeProps(w, rnd) {
   const hmax = Math.max(...w.H), hmin = w.water;
   const hn = (x, z) => (w3dHeight(w, x, z) - hmin) / Math.max(1, hmax - hmin);
   if (P.chateau.on) {  // sur une hauteur assez plate, loin du bord, au sec
-    const r = 22 * P.chateau.size * sc;
-    const site = bestSite(w, rnd, 500, (x, z) => (inside(w, x, z, 0.12) && dry(w, x, z, 3) ? hn(x, z) * 2 - w3dSlope(w, x, z) * 3 - (Math.hypot(x, z) / w.L) * 0.6 : -Infinity));
+    const r = 30 * P.chateau.size * sc;  // tours d'angle comprises (17·√2 + 4)
+    const site = bestSite(w, rnd, 500, (x, z) => (inside(w, x, z, 0.12) && dry(w, x, z, 3) && clearOfRiver(w, x, z, r) ? hn(x, z) * 2 - w3dSlope(w, x, z) * 3 - (Math.hypot(x, z) / w.L) * 0.6 : -Infinity));
     if (site) {
       const y = flatten(w, site.x, site.z, r);
       w.objects.push({ k: 'chateau', x: site.x, y, z: site.z, s: P.chateau.size * sc, r: rnd() * Math.PI * 2, fx: P.chateau.fx });
-      w.flat.push({ x: site.x, z: site.z, r: r * 1.15 });
+      w.flat.push({ x: site.x, z: site.z, r: r * 1.05, ro: outer(w, r) });
       w.pois.push({ x: site.x, y: y + 18 * P.chateau.size * sc, z: site.z, w: 3, name: 'chateau' });
     }
   }
   if (P.cachot.on) {  // creusé dans un flanc de colline, l'entrée vers la pente
-    const r = 9 * P.cachot.size * sc;
+    const r = 11 * P.cachot.size * sc;
     const site = bestSite(w, rnd, 500, (x, z) => {
-      if (!inside(w, x, z, 0.1) || !dry(w, x, z, 2) || !freeFrom(w, x, z, r)) return -Infinity;
+      if (!inside(w, x, z, 0.1) || !dry(w, x, z, 2) || !freeFrom(w, x, z, r, outer(w, r)) || !clearOfRiver(w, x, z, r)) return -Infinity;
       const s = w3dSlope(w, x, z);
       return -Math.abs(s - 0.45) * 3 + hn(x, z) * 0.5 + (w.objects[0] ? -Math.abs(Math.hypot(x - w.objects[0].x, z - w.objects[0].z) - w.L * 0.18) / w.L : 0);
     });
@@ -5515,32 +5533,32 @@ function placeProps(w, rnd) {
       const d = w.cell;
       const gx = w3dHeight(w, site.x + d, site.z) - w3dHeight(w, site.x - d, site.z);
       const gz = w3dHeight(w, site.x, site.z + d) - w3dHeight(w, site.x, site.z - d);
-      const y = flatten(w, site.x, site.z, r * 0.8);
+      const y = flatten(w, site.x, site.z, r);
       w.objects.push({ k: 'cachot', x: site.x, y, z: site.z, s: P.cachot.size * sc, r: Math.atan2(-gx, -gz), fx: P.cachot.fx });
-      w.flat.push({ x: site.x, z: site.z, r });
+      w.flat.push({ x: site.x, z: site.z, r, ro: outer(w, r) });
       w.pois.push({ x: site.x, y: y + 4 * sc, z: site.z, w: 2, name: 'cachot' });
     }
   }
   if (P.ruines.on) {
     const n = 1 + Math.round(P.ruines.density * 6);
     for (let k = 0; k < n; k++) {
-      const r = 10 * P.ruines.size * sc;
-      const site = bestSite(w, rnd, 120, (x, z) => (inside(w, x, z) && dry(w, x, z, 1.5) && freeFrom(w, x, z, r) ? -w3dSlope(w, x, z) * 4 + rnd() : -Infinity));
+      const r = 11 * P.ruines.size * sc;
+      const site = bestSite(w, rnd, 120, (x, z) => (inside(w, x, z) && dry(w, x, z, 1.5) && freeFrom(w, x, z, r, outer(w, r)) && clearOfRiver(w, x, z, r) ? -w3dSlope(w, x, z) * 4 + rnd() : -Infinity));
       if (!site) continue;
-      const y = flatten(w, site.x, site.z, r * 0.8);
+      const y = flatten(w, site.x, site.z, r);
       w.objects.push({ k: 'ruines', x: site.x, y, z: site.z, s: P.ruines.size * sc, r: rnd() * Math.PI * 2, v: rnd(), fx: P.ruines.fx });
-      w.flat.push({ x: site.x, z: site.z, r });
+      w.flat.push({ x: site.x, z: site.z, r, ro: outer(w, r) });
       if (k < 2) w.pois.push({ x: site.x, y: y + 4 * sc, z: site.z, w: 1, name: 'ruines' });
     }
   }
   if (P.statues.on) {
     const n = 1 + Math.round(P.statues.density * 5);
     for (let k = 0; k < n; k++) {
-      const site = bestSite(w, rnd, 80, (x, z) => (inside(w, x, z) && dry(w, x, z, 1.5) && freeFrom(w, x, z, 4 * sc) ? -w3dSlope(w, x, z) * 3 + hn(x, z) + rnd() : -Infinity));
+      const site = bestSite(w, rnd, 80, (x, z) => (inside(w, x, z) && dry(w, x, z, 1.5) && freeFrom(w, x, z, 4.5 * P.statues.size * sc, outer(w, 4.5 * P.statues.size * sc)) && clearOfRiver(w, x, z, 5 * sc) ? -w3dSlope(w, x, z) * 3 + hn(x, z) + rnd() : -Infinity));
       if (!site) continue;
-      const y = flatten(w, site.x, site.z, 4 * P.statues.size * sc);
+      const y = flatten(w, site.x, site.z, 4.5 * P.statues.size * sc);
       w.objects.push({ k: 'statue', x: site.x, y, z: site.z, s: P.statues.size * sc, r: rnd() * Math.PI * 2, v: rnd(), fx: P.statues.fx });
-      w.flat.push({ x: site.x, z: site.z, r: 4 * P.statues.size * sc });
+      w.flat.push({ x: site.x, z: site.z, r: 4.5 * P.statues.size * sc, ro: outer(w, 4.5 * P.statues.size * sc) });
       if (k === 0) w.pois.push({ x: site.x, y: y + 6 * sc, z: site.z, w: 1, name: 'statue' });
     }
   }
@@ -5553,7 +5571,8 @@ function placeProps(w, rnd) {
       for (let q = 0; q < m; q++) {
         const a = rnd() * Math.PI * 2, d = rnd() * 3 * sc * P.cristaux.size;
         const x = site.x + Math.cos(a) * d, z = site.z + Math.sin(a) * d;
-        w.objects.push({ k: 'cristal', x, y: w3dHeight(w, x, z) - 0.3, z, s: P.cristaux.size * sc * (0.5 + rnd()), r: rnd() * Math.PI * 2, t: (rnd() - 0.5) * 0.7, v: rnd(), fx: P.cristaux.fx });
+        const cs = P.cristaux.size * sc * (0.5 + rnd());
+        w.objects.push({ k: 'cristal', x, y: w3dGround(w, x, z, 0.8 * cs) - 0.5 * cs, z, s: cs, r: rnd() * Math.PI * 2, t: (rnd() - 0.5) * 0.7, v: rnd(), fx: P.cristaux.fx });
       }
       if (k < 2) w.pois.push({ x: site.x, y: w3dHeight(w, site.x, site.z) + 3, z: site.z, w: 0.8, name: 'cristaux' });
     }
@@ -5567,13 +5586,15 @@ function placeProps(w, rnd) {
       const x2 = site.x + Math.cos(a) * len, z2 = site.z + Math.sin(a) * len;
       if (!dry(w, x2, z2, 0.5) || !inside(w, x2, z2)) continue;
       const hp = (7 + rnd() * 5) * P.chaines.size * sc;
-      w.objects.push({ k: 'chaine', x: site.x, y: w3dHeight(w, site.x, site.z), z: site.z, x2, y2: w3dHeight(w, x2, z2), z2, h: hp, sag: 0.25 + rnd() * 0.3, s: P.chaines.size * sc, fx: P.chaines.fx });
+      w.objects.push({ k: 'chaine', x: site.x, y: w3dGround(w, site.x, site.z, 0.5 * sc), z: site.z, x2, y2: w3dGround(w, x2, z2, 0.5 * sc), z2, h: hp, sag: 0.25 + rnd() * 0.3, s: P.chaines.size * sc, fx: P.chaines.fx });
     }
     const sky = Math.round(P.chaines.density * 14);
-    for (let k = 0; k < sky; k++) {
+    for (let k = 0; k < sky; k++) {  // elles descendent jusqu'au sol, scellées dans un bloc de pierre (rien ne pend dans le vide)
       const x = (rnd() - 0.5) * w.L * 0.85, z = (rnd() - 0.5) * w.L * 0.85;
-      const g = Math.max(w.water, w3dHeight(w, x, z));
-      w.objects.push({ k: 'chaineciel', x, z, y: g + (4 + rnd() * 25) * sc, top: g + (90 + rnd() * 60) * sc, s: P.chaines.size * sc * (0.8 + rnd() * 0.8), r: rnd() * Math.PI, fx: P.chaines.fx });
+      if (!dry(w, x, z, 0.5) || !freeFrom(w, x, z, 3 * sc)) continue;
+      const g = w3dGround(w, x, z, 1.2 * sc);
+      w.flat.push({ x, z, r: 2 * sc });
+      w.objects.push({ k: 'chaineciel', x, z, y: g, top: g + (90 + rnd() * 60) * sc, s: P.chaines.size * sc * (0.8 + rnd() * 0.8), r: rnd() * Math.PI, fx: P.chaines.fx });
     }
   }
 }
@@ -5610,13 +5631,14 @@ function placeNature(w, rnd) {
     w.objects.push(...scatter(sp, 2600, (x, z) => {
       const y = w3dHeight(w, x, z);
       const s = w3dSlope(w, x, z);
-      if (!dry(w, x, z, 1.2) || s > 0.9 || !freeFrom(w, x, z, 2)) return null;
+      if (!dry(w, x, z, 1.2) || s > 0.75 || !freeFrom(w, x, z, 2)) return null;
       const forest = fbm(nf, x / (90 * sc), z / (90 * sc), 3, 0.5);
       if (forest < 0.05 - c.trees.density * 0.35) return null;
       let best = types[0], bv = -Infinity;
       for (const t of types) { const v = TREE_LIKES[t](hn(y), s, wd(x, z)) + rnd() * 0.6; if (v > bv) { bv = v; best = t; } }
       if (c.biome === 'neige' && best !== 'sapin' && best !== 'mort' && rnd() < 0.6) return null;
-      return { k: 'arbre', t: best, x, y: y - 0.2, z, s: c.trees.size * sc * (0.7 + rnd() * 0.6), r: rnd() * Math.PI * 2, v: rnd(), fx: c.trees.fx };
+      const ts = c.trees.size * sc * (0.7 + rnd() * 0.6);
+      return { k: 'arbre', t: best, x, y: w3dGround(w, x, z, 0.7 * ts) - 0.15 * ts, z, s: ts, r: rnd() * Math.PI * 2, v: rnd(), fx: c.trees.fx };
     }));
   }
   if (c.flowers.on && c.flowers.density > 0) {
@@ -5628,14 +5650,15 @@ function placeNature(w, rnd) {
       if (meadow < 0.08 - c.flowers.density * 0.3) return null;
       const t = types[((Math.floor((meadow * 7 + rnd() * 0.8) * types.length) % types.length) + types.length) % types.length];  // par massifs
       const cols = FLOWER_COLORS[t];
-      return { k: 'fleur', t, x, y: w3dHeight(w, x, z) - 0.05, z, s: c.flowers.size * sc * (0.75 + rnd() * 0.5), r: rnd() * Math.PI * 2, c: cols[Math.floor(rnd() * cols.length)], fx: c.flowers.fx };
+      return { k: 'fleur', t, x, y: w3dGround(w, x, z, 0.15 * sc) - 0.05, z, s: c.flowers.size * sc * (0.75 + rnd() * 0.5), r: rnd() * Math.PI * 2, c: cols[Math.floor(rnd() * cols.length)], fx: c.flowers.fx };
     }));
   }
   if (c.grass.on && c.grass.density > 0) {
     const sp = lerp(7, 2.2, c.grass.density) * sc;
     w.objects.push(...scatter(sp, 9000, (x, z) => {
       if (!dry(w, x, z, 0.6) || w3dSlope(w, x, z) > 0.7 || hn(w3dHeight(w, x, z)) > 0.8) return null;
-      return { k: 'herbe', x, y: w3dHeight(w, x, z) - 0.05, z, s: sc * (0.6 + rnd() * 0.8), r: rnd() * Math.PI * 2, v: rnd() };
+      const [gx, gz] = w3dGrad(w, x, z);
+      return { k: 'herbe', x, y: w3dGround(w, x, z, 0.35 * sc) - 0.08, z, s: sc * (0.6 + rnd() * 0.8), r: rnd() * Math.PI * 2, v: rnd(), gx, gz };
     }));
   }
   if (c.rocks.on && c.rocks.density > 0) {
@@ -5644,7 +5667,9 @@ function placeNature(w, rnd) {
       const s = w3dSlope(w, x, z);
       if (w3dHeight(w, x, z) < w.water - 1 || !freeFrom(w, x, z, 1)) return null;
       if (rnd() > 0.25 + s + (w.river.length && w3dRiverDist(w, x, z) < 14 ? 0.5 : 0)) return null;
-      return { k: 'rocher', x, y: w3dHeight(w, x, z) - 0.4, z, s: c.rocks.size * sc * (0.5 + rnd() * 1.4), r: rnd() * Math.PI * 2, v: rnd(), fx: c.rocks.fx };
+      const rs = c.rocks.size * sc * (0.5 + rnd() * 1.4);
+      const [gx, gz] = w3dGrad(w, x, z);  // couché sur la pente, un tiers dans le sol
+      return { k: 'rocher', x, y: w3dHeight(w, x, z) - 0.35 * rs, z, s: rs, r: rnd() * Math.PI * 2, v: rnd(), gx, gz, fx: c.rocks.fx };
     }));
   }
   // lieux à regarder : le plus haut sommet, la rivière, un champ de fleurs
@@ -5658,16 +5683,18 @@ function placeNature(w, rnd) {
 function groundColors(w) {
   const { N, H } = w;
   const P = GROUND[w.cfg.biome];
+  w.palette = P;
   const col = new Float32Array(N * N * 3);
   const hmax = Math.max(...H);
   const nz = w3dPerlin(w.cfg.seed + 77);
+  const beach = clamp((hmax - w.water) * 0.025, 0.6, 2.2);  // la plage suit le relief : pas un désert de sable en plaine
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = toX(w, i), z = toX(w, j), y = H[j * N + i];
     const s = w3dSlope(w, x, z);
     const hn = clamp((y - w.water) / Math.max(1, hmax - w.water), 0, 1);
     const n = nz(x / 40, z / 40) * 0.5 + 0.5;
     let c = P[0].map((v, k) => lerp(v, P[1][k], n));
-    if (y < w.water + 2.2) c = P[2];
+    if (y < w.water + beach) c = P[2];
     else if (hn > 0.78 && w.cfg.biome !== 'desert') c = c.map((v, k) => lerp(v, P[4][k], smooth(0.78, 0.86, hn)));
     if (s > 0.55) c = c.map((v, k) => lerp(v, P[3][k], smooth(0.55, 0.95, s)));
     if (w.river.length && w3dRiverDist(w, x, z) < (w.riverWidth || 4) * 1.6) c = c.map((v, k) => lerp(v, P[5][k], 0.6));
@@ -5804,17 +5831,17 @@ function w3dRoute(w, dur) {
       const x = even[k].x + (nx / nl) * sd, z = even[k].z + (nz / nl) * sd;
       if (!dry(w, x, z, 0.2)) continue;
       objs = objs === w.objects ? [...objs] : objs;
-      objs.push({ k: 'lanterne', x, y: w3dHeight(w, x, z), z, s: c.props.lanternes.size * sc, r: Math.atan2(nx, nz), fx: c.props.lanternes.fx });
+      objs.push({ k: 'lanterne', x, y: w3dGround(w, x, z, 0.3 * sc) - 0.2, z, s: c.props.lanternes.size * sc, r: Math.atan2(nx, nz), fx: c.props.lanternes.fx });
     }
   }
   // hauteur : au-dessus du relief ET des objets (jamais à travers un arbre ou une tour), lissée
   const tops = new Map();
   const tkey = (x, z) => `${Math.floor(x / 6)},${Math.floor(z / 6)}`;
   for (const o of objs) {
-    const ht = o.k === 'arbre' ? 12 * o.s : o.k === 'chateau' ? 34 * o.s : o.k === 'cachot' ? 9 * o.s : o.k === 'ruines' ? 9 * o.s : o.k === 'statue' ? 9 * o.s
+    const ht = o.k === 'arbre' ? 12 * o.s : o.k === 'chateau' ? 37 * o.s : o.k === 'cachot' ? 11 * o.s : o.k === 'ruines' ? 9 * o.s : o.k === 'statue' ? 9 * o.s
       : o.k === 'chaine' ? o.h + 1 : o.k === 'lanterne' ? 3 * o.s : o.k === 'cristal' ? 5 * o.s : 0;
     if (!ht) continue;
-    const span = o.k === 'chateau' ? Math.ceil((26 * o.s) / 6) : o.k === 'chaine' ? 0 : 1;
+    const span = o.k === 'chateau' ? Math.ceil((29 * o.s) / 6) : o.k === 'chaine' ? 0 : 1;
     for (let dz = -span; dz <= span; dz++) for (let dx = -span; dx <= span; dx++) {
       const k = `${Math.floor(o.x / 6) + dx},${Math.floor(o.z / 6) + dz}`;
       tops.set(k, Math.max(tops.get(k) || -Infinity, o.y + ht));
@@ -13692,25 +13719,86 @@ async function w3Three() { if (!W3T) W3T = await import(W3_LIB); return W3T; }
 
 // Ciels : haut, horizon, soleil (couleur, hauteur 0..1), lumière, brouillard (portée × taille du monde)
 const W3_SKY = {
-  jour: { top: 0x3f86d8, hor: 0xcfe5f4, sun: 0xfff3d6, el: 0.75, sunI: 2.6, hemi: 1.15, gnd: 0x5d6b48, fog: 0.9, stars: 0 },
-  aube: { top: 0x4a5b8e, hor: 0xf4b483, sun: 0xffc08a, el: 0.18, sunI: 2.0, hemi: 0.85, gnd: 0x4b4a52, fog: 0.75, stars: 0.2 },
-  coucher: { top: 0x2a2b5c, hor: 0xff7a48, sun: 0xff9a5a, el: 0.07, sunI: 1.9, hemi: 0.95, gnd: 0x3d3340, fog: 0.75, stars: 0.3 },
-  nuit: { top: 0x050a1c, hor: 0x1d2b4d, sun: 0xa8bcff, el: 0.6, sunI: 0.7, hemi: 0.7, gnd: 0x0b0d14, fog: 0.7, stars: 1 },
-  brume: { top: 0x98a3ab, hor: 0xc9ced1, sun: 0xffffff, el: 0.6, sunI: 1.1, hemi: 1.2, gnd: 0x6f7468, fog: 0.45, stars: 0 },
-  orage: { top: 0x1d2027, hor: 0x454a54, sun: 0xb8c4d8, el: 0.6, sunI: 0.8, hemi: 0.7, gnd: 0x24262b, fog: 0.55, stars: 0 },
+  jour: { top: 0x3f86d8, hor: 0xcfe5f4, sun: 0xfff3d6, el: 0.75, sunI: 2.6, hemi: 1.15, gnd: 0x5d6b48, fog: 0.9, stars: 0, cl: 0.42, clc: 0xffffff, cls: 0x9fabbb },
+  aube: { top: 0x4a5b8e, hor: 0xf4b483, sun: 0xffc08a, el: 0.18, sunI: 2.0, hemi: 0.85, gnd: 0x4b4a52, fog: 0.75, stars: 0.2, cl: 0.5, clc: 0xffd6bd, cls: 0x6d6a8c },
+  coucher: { top: 0x2a2b5c, hor: 0xff7a48, sun: 0xff9a5a, el: 0.07, sunI: 1.9, hemi: 0.95, gnd: 0x3d3340, fog: 0.75, stars: 0.3, cl: 0.52, clc: 0xffa26e, cls: 0x4b3a5c },
+  nuit: { top: 0x050a1c, hor: 0x1d2b4d, sun: 0xa8bcff, el: 0.6, sunI: 0.7, hemi: 0.7, gnd: 0x0b0d14, fog: 0.7, stars: 1, cl: 0.32, clc: 0x27324d, cls: 0x0b1020 },
+  brume: { top: 0x98a3ab, hor: 0xc9ced1, sun: 0xffffff, el: 0.6, sunI: 1.1, hemi: 1.2, gnd: 0x6f7468, fog: 0.45, stars: 0, cl: 0.75, clc: 0xe2e5e7, cls: 0xa3a9ad },
+  orage: { top: 0x1d2027, hor: 0x454a54, sun: 0xb8c4d8, el: 0.6, sunI: 0.8, hemi: 0.7, gnd: 0x24262b, fog: 0.55, stars: 0, cl: 0.95, clc: 0x6b7282, cls: 0x1c1f26 },
 };
 
-// --- géométries basses en polygones, fusionnées avec leurs couleurs
+// --- les modèles : géométries procédurales fusionnées, couleurs par sommet (ombrage d'occlusion,
+// écorce, mousse, neige), normales lissées là où il faut. Rien n'est chargé : tout est calculé ici.
+const w3Hex = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
+const w3C01 = (v) => Math.max(0, Math.min(1, v));
+const w3Mix = (a, b, t) => a.map((v, k) => v + (b[k] - v) * t);
+// bruit de valeur 3D (0..1), pour déformer les rochers et le feuillage et salir les couleurs
+function w3N3(x, y, z, sd = 0) {
+  const h = (i, j, k) => { const n = Math.sin(i * 127.1 + j * 311.7 + k * 74.7 + sd * 19.19) * 43758.5453; return n - Math.floor(n); };
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const f = (t) => t * t * (3 - 2 * t);
+  const fx = f(x - xi), fy = f(y - yi), fz = f(z - zi);
+  const l = (a, b, t) => a + (b - a) * t;
+  return l(l(l(h(xi, yi, zi), h(xi + 1, yi, zi), fx), l(h(xi, yi + 1, zi), h(xi + 1, yi + 1, zi), fx), fy),
+    l(l(h(xi, yi, zi + 1), h(xi + 1, yi, zi + 1), fx), l(h(xi, yi + 1, zi + 1), h(xi + 1, yi + 1, zi + 1), fx), fy), fz);
+}
+// bosselle une forme centrée sur l'origine (même position = même déplacement : pas de fissure entre faces)
+function w3Bump(g, amp, freq, sd) {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const n = w3N3(x * freq, y * freq, z * freq, sd) * 0.65 + w3N3(x * freq * 2.7, y * freq * 2.7, z * freq * 2.7, sd + 5) * 0.35;
+    const d = 1 + (n - 0.5) * 2 * amp;
+    p.setXYZ(i, x * d, y * d, z * d);
+  }
+  return g;
+}
+// normales lissées sur une géométrie sans index (les sommets au même endroit partagent leur normale)
+function w3Smooth(g) {
+  const p = g.attributes.position, n = p.count;
+  const acc = new Map(), keys = new Array(n);
+  const key = (i) => `${Math.round(p.getX(i) * 1e3)}|${Math.round(p.getY(i) * 1e3)}|${Math.round(p.getZ(i) * 1e3)}`;
+  for (let i = 0; i + 2 < n; i += 3) {
+    const ax = p.getX(i), ay = p.getY(i), az = p.getZ(i);
+    const ux = p.getX(i + 1) - ax, uy = p.getY(i + 1) - ay, uz = p.getZ(i + 1) - az;
+    const vx = p.getX(i + 2) - ax, vy = p.getY(i + 2) - ay, vz = p.getZ(i + 2) - az;
+    const fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx;
+    for (let k = 0; k < 3; k++) {
+      const kk = key(i + k);
+      keys[i + k] = kk;
+      let v = acc.get(kk);
+      if (!v) { v = [0, 0, 0]; acc.set(kk, v); }
+      v[0] += fx; v[1] += fy; v[2] += fz;
+    }
+  }
+  const nor = g.attributes.normal;
+  for (let i = 0; i < n; i++) { const v = acc.get(keys[i]); const l = Math.hypot(v[0], v[1], v[2]) || 1; nor.setXYZ(i, v[0] / l, v[1] / l, v[2] / l); }
+  return g;
+}
+// parts : [géométrie, couleur (hex) ou fonction (x, y, z, nx, ny, nz) → [r, g, b] sRGB, { smooth }]
 function w3Merge(T, parts) {
   let n = 0;
-  const geos = parts.map(([g, color]) => { const ng = g.index ? g.toNonIndexed() : g; ng.computeVertexNormals(); n += ng.attributes.position.count; return [ng, new T.Color(color)]; });
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  const geos = parts.map(([g, color, o = {}]) => {
+    const ng = g.index ? g.toNonIndexed() : g;
+    if (ng !== g) g.dispose();
+    ng.computeVertexNormals();
+    if (o.smooth) w3Smooth(ng);
+    n += ng.attributes.position.count;
+    return [ng, color, o.mason ? 1 : 0];
+  });
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), mas = new Float32Array(n);
+  let anyMas = false;
+  const c = new T.Color();
   let o = 0;
-  for (const [g, c] of geos) {
+  for (const [g, color, ms] of geos) {
     const p = g.attributes.position, q = g.attributes.normal;
+    if (ms) { mas.fill(1, o, o + p.count); anyMas = true; }
+    if (typeof color !== 'function') c.set(color);
     for (let i = 0; i < p.count; i++) {
-      pos.set([p.getX(i), p.getY(i), p.getZ(i)], (o + i) * 3);
-      nor.set([q.getX(i), q.getY(i), q.getZ(i)], (o + i) * 3);
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), nx = q.getX(i), ny = q.getY(i), nz = q.getZ(i);
+      pos.set([x, y, z], (o + i) * 3);
+      nor.set([nx, ny, nz], (o + i) * 3);
+      if (typeof color === 'function') { const rgb = color(x, y, z, nx, ny, nz); c.setRGB(w3C01(rgb[0]), w3C01(rgb[1]), w3C01(rgb[2]), T.SRGBColorSpace); }
       col.set([c.r, c.g, c.b], (o + i) * 3);
     }
     o += p.count;
@@ -13720,111 +13808,507 @@ function w3Merge(T, parts) {
   out.setAttribute('position', new T.BufferAttribute(pos, 3));
   out.setAttribute('normal', new T.BufferAttribute(nor, 3));
   out.setAttribute('color', new T.BufferAttribute(col, 3));
+  if (anyMas) out.setAttribute('aMason', new T.BufferAttribute(mas, 1));
+  out.computeBoundingSphere();
   return out;
 }
 const w3At = (g, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { g.scale(sx, sy, sz); g.rotateX(rx); g.rotateY(ry); g.rotateZ(rz); g.translate(x, y, z); return g; };
-function w3TreeGeo(T, type) {
-  const C = T.CylinderGeometry, K = T.ConeGeometry, I = T.IcosahedronGeometry;
-  const trunk = 0x6b4a33;
-  switch (type) {
-    case 'sapin': return w3Merge(T, [[w3At(new C(0.35, 0.5, 2.6, 6), 0, 1.3, 0), trunk], [w3At(new K(3.1, 4.6, 7), 0, 4.2, 0), 0x2c5a35], [w3At(new K(2.4, 3.9, 7), 0, 6.3, 0), 0x2f6239], [w3At(new K(1.5, 3.1, 7), 0, 8.3, 0), 0x356b3e]]);
-    case 'bouleau': return w3Merge(T, [[w3At(new C(0.24, 0.32, 7.5, 6), 0, 3.75, 0), 0xe9e5da], [w3At(new I(1.9, 0), 0, 7.7, 0, 0, 0, 0, 0.9, 1.5, 0.9), 0x92c158], [w3At(new I(1.2, 0), 0.9, 6.4, 0.3), 0x86b84f]]);
-    case 'palmier': {
-      const parts = [];
-      for (let k = 0; k < 6; k++) parts.push([w3At(new C(0.32 - k * 0.025, 0.36 - k * 0.025, 1.7, 6), k * k * 0.08, 0.85 + k * 1.6, 0, 0, 0, -k * 0.06), 0x8a6a45]);
-      for (let k = 0; k < 7; k++) { const a = (k / 7) * Math.PI * 2; parts.push([w3At(new T.BoxGeometry(0.9, 0.08, 4.4), 2.0 + Math.sin(a) * 1.8, 9.3, Math.cos(a) * 1.8, 0.45, a, 0), 0x3d8c3a]); }
-      return w3Merge(T, parts);
-    }
-    case 'cerisier': return w3Merge(T, [[w3At(new C(0.4, 0.6, 3.6, 6), 0, 1.8, 0), 0x5a3a2a], [w3At(new I(2.9, 0), 0, 5.6, 0, 0, 0, 0, 1, 0.8, 1), 0xf3a9c6], [w3At(new I(1.8, 0), 1.6, 5, 0.8), 0xf7c1d6], [w3At(new I(1.7, 0), -1.3, 5.3, -1), 0xeb97b9]]);
-    case 'mort': return w3Merge(T, [[w3At(new C(0.32, 0.55, 6, 5), 0, 3, 0), 0x6b5b4e], [w3At(new C(0.1, 0.2, 3, 4), 1, 5.5, 0, 0, 0, -0.8), 0x6b5b4e], [w3At(new C(0.1, 0.2, 2.6, 4), -0.9, 4.8, 0.3, 0.3, 0, 0.9), 0x6b5b4e], [w3At(new C(0.08, 0.15, 2, 4), 0.2, 6.6, -0.8, -0.7, 0, 0.1), 0x6b5b4e]]);
-    case 'cactus': return w3Merge(T, [[w3At(new C(0.55, 0.6, 5.5, 7), 0, 2.75, 0), 0x4f8a45], [w3At(new T.SphereGeometry(0.55, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0, 5.5, 0), 0x4f8a45], [w3At(new C(0.35, 0.35, 1.6, 6), 1.1, 2.6, 0, 0, 0, Math.PI / 2), 0x4f8a45], [w3At(new C(0.35, 0.35, 1.8, 6), 1.8, 3.3, 0), 0x55914a], [w3At(new C(0.3, 0.3, 1.4, 6), -1, 3.2, 0, 0, 0, Math.PI / 2), 0x4f8a45], [w3At(new C(0.3, 0.3, 1.4, 6), -1.6, 3.8, 0), 0x55914a]]);
-    default: return w3Merge(T, [[w3At(new C(0.5, 0.72, 4.2, 7), 0, 2.1, 0), trunk], [w3At(new I(3.5, 0), 0, 6.4, 0, 0, 0, 0, 1, 0.82, 1), 0x4c8a3a], [w3At(new I(2.4, 0), 1.9, 5.8, 0.6), 0x568f3f], [w3At(new I(2.2, 0), -1.6, 6, -1), 0x467f36]]);
-  }
+// un cylindre (branche, poteau) tendu entre deux points
+function w3Limb(T, a, b, r0, r1, seg = 6) {
+  const d = new T.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const L = d.length();
+  const g = new T.CylinderGeometry(r1, r0, L, seg, 1);
+  g.translate(0, L / 2, 0);
+  g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize()));
+  g.translate(a[0], a[1], a[2]);
+  return g;
 }
-function w3FlowerHead(T, type) {
-  switch (type) {
-    case 'tulipe': return w3At(new T.ConeGeometry(0.28, 0.55, 6, 1, true), 0, 1.0, 0, Math.PI);
-    case 'marguerite': return w3Merge(T, [[w3At(new T.CylinderGeometry(0.42, 0.42, 0.05, 10), 0, 1.0, 0, 0.3), 0xffffff], [w3At(new T.CylinderGeometry(0.14, 0.14, 0.08, 6), 0, 1.03, 0.01, 0.3), 0xf2c014]]);
-    case 'lavande': return w3At(new T.ConeGeometry(0.12, 0.9, 5), 0, 1.15, 0);
-    case 'tournesol': return w3Merge(T, [[w3At(new T.CylinderGeometry(0.7, 0.7, 0.06, 12), 0, 1.9, 0, 1.0), 0xf7c21f], [w3At(new T.CylinderGeometry(0.32, 0.32, 0.1, 8), 0, 1.92, 0.04, 1.0), 0x4a2c14]]);
-    case 'rose': return w3At(new T.IcosahedronGeometry(0.26, 0), 0, 1.0, 0);
-    default: return w3At(new T.CylinderGeometry(0.34, 0.2, 0.18, 7), 0, 0.95, 0);
-  }
-}
-function w3Castle(T) {
-  const st = 0x9c968c, st2 = 0x8a847a, roof = 0x6a2f2c, wood = 0x5a3c26;
-  const B = (w, h, d, x, y, z, c = st) => [w3At(new T.BoxGeometry(w, h, d), x, y, z), c];
+// écorce : sombre en bas (occlusion), veinée
+const w3Bark = (base, sd = 1) => (x, y, z) => { const n = w3N3(x * 4, y * 1.3, z * 4, sd); const m = (0.62 + 0.42 * n) * (0.72 + 0.28 * w3C01((y + 0.5) / 3)); return base.map((v) => v * m); };
+// feuillage : plus sombre dessous et à l'intérieur de la couronne, éclairci au soleil, taché de nuances
+const w3Leaf = (cols, y0, y1, sd = 2, snow = 0, ctr = null, rad = 1) => (x, y, z, nx, ny) => {
+  const t = w3C01((y - y0) / (y1 - y0));
+  const pick = w3N3(x * 0.6, y * 0.6, z * 0.6, sd);
+  const base = pick < 0.4 ? cols[0] : pick < 0.72 ? cols[1] : cols[2];
+  const depth = ctr ? w3C01(Math.hypot(x - ctr[0], (y - ctr[1]) * 1.2, z - ctr[2]) / rad) : 1;
+  const m = (0.55 + 0.45 * t) * (0.5 + 0.55 * depth) * (0.85 + 0.25 * Math.max(ny, 0)) * (0.85 + 0.3 * w3N3(x * 2.4, y * 2.4, z * 2.4, sd + 3));
+  const c = base.map((v) => v * m * 1.15);
+  return snow && ny > 0.35 ? w3Mix(c, [0.93, 0.95, 0.98], w3C01((ny - 0.35) * 2.2) * snow) : c;
+};
+function w3TreeGeo(T, type, v = 0, biome = '') {
+  const rnd = w3dRng(4001 + v * 7919 + type.length * 131);
+  const I = T.IcosahedronGeometry, C = T.CylinderGeometry, K = T.ConeGeometry;
+  const snow = biome === 'neige' ? 1 : 0;
   const parts = [];
+  const bark = (c) => w3Bark(w3Hex(c), v + 1);
+  const trunk = (r0, r1, h, col, lean = 0.25) => {
+    const g = new C(r1, r0, h + 1.5, 9, 5);
+    g.translate(0, (h + 1.5) / 2 - 1.5, 0);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {  // tronc légèrement tordu, pied évasé (racines)
+      const y = p.getY(i), t = w3C01(y / h);
+      const flare = 1 + 0.55 * Math.max(0, 1 - (y + 0.2) / 1.1) ** 2;
+      p.setXYZ(i, p.getX(i) * flare + Math.sin(t * 2.2 + v * 2) * lean * t, y, p.getZ(i) * flare + Math.cos(t * 1.7 + v) * lean * 0.6 * t);
+    }
+    parts.push([g, bark(col), { smooth: true }]);
+  };
+  const crown = (blobs, cols, sq = 0.85, amp = 0.2) => {
+    let y0 = Infinity, y1 = -Infinity, cx = 0, cy = 0, cz = 0, R = 0;
+    for (const [x, y, z, r] of blobs) { y0 = Math.min(y0, y - r * sq); y1 = Math.max(y1, y + r * sq); cx += x / blobs.length; cy += y / blobs.length; cz += z / blobs.length; }
+    for (const [x, y, z, r] of blobs) R = Math.max(R, Math.hypot(x - cx, y - cy, z - cz) + r);
+    for (const [x, y, z, r] of blobs) {
+      const g = w3Bump(new I(r, 1), amp, 1.3 / r, v * 3 + r);
+      g.scale(1, sq, 1);
+      g.translate(x, y, z);
+      parts.push([g, w3Leaf(cols.map(w3Hex), y0, y1, v + 2, snow, [cx, cy, cz], R * 0.85), { smooth: true }]);
+    }
+  };
+  const ring = (n, dist, y, rad, jit = 0.35) => {
+    const a0 = rnd() * Math.PI * 2;
+    return Array.from({ length: n }, (_, k) => {
+      const a = a0 + (k / n) * Math.PI * 2 + (rnd() - 0.5) * jit, d = dist * (0.85 + rnd() * 0.3);
+      return [Math.cos(a) * d, y + (rnd() - 0.5) * 1.2, Math.sin(a) * d, rad * (0.85 + rnd() * 0.3)];
+    });
+  };
+  const limbsTo = (blobs, y0, col, r = 0.22) => { for (const [x, y, z] of blobs) parts.push([w3Limb(T, [x * 0.15, y0, z * 0.15], [x * 0.7, y - 0.6, z * 0.7], r, r * 0.45, 5), bark(col)]); };
+  switch (type) {
+    case 'sapin': {
+      trunk(0.42, 0.18, 3.2, 0x5a3f2c, 0.08);
+      const tiers = 6;
+      for (let k = 0; k < tiers; k++) {
+        const t = k / (tiers - 1);
+        const rad = 3.3 * (1 - t) + 0.75, h = 2.9 - t * 1.0, y = 1.4 + k * 1.38;
+        const g = new K(rad, h, 12, 2);
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) {  // bord en dents de scie, branches qui retombent
+          const x = p.getX(i), yy = p.getY(i), z = p.getZ(i), rr = Math.hypot(x, z);
+          if (rr < 1e-3) continue;
+          const seg = Math.round((Math.atan2(z, x) / (Math.PI * 2)) * 12 + 12);
+          const lo = yy < -h / 2 + 1e-3;
+          const f = lo ? (seg % 2 ? 1.16 : 0.9) : 1;
+          p.setXYZ(i, x * f, yy - (lo ? 0.32 * rad / 3 * (seg % 2 ? 1.3 : 0.7) : 0), z * f);
+        }
+        g.translate(0, y + h / 2, 0);
+        const y0 = y - 0.5, y1 = y + h;
+        const cols = [w3Hex(0x2c5f37), w3Hex(0x336a3c), w3Hex(0x3f7a46)];
+        parts.push([g, (x, yy, z, nx, ny) => {
+          const tip = w3C01(Math.hypot(x, z) / (rad * 0.95));
+          const base = w3N3(x * 0.9, yy * 0.9, z * 0.9, v) < 0.5 ? cols[0] : cols[2];
+          const m = (0.5 + 0.45 * tip + 0.2 * w3C01((yy - y0) / (y1 - y0))) * (0.88 + 0.22 * Math.max(ny, 0)) * (0.92 + 0.15 * (k / tiers)) * (0.88 + 0.24 * w3N3(x * 1.7, yy * 1.7, z * 1.7, v + 5));
+          const c = base.map((q) => q * m);
+          return snow && ny > 0.2 ? w3Mix(c, [0.94, 0.96, 0.99], w3C01((ny - 0.2) * 2) * 0.9) : c;
+        }, { smooth: true }]);
+      }
+      parts.push([w3At(new K(0.35, 1.4, 6), 0, 1.4 + tiers * 1.38 + 0.4, 0), 0x2c5d36]);
+      break;
+    }
+    case 'bouleau': {
+      const h = 7 + rnd() * 1.2;
+      const g = new C(0.18, 0.3, h + 1.5, 9, 6);
+      g.translate(0, (h + 1.5) / 2 - 1.5, 0);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setX(i, p.getX(i) + Math.sin(y * 0.35 + v) * 0.25); }
+      parts.push([g, (x, y, z) => (w3N3(x * 5, y * 3.2, z * 5, v) > 0.7 || y < 0.25 ? [0.16, 0.15, 0.14] : [0.92, 0.9, 0.85].map((c) => c * (0.85 + 0.15 * w3N3(x * 9, y * 9, z * 9)))), { smooth: true }]);
+      const blobs = [[0.2, h - 0.2, 0, 1.3], ...ring(5, 1.3, h - 1.7, 1.05, 0.5), ...ring(3, 0.9, h - 3.2, 0.9, 0.6)];
+      limbsTo(blobs.slice(1), h - 3, 0xd8d4c8, 0.12);
+      crown(blobs, [0x7fb04a, 0x8fbf55, 0x9ccc60], 1.25, 0.24);
+      break;
+    }
+    case 'palmier': {
+      const segs = 9, H = 9.5;
+      let prev = [0, -1.2, 0];
+      for (let k = 0; k <= segs; k++) {
+        const t = k / segs, cur = [t * t * 2.6, t * H, 0];
+        if (k) parts.push([w3Limb(T, prev, cur, 0.42 - t * 0.12, 0.38 - t * 0.12, 8), k % 2 ? 0x8a6a45 : 0x75583a]);
+        prev = cur;
+      }
+      const top = prev;
+      for (let k = 0; k < 9; k++) {  // palmes : bandes courbées, pliées en V
+        const a = (k / 9) * Math.PI * 2 + rnd() * 0.3, len = 5 + rnd() * 1.2, n = 7;
+        const ps = [];
+        for (let i = 0; i <= n; i++) {
+          const u = i / n, wdt = 0.75 * Math.sin(Math.PI * Math.min(1, u * 1.15)) + 0.05;
+          const x = u * len, y = 0.9 * u - 2.4 * u * u;
+          ps.push([x, y - 0.18 * wdt, -wdt], [x, y + 0.05, 0], [x, y - 0.18 * wdt, wdt]);
+        }
+        const pos = [];
+        for (let i = 0; i < n; i++) for (const [q, r] of [[0, 1], [1, 2]]) {
+          const A = ps[i * 3 + q], B = ps[i * 3 + r], C2 = ps[(i + 1) * 3 + q], D = ps[(i + 1) * 3 + r];
+          pos.push(...A, ...C2, ...B, ...B, ...C2, ...D);
+        }
+        const g = new T.BufferGeometry();
+        g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+        g.rotateY(a);
+        g.translate(top[0], top[1], top[2]);
+        parts.push([g, (x, y) => w3Mix([0.16, 0.36, 0.14], [0.32, 0.56, 0.22], w3C01((y - top[1] + 2.5) / 3))]);
+      }
+      for (let k = 0; k < 3; k++) parts.push([w3At(new T.SphereGeometry(0.32, 7, 5), top[0] + Math.cos(k * 2.1) * 0.4, top[1] - 0.35, Math.sin(k * 2.1) * 0.4), 0x5a3d1e]);
+      break;
+    }
+    case 'cerisier': {
+      trunk(0.58, 0.3, 3.2, 0x4a2f24, 0.35);
+      const blobs = [[0, 5.4, 0, 2.2], ...ring(6, 2.7, 4.9, 1.5, 0.5), ...ring(4, 1.3, 6.4, 1.35, 0.6)];
+      limbsTo(blobs.slice(1, 7), 2.6, 0x4a2f24, 0.2);
+      crown(blobs, [0xe98fb4, 0xf2a7c3, 0xf8c3d8], 0.74, 0.32);
+      break;
+    }
+    case 'mort': {
+      trunk(0.55, 0.28, 5.2, 0x5f554c, 0.4);
+      const col = 0x5f554c;
+      for (let k = 0; k < 4; k++) {
+        const a = rnd() * Math.PI * 2 + k * 1.6, y = 2.8 + k * 0.7, L = 2.4 + rnd() * 1.2;
+        const end = [Math.cos(a) * L, y + 1.2 + rnd() * 1.4, Math.sin(a) * L];
+        parts.push([w3Limb(T, [0, y, 0], end, 0.2, 0.09, 5), bark(col)]);
+        for (let q = 0; q < 2; q++) {
+          const b = a + (q ? 0.7 : -0.6), l2 = 1.1 + rnd() * 0.8;
+          parts.push([w3Limb(T, end, [end[0] + Math.cos(b) * l2, end[1] + 0.5 + rnd() * 0.8, end[2] + Math.sin(b) * l2], 0.09, 0.03, 4), bark(col)]);
+        }
+      }
+      break;
+    }
+    case 'cactus': {
+      const green = [0.3, 0.5, 0.27];
+      const ribbed = (g) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), a = Math.atan2(z, x), f = 1 + 0.08 * Math.cos(a * 12); p.setX(i, x * f); p.setZ(i, z * f); } return g; };
+      const col = (x, y, z) => { const a = Math.atan2(z, x); return green.map((c) => c * (0.72 + 0.28 * (0.5 + 0.5 * Math.cos(a * 12))) * (0.8 + 0.2 * w3N3(x * 3, y * 3, z * 3))); };
+      const H = 5.6 + rnd();
+      parts.push([ribbed(w3At(new C(0.55, 0.62, H + 1.5, 24, 6), 0, (H + 1.5) / 2 - 1.5, 0)), col, { smooth: true }]);
+      parts.push([ribbed(w3At(new T.SphereGeometry(0.55, 24, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, H, 0)), col, { smooth: true }]);
+      for (const [sx, y, hh] of [[1, 2.2 + rnd(), 1.6 + rnd()], [-1, 3 + rnd(), 1.2 + rnd()]]) {
+        const x = sx * 1.25;
+        parts.push([w3Limb(T, [0, y, 0], [x, y + 0.2, 0], 0.34, 0.34, 12), col, { smooth: true }]);
+        parts.push([ribbed(w3At(new C(0.34, 0.36, hh, 16, 3), x, y + hh / 2, 0)), col, { smooth: true }]);
+        parts.push([ribbed(w3At(new T.SphereGeometry(0.34, 16, 4, 0, Math.PI * 2, 0, Math.PI / 2), x, y + hh, 0)), col, { smooth: true }]);
+        parts.push([w3At(new T.SphereGeometry(0.36, 12, 6), x * 0.95, y + 0.1, 0), col, { smooth: true }]);
+      }
+      break;
+    }
+    default: {  // chêne
+      trunk(0.68, 0.36, 4.2, 0x5b4130, 0.3);
+      const blobs = [[0, 6.5, 0, 2.3], ...ring(6, 2.6, 5.9, 1.55, 0.5), ...ring(4, 1.4, 7.6, 1.4, 0.6), [rnd() - 0.5, 8.6, rnd() - 0.5, 1.2]];
+      limbsTo(blobs.slice(1, 7), 3.4, 0x5b4130, 0.22);
+      crown(blobs, [0x3b6a2a, 0x4a7d31, 0x5b903b], 0.82, 0.32);
+    }
+  }
+  return w3Merge(T, parts);
+}
+// fleurs : la tête (teintée par la couleur de chaque fleur ; le cœur reste sombre) et la tige avec ses feuilles
+function w3FlowerHead(T, type) {
+  const W = 0xffffff, parts = [];
+  const petals = (n, len, wid, y, tilt, col = W, cup = 0) => {
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const g = new T.SphereGeometry(1, 4, 2);
+      g.scale(len, 0.05 + cup, wid);
+      g.translate(len * 0.9, 0, 0);
+      g.rotateZ(tilt);
+      g.rotateY(a);
+      g.translate(0, y, 0);
+      parts.push([g, col, { smooth: true }]);
+    }
+  };
+  switch (type) {
+    case 'tulipe':
+      for (let k = 0; k < 3; k++) parts.push([w3At(new T.SphereGeometry(0.2, 8, 6), Math.cos(k * 2.09) * 0.08, 1.12, Math.sin(k * 2.09) * 0.08, 0, k * 2.09, 0, 1, 1.9, 0.75), W, { smooth: true }]);
+      break;
+    case 'marguerite':
+      petals(12, 0.2, 0.06, 1.02, 0.2);
+      parts.push([w3At(new T.SphereGeometry(0.11, 8, 5), 0, 1.04, 0, 0, 0, 0, 1, 0.55, 1), 0xf2c014, { smooth: true }]);
+      break;
+    case 'lavande':
+      for (let k = 0; k < 7; k++) parts.push([w3At(new T.SphereGeometry(0.075 - k * 0.006, 6, 4), Math.sin(k) * 0.03, 0.95 + k * 0.11, Math.cos(k) * 0.03, 0, 0, 0, 1, 1.4, 1), W, { smooth: true }]);
+      break;
+    case 'tournesol':
+      petals(16, 0.28, 0.09, 1.92, 0.05);
+      parts.push([w3At(new T.CylinderGeometry(0.34, 0.3, 0.14, 14), 0, 1.93, 0), 0x3b2410]);
+      break;
+    case 'rose': {
+      const g = w3Bump(new T.IcosahedronGeometry(0.2, 1), 0.25, 6, 3);
+      g.scale(1, 0.85, 1);
+      g.translate(0, 1.04, 0);
+      parts.push([g, (x, y, z) => [1, 1, 1].map((c) => c * (0.6 + 0.4 * w3N3(x * 30, y * 30, z * 30))), { smooth: true }]);
+      break;
+    }
+    default:  // coquelicot : 4 pétales en coupe, cœur noir
+      petals(4, 0.17, 0.16, 0.98, -0.45, W, 0.02);
+      parts.push([w3At(new T.SphereGeometry(0.06, 6, 4), 0, 1.0, 0), 0x1c1712]);
+  }
+  return w3Merge(T, parts);
+}
+function w3Stem(T) {
+  const leaf = (a, y, l) => { const g = new T.SphereGeometry(1, 6, 3); g.scale(l, 0.02, l * 0.3); g.translate(l * 0.95, 0, 0); g.rotateZ(0.5); g.rotateY(a); g.translate(0, y, 0); return g; };
+  return w3Merge(T, [[w3At(new T.CylinderGeometry(0.025, 0.035, 1.2, 5), 0, 0.4, 0), 0x3f7a2c], [leaf(0.4, 0.15, 0.22), 0x447f2f, { smooth: true }], [leaf(3.3, 0.32, 0.18), 0x3d7529, { smooth: true }]]);
+}
+// une touffe d'herbe : brins courbés, sombres au pied, clairs à la pointe
+function w3Grass(T, v) {
+  const rnd = w3dRng(77 + v);
+  const pos = [], col = [];
+  const n = 9;
+  for (let b = 0; b < n; b++) {
+    const a = rnd() * Math.PI * 2, r0 = rnd() * 0.25, h = 0.55 + rnd() * 0.65, lean = 0.15 + rnd() * 0.35, w = 0.05 + rnd() * 0.03;
+    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+    const segs = 3;
+    const pt = (t, side) => { const off = lean * t * t * h; const ww = w * (1 - t); return [Math.cos(a) * r0 + dx * off + px * ww * side, t * h - 0.1, Math.sin(a) * r0 + dz * off + pz * ww * side]; };
+    for (let s = 0; s < segs; s++) {
+      const t0 = s / segs, t1 = (s + 1) / segs;
+      const A = pt(t0, -1), B = pt(t0, 1), C = pt(t1, -1), D = pt(t1, 1);
+      pos.push(...A, ...B, ...C, ...B, ...D, ...C);
+      for (const t of [t0, t0, t1, t0, t1, t1]) col.push(...w3Mix([0.12, 0.22, 0.06], [0.62, 0.78, 0.34], t ** 0.8));
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  const nor = new Float32Array(pos.length);
+  for (let i = 1; i < nor.length; i += 3) nor[i] = 1;  // normales vers le ciel : l'herbe prend la lumière comme le sol
+  g.setAttribute('normal', new T.BufferAttribute(nor, 3));
+  const c = new T.Color(), lin = [];
+  for (let i = 0; i < col.length; i += 3) { c.setRGB(col[i], col[i + 1], col[i + 2], T.SRGBColorSpace); lin.push(c.r, c.g, c.b); }
+  g.setAttribute('color', new T.Float32BufferAttribute(lin, 3));
+  return g;
+}
+// rochers : bosselés, posés à plat, mousse dessus (neige en montagne enneigée, strates dans le désert)
+function w3Rock(T, v, biome) {
+  const g = w3Bump(new T.IcosahedronGeometry(1.4, 2), 0.32, 0.75, 11 + v * 7);
+  const p = g.attributes.position;
+  const sx = 1 + v * 0.15, sz = 1.1 - v * 0.12;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * sx, Math.max(p.getY(i) * 0.72, -0.5), p.getZ(i) * sz);
+  const sand = biome === 'desert' || biome === 'canyon', snow = biome === 'neige';
+  const base = sand ? [0.66, 0.46, 0.32] : [0.5, 0.49, 0.47];
+  return w3Merge(T, [[g, (x, y, z, nx, ny) => {
+    let c = base.map((q) => q * (0.7 + 0.45 * w3N3(x * 1.6, y * 1.6, z * 1.6, v)));
+    if (sand) c = c.map((q) => q * (0.85 + 0.2 * Math.sin(y * 7 + w3N3(x, y, z) * 2)));
+    c = c.map((q) => q * (0.6 + 0.4 * w3C01((y + 0.6) / 1.4)));
+    const top = w3C01((ny - 0.45) * 2.5) * w3C01((w3N3(x * 1.3, y * 1.3, z * 1.3, v + 9) - 0.35) * 3);
+    if (snow) return w3Mix(c, [0.93, 0.95, 0.98], w3C01((ny - 0.3) * 2.5));
+    return sand ? c : w3Mix(c, [0.3, 0.42, 0.16], top * 0.85);
+  }, { smooth: true }]]);
+}
+function w3Crystal(T) {
+  const C = T.CylinderGeometry, K = T.ConeGeometry;
+  const shard = (x, z, r, h, tx, tz) => { const a = new C(r, r * 1.05, h, 6); a.translate(0, h / 2 - 0.4, 0); const b = new K(r, r * 1.8, 6); b.translate(0, h - 0.4 + r * 0.9, 0); for (const g of [a, b]) { g.rotateX(tx); g.rotateZ(tz); g.translate(x, 0, z); } return [a, b]; };
+  const parts = [];
+  for (const [x, z, r, h, tx, tz] of [[0, 0, 0.5, 3, 0, 0], [0.55, 0.2, 0.3, 1.7, 0.2, -0.45], [-0.45, 0.3, 0.32, 2.0, 0.35, 0.4], [0.05, -0.55, 0.26, 1.4, -0.5, 0.1]]) {
+    for (const g of shard(x, z, r, h, tx, tz)) parts.push([g, (xx, y) => [1, 1, 1].map((c) => c * (0.55 + 0.45 * w3C01(y / 3)))]);
+  }
+  return w3Merge(T, parts);
+}
+// pierre de taille : teinte qui varie de bloc en bloc, pied plus sombre (occlusion au sol)
+const w3Stone = (hex, sd = 0, ao = 3) => (x, y, z) => { const b = w3Hex(hex); const m = (0.84 + 0.3 * w3N3(x * 0.45, y * 0.45, z * 0.45, sd)) * (0.62 + 0.38 * w3C01((y + 0.3) / ao)); return b.map((c) => c * m); };
+const w3Moss = (hex, sd = 0) => (x, y, z, nx, ny) => { const c = w3Stone(hex, sd)(x, y, z); const m = w3C01((ny - 0.5) * 3) * w3C01((w3N3(x * 0.8, y * 0.8, z * 0.8, sd + 4) - 0.3) * 2.5); return w3Mix(c, [0.28, 0.4, 0.17], m * 0.8); };
+function w3Castle(T) {
+  const st = 0x9d978c, st2 = 0x8b857b, roof = 0x6e2f2a, wood = 0x5a3c26, dark = 0x141110, flagc = 0xa8231c;
+  const parts = [];
+  const B = (w, h, d, x, y, z, c = st, ry = 0) => { const stone = c === st || c === st2; parts.push([w3At(new T.BoxGeometry(w, h, d), x, y, z, 0, ry), stone || c === 0x7d7465 || c === 0xd9cdb4 ? w3Stone(c, x + z) : c, { mason: stone && h > 1.5 }]); };
   const S = 17;
-  for (const [x, z, w, d] of [[0, -S, 2 * S, 2], [0, S, 2 * S, 2], [-S, 0, 2, 2 * S], [S, 0, 2, 2 * S]]) {
-    parts.push(B(w, 9, d, x, 4.5, z));
-    const n = Math.round(Math.max(w, d) / 2.4);
-    for (let k = 0; k < n; k++) { const f = (k + 0.5) / n - 0.5; parts.push(B(1.1, 1.3, 1.1 + (d > w ? 0 : 0.4), x + (w > d ? f * w : 0), 9.6, z + (d > w ? f * d : 0), st2)); }
+  // fondations en talus, enterrées : le château ne flotte jamais au-dessus d'un creux
+  B(2 * S + 6, 7, 2 * S + 6, 0, -3.2, 0, st2);
+  B(2 * S - 2, 0.4, 2 * S - 2, 0, 0.2, 0, 0x7d7465);  // cour pavée
+  for (const [x, z, w, d] of [[0, -S, 2 * S, 2.2], [0, S, 2 * S, 2.2], [-S, 0, 2.2, 2 * S], [S, 0, 2.2, 2 * S]]) {
+    B(w + (w > d ? 0 : 1.2), 1.6, d + (d > w ? 0 : 1.2), x, 0.6, z, st2);  // plinthe
+    B(w, 9, d, x, 4.5, z);
+    const along = w > d, len = Math.max(w, d);
+    const n = Math.round(len / 2.2);
+    for (let k = 0; k < n; k++) {  // créneaux, côté extérieur et intérieur
+      const f = (k + 0.5) / n - 0.5;
+      for (const side of [-1, 1]) B(1.1, 1.3, 0.6, along ? x + f * len : x + side * 0.8, 9.65, along ? z + side * 0.8 : z + f * len, st2, along ? 0 : Math.PI / 2);
+      if (k % 3 === 1) B(along ? 0.35 : 0.3, 1.6, along ? 0.3 : 0.35, along ? x + f * len : x + Math.sign(x) * 1.12, 5.5, along ? z + Math.sign(z) * 1.12 : z + f * len, dark);  // meurtrières
+    }
   }
   for (const [x, z] of [[-S, -S], [S, -S], [-S, S], [S, S]]) {
-    parts.push([w3At(new T.CylinderGeometry(3.4, 3.8, 15, 9), x, 7.5, z), st2]);
-    parts.push([w3At(new T.ConeGeometry(4.3, 6.5, 9), x, 18.2, z), roof]);
+    parts.push([w3At(new T.CylinderGeometry(3.4, 4.3, 7, 14), x, -1.5, z), w3Stone(st2, x)]);
+    parts.push([w3At(new T.CylinderGeometry(3.4, 3.6, 15, 14), x, 7.5, z), w3Stone(st2, x * 2), { smooth: true, mason: true }]);
+    parts.push([w3At(new T.CylinderGeometry(4.0, 3.5, 1.3, 14), x, 15.4, z), w3Stone(st, z)]);
+    for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; B(1.0, 1.1, 0.7, x + Math.cos(a) * 3.65, 16.6, z + Math.sin(a) * 3.65, st, -a); }
+    parts.push([w3At(new T.ConeGeometry(4.2, 7.5, 14), x, 19.6, z), (xx, y, zz) => w3Hex(roof).map((c) => c * (0.75 + 0.3 * (Math.sin(y * 6) * 0.5 + 0.5)))]);
+    for (let f = 0; f < 3; f++) { const a = f * 2.1 + x; B(0.4, 1.4, 0.3, x + Math.cos(a) * 3.55, 10 - f * 3.5, z + Math.sin(a) * 3.55, dark, -a); }
+    parts.push([w3Limb(T, [x, 23, z], [x, 26.5, z], 0.07, 0.06, 4), 0x2b2522]);
+    B(0.05, 1.1, 1.8, x, 25.8, z + 0.95, flagc);
   }
-  parts.push(B(13, 21, 13, 0, 10.5, 0, st2));
-  parts.push([w3At(new T.ConeGeometry(9.8, 9, 4), 0, 25.5, 0, 0, Math.PI / 4), roof]);
-  parts.push([w3At(new T.CylinderGeometry(2.4, 2.4, 9, 8), 5.5, 25.5, 5.5), st]);
-  parts.push([w3At(new T.ConeGeometry(3.1, 5.5, 8), 5.5, 32.7, 5.5), roof]);
-  parts.push(B(5, 6.5, 0.6, 0, 3.25, -S - 1.05, wood));
+  // donjon : fenêtres, tourelles d'angle, toit en pavillon
+  B(14, 1.6, 14, 0, 0.8, 4, st2);
+  B(13, 21, 13, 0, 10.5, 4, st2);
+  for (let k = 0; k < 4; k++) for (const fy of [8, 13.5, 18]) { const a = (k * Math.PI) / 2; B(1.1, 2, 0.3, Math.sin(a) * 6.55, fy, 4 + Math.cos(a) * 6.55, dark, a); }
+  for (const [x, z] of [[-6.5, -2.5], [6.5, -2.5], [-6.5, 10.5], [6.5, 10.5]]) {
+    parts.push([w3At(new T.CylinderGeometry(1.4, 0.9, 4, 10), x, 22, z), w3Stone(st, z), { smooth: true }]);
+    parts.push([w3At(new T.ConeGeometry(1.7, 3.6, 10), x, 25.8, z), roof]);
+  }
+  for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2; for (let q = 0; q < 5; q++) { const f = (q + 0.5) / 5 - 0.5; B(1.1, 1.2, 0.6, Math.sin(a) * 6.2 + Math.cos(a) * f * 10, 21.6, 4 + Math.cos(a) * 6.2 - Math.sin(a) * f * 10, st, a); } }
+  parts.push([w3At(new T.ConeGeometry(9.4, 8, 4), 0, 25.2, 4, 0, Math.PI / 4), roof]);
+  parts.push([w3At(new T.CylinderGeometry(2.4, 2.4, 9, 12), 5.6, 25.5, 9.6), w3Stone(st, 3), { smooth: true }]);
+  parts.push([w3At(new T.ConeGeometry(3.0, 5.8, 12), 5.6, 32.9, 9.6), roof]);
+  // châtelet : deux tours carrées et la porte voûtée avec sa herse
+  for (const sx of [-1, 1]) {
+    B(5.4, 13, 5.4, sx * 4.6, 6.5, -S, st2);
+    for (let q = 0; q < 3; q++) for (const [dx, dz] of [[-1.9 + q * 1.9, -2.4], [-1.9 + q * 1.9, 2.4], [-2.4, -1.9 + q * 1.9], [2.4, -1.9 + q * 1.9]]) B(0.9, 1.1, 0.9, sx * 4.6 + dx, 13.55, -S + dz, st);
+    B(0.4, 1.8, 0.3, sx * 4.6, 9, -S - 2.75, dark);
+  }
+  B(4.2, 5.2, 0.6, 0, 2.6, -S - 1.0, dark);
+  parts.push([w3At(new T.CylinderGeometry(2.1, 2.1, 0.6, 12, 1, false, 0, Math.PI), 0, 5.2, -S - 1.0, Math.PI / 2, 0, Math.PI / 2), dark]);
+  for (let k = 0; k < 5; k++) B(0.12, 6.2, 0.12, -1.6 + k * 0.8, 3.4, -S - 1.4, 0x34322f);
+  for (let k = 0; k < 3; k++) B(4.0, 0.12, 0.12, 0, 1.6 + k * 1.8, -S - 1.4, 0x34322f);
+  // dans la cour : deux maisons à colombages
+  for (const [x, z, ry] of [[-10, -9, 0], [10, -8, Math.PI / 2]]) {
+    B(6, 4, 4.5, x, 2, z, 0xd9cdb4, ry);
+    const r2 = new T.CylinderGeometry(0.01, 3.5, 2.6, 4, 1);
+    r2.rotateY(Math.PI / 4); r2.scale(1.25, 1, 0.95); parts.push([w3At(r2, x, 5.3, z, 0, ry), roof]);
+    B(1.2, 2.2, 0.2, x, 1.1, z - 2.3, wood, ry);
+  }
   return w3Merge(T, parts);
 }
 function w3Dungeon(T) {
-  const st = 0x6f6a63, dk = 0x2b2826, iron = 0x3a3d42;
-  const parts = [[w3At(new T.BoxGeometry(14, 9, 10), 0, 3.5, 4), st], [w3At(new T.BoxGeometry(2.4, 7.5, 2.4), -4.3, 3.75, -1.2), st], [w3At(new T.BoxGeometry(2.4, 7.5, 2.4), 4.3, 3.75, -1.2), st],
-    [w3At(new T.BoxGeometry(11, 2.2, 2.6), 0, 8.2, -1.2), st], [w3At(new T.BoxGeometry(6.2, 6.4, 0.4), 0, 3.2, -0.2), dk]];
-  for (let k = 0; k < 6; k++) parts.push([w3At(new T.CylinderGeometry(0.12, 0.12, 6.4, 5), -2.6 + k * 1.04, 3.2, -0.6), iron]);
-  parts.push([w3At(new T.BoxGeometry(6.2, 0.25, 0.25), 0, 5.8, -0.6), iron], [w3At(new T.BoxGeometry(6.2, 0.25, 0.25), 0, 1.4, -0.6), iron]);
-  for (let k = 0; k < 4; k++) parts.push([w3At(new T.BoxGeometry(7 - k * 0.6, 0.5, 1.4), 0, 0.25 - k * 0.5, -2.4 - k * 1.2), st]);
-  for (const x of [-5.9, 5.9]) parts.push([w3At(new T.CylinderGeometry(0.12, 0.08, 1.6, 5), x, 5.4, -1.3, 0.35), 0x4a3423]);
+  const st = 0x77726a, dk = 0x080706, iron = 0x34363a;
+  const parts = [];
+  // la colline rocheuse dans laquelle il est creusé (le portail s'y adosse, les côtés et l'arrière sont enterrés)
+  const hill = w3Bump(new T.IcosahedronGeometry(1, 3), 0.25, 1.6, 5);
+  hill.scale(13, 9.5, 11.5);
+  hill.translate(0, 0.5, 12.5);
+  parts.push([hill, w3Moss(0x6d675e, 2), { smooth: true }]);
+  for (const [x, z, r] of [[-7.5, 1.5, 2.4], [7.2, 1, 2], [-5.4, -2.2, 1.1], [6.2, -2.6, 0.9]]) { const g = w3Bump(new T.IcosahedronGeometry(r, 1), 0.3, 1, x); g.scale(1, 0.75, 1); g.translate(x, r * 0.2, z); parts.push([g, w3Moss(0x6d675e, x), { smooth: true }]); }
+  // portail : piliers, voûte en claveaux, clé de voûte plus claire
+  for (const sx of [-1, 1]) {
+    parts.push([w3At(new T.BoxGeometry(1.8, 8, 2.4), sx * 4.1, 2, 0), w3Stone(st, sx), { mason: true }]);
+    parts.push([w3At(new T.BoxGeometry(2.4, 0.7, 2.8), sx * 4.1, 5.8, 0), w3Stone(st, sx + 3)]);
+  }
+  const n = 9;
+  for (let k = 0; k < n; k++) {
+    const a = Math.PI * (k + 0.5) / n;
+    parts.push([w3At(new T.BoxGeometry(1.15, 1.5, 2.4), Math.cos(a) * 3.9, 6.15 + Math.sin(a) * 3.9, 0, 0, 0, a - Math.PI / 2), w3Stone(k === 4 ? 0x8f897f : st, k)]);
+  }
+  // l'ouverture noire, profonde, et les marches qui y descendent
+  parts.push([w3At(new T.BoxGeometry(6.4, 8, 3), 0, 2, 1.6), dk]);
+  parts.push([w3At(new T.CylinderGeometry(3.2, 3.2, 3, 16, 1, false, 0, Math.PI), 0, 6, 1.6, Math.PI / 2, 0, Math.PI / 2), dk]);
+  for (let k = 0; k < 6; k++) parts.push([w3At(new T.BoxGeometry(6.2, 0.5, 1.0), 0, -0.25 - k * 0.45, -1.4 + k * 0.9), w3Stone(0x6a655e, k, 6)]);
+  // herse
+  for (let k = 0; k < 7; k++) parts.push([w3At(new T.CylinderGeometry(0.09, 0.09, 6.6, 5), -2.7 + k * 0.9, 3.7, -0.1), iron]);
+  for (let k = 0; k < 3; k++) parts.push([w3At(new T.BoxGeometry(6.2, 0.16, 0.16), 0, 1.4 + k * 2.2, -0.1), iron]);
+  // supports de torches, sur la face avant des piliers
+  for (const x of [-4.1, 4.1]) parts.push([w3At(new T.CylinderGeometry(0.1, 0.07, 1.3, 5), x, 4.4, -1.5, -0.5), 0x3d2c1f]);
   return w3Merge(T, parts);
 }
 function w3Ruins(T, v) {
-  const st = 0xb9b2a4, st2 = 0xa59d8e;
+  const st = 0xbab3a5, st2 = 0xa69e8f;
+  const rnd = w3dRng(91 + Math.floor(v * 1000));
   const parts = [];
-  const n = 5 + Math.floor(v * 4);
-  for (let k = 0; k < n; k++) {
-    const a = (k / n) * Math.PI * 2, r = 6;
-    const h = 2 + ((k * 37 + v * 100) % 7);
-    if ((k + Math.floor(v * 10)) % 4 === 0) parts.push([w3At(new T.CylinderGeometry(0.8, 0.8, 6, 8), Math.cos(a) * r + 1.5, 0.8, Math.sin(a) * r, 0, a, Math.PI / 2), st2]);
-    else parts.push([w3At(new T.CylinderGeometry(0.75, 0.9, h, 8), Math.cos(a) * r, h / 2, Math.sin(a) * r), st]);
+  const moss = (c, sd) => w3Moss(c, sd);
+  // dallage cassé, enfoncé dans le sol (aucune dalle en l'air)
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+    if (Math.hypot(i, j) > 3.3 || rnd() < 0.22) continue;
+    const g = new T.BoxGeometry(2.1, 0.9, 2.1);
+    g.rotateY((rnd() - 0.5) * 0.12);
+    g.translate(i * 2.25 + (rnd() - 0.5) * 0.2, -0.27 + (rnd() - 0.5) * 0.12, j * 2.25 + (rnd() - 0.5) * 0.2);
+    parts.push([g, moss(rnd() < 0.5 ? st : st2, i * 7 + j)]);
   }
-  parts.push([w3At(new T.BoxGeometry(9, 3.4, 1.2), 0, 1.7, -7.5, 0, 0.2), st2], [w3At(new T.BoxGeometry(5, 1.4, 1.2), -1, 3.9, -7.6, 0, 0.2), st2]);
-  parts.push([w3At(new T.BoxGeometry(1.4, 6.5, 1.4), 7, 3.25, 3), st], [w3At(new T.BoxGeometry(1.4, 6.5, 1.4), 7, 3.25, 7.5), st], [w3At(new T.BoxGeometry(1.6, 1.3, 6), 7, 7.1, 5.25), st]);
+  // colonnes cannelées sur leur base ; certaines cassées, une tombée
+  const n = 6 + Math.floor(v * 3);
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2, r = 5.8, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if ((k + Math.floor(v * 10)) % 4 === 0) {
+      for (let d = 0; d < 3; d++) parts.push([w3At(new T.CylinderGeometry(0.72, 0.72, 1.5, 14), x + Math.cos(a + 1.2) * d * 1.55, 0.72, z + Math.sin(a + 1.2) * d * 1.55, 0, -(a + 1.2), Math.PI / 2 + (rnd() - 0.5) * 0.15), moss(st2, k + d), { smooth: true }]);
+      parts.push([w3At(new T.BoxGeometry(1.9, 0.6, 1.9), x, 0.3, z), moss(st2, k)]);
+      continue;
+    }
+    const h = 2.2 + ((k * 37 + v * 100) % 6.5);
+    parts.push([w3At(new T.BoxGeometry(1.9, 0.6, 1.9), x, 0.3, z), moss(st2, k)]);
+    const col = new T.CylinderGeometry(0.66, 0.76, h, 16, Math.max(2, Math.round(h)));
+    const p = col.attributes.position;
+    for (let i = 0; i < p.count; i++) { const xx = p.getX(i), zz = p.getZ(i), f = 1 - 0.05 * Math.max(0, Math.cos(Math.atan2(zz, xx) * 16)); p.setX(i, xx * f); p.setZ(i, zz * f); }
+    parts.push([w3At(col, x, 0.6 + h / 2, z, 0, a), moss(st, k + 3), { smooth: true }]);
+    if (h > 6) parts.push([w3At(new T.BoxGeometry(1.8, 0.55, 1.8), x, 0.6 + h + 0.27, z), moss(st2, k + 5)]);
+    else parts.push([w3At(new T.CylinderGeometry(0.45, 0.66, 0.5, 9), x, 0.6 + h + 0.2, z, 0.25, a, 0.15), moss(st, k + 6)]);
+  }
+  // pan de mur en blocs, au profil cassé en escalier
+  const wallH = [5, 5, 4, 4, 3, 3, 2, 1].map((q) => Math.max(1, q - Math.floor(rnd() * 2)));
+  wallH.forEach((hh, c) => {
+    for (let r = 0; r < hh; r++) {
+      const x = -4.2 + c * 1.25 + (r % 2 ? 0.62 : 0);
+      parts.push([w3At(new T.BoxGeometry(1.2, 0.72, 1.1), x, 0.16 + r * 0.74, -8.2, 0, 0.2 + (rnd() - 0.5) * 0.04), moss(r % 2 ? st : st2, c * 3 + r)]);
+    }
+  });
+  // porche : deux piliers en blocs et le linteau
+  for (const z of [3, 7.5]) for (let r = 0; r < 6; r++) parts.push([w3At(new T.BoxGeometry(1.5, 1.08, 1.5), 7 + (rnd() - 0.5) * 0.08, 0.54 + r * 1.1, z, 0, (rnd() - 0.5) * 0.08), moss(st, r + z)]);
+  parts.push([w3At(new T.BoxGeometry(1.7, 1.3, 6.2), 7, 7.25, 5.25), moss(st2, 12)]);
+  // gravats
+  for (let k = 0; k < 7; k++) { const a = rnd() * Math.PI * 2, d = 3 + rnd() * 6; const g = w3Bump(new T.IcosahedronGeometry(0.35 + rnd() * 0.35, 0), 0.25, 2, k); g.translate(Math.cos(a) * d, 0.1, Math.sin(a) * d); parts.push([g, moss(st2, k)]); }
   return w3Merge(T, parts);
 }
 function w3Statue(T, v) {
-  const st = 0xd8d4cb;
-  if (v < 0.5) {  // grande tête de pierre
-    return w3Merge(T, [[w3At(new T.BoxGeometry(4, 1.2, 4), 0, 0.6, 0), 0x8f897f], [w3At(new T.BoxGeometry(2.8, 6.5, 2.4), 0, 4.4, 0), 0x86807a], [w3At(new T.BoxGeometry(3.2, 1.2, 2.8), 0, 7.6, 0), 0x7a746e], [w3At(new T.BoxGeometry(0.8, 2.2, 0.9), 0, 4.4, -1.5), 0x7a746e]]);
+  const st = 0xd8d4cb, base = 0x8f897f;
+  const parts = [];
+  parts.push([w3At(new T.BoxGeometry(5.2, 3, 5.2), 0, -0.9, 0), w3Stone(base, 1)]);
+  parts.push([w3At(new T.BoxGeometry(4.2, 0.7, 4.2), 0, 0.95, 0), w3Stone(base, 2)]);
+  if (v < 0.5) {  // grande tête de pierre : front, arcades, nez, lèvres
+    const g = w3Bump(new T.BoxGeometry(2.8, 6.4, 2.5, 3, 6, 3), 0.05, 0.6, 3);
+    g.translate(0, 4.5, 0);
+    parts.push([g, w3Moss(0x847e77, 4), { smooth: false }]);
+    parts.push([w3At(new T.BoxGeometry(3.1, 0.7, 0.9), 0, 6.1, -1.25), w3Stone(0x7a746e, 5)]);
+    parts.push([w3At(new T.BoxGeometry(0.8, 2.3, 1.0), 0, 4.6, -1.55, -0.12), w3Stone(0x7a746e, 6)]);
+    parts.push([w3At(new T.BoxGeometry(1.6, 0.35, 0.5), 0, 2.85, -1.35), w3Stone(0x6e6862, 7)]);
+    parts.push([w3At(new T.BoxGeometry(3.3, 1.1, 2.9), 0, 8.2, 0.1), w3Stone(0x73502f, 8)]);
+    for (const sx of [-1, 1]) parts.push([w3At(new T.BoxGeometry(0.45, 2.4, 1.2), sx * 1.55, 4.8, 0), w3Stone(0x7a746e, sx)]);
+  } else {  // une reine de pierre : robe, buste, bras, couronne dorée, épée
+    parts.push([w3At(new T.CylinderGeometry(0.9, 1.55, 3.8, 14), 0, 3.2, 0), w3Moss(st, 3), { smooth: true }]);
+    parts.push([w3At(new T.CylinderGeometry(0.72, 0.9, 1.7, 12), 0, 5.95, 0), w3Stone(st, 4), { smooth: true }]);
+    parts.push([w3At(new T.SphereGeometry(0.95, 12, 8), 0, 6.9, 0, 0, 0, 0, 1.15, 0.5, 0.85), w3Stone(st, 5), { smooth: true }]);
+    parts.push([w3At(new T.CylinderGeometry(0.22, 0.26, 0.5, 8), 0, 7.2, 0), w3Stone(st, 6), { smooth: true }]);
+    parts.push([w3At(new T.SphereGeometry(0.58, 14, 10), 0, 7.85, 0, 0, 0, 0, 0.9, 1.1, 0.95), w3Stone(st, 7), { smooth: true }]);
+    parts.push([w3Limb(T, [0.85, 6.4, 0], [1.25, 4.8, -0.6], 0.24, 0.2, 8), w3Stone(st, 8), { smooth: true }]);
+    parts.push([w3Limb(T, [-0.85, 6.4, 0], [-0.4, 5.1, -0.95], 0.24, 0.2, 8), w3Stone(st, 9), { smooth: true }]);
+    parts.push([w3At(new T.BoxGeometry(0.16, 3.6, 0.5), 1.3, 3.2, -0.7), w3Stone(0xbfbab0, 10)]);
+    parts.push([w3At(new T.BoxGeometry(1.1, 0.18, 0.3), 1.3, 4.95, -0.7), w3Stone(0xbfbab0, 11)]);
+    parts.push([w3At(new T.CylinderGeometry(0.52, 0.48, 0.35, 10, 1, true), 0, 8.45, 0), 0xc9a54a]);
+    for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2; parts.push([w3At(new T.ConeGeometry(0.1, 0.35, 4), Math.cos(a) * 0.5, 8.78, Math.sin(a) * 0.5), 0xd6b452]); }
   }
-  return w3Merge(T, [[w3At(new T.BoxGeometry(3.4, 2.2, 3.4), 0, 1.1, 0), 0x8f897f], [w3At(new T.CylinderGeometry(0.75, 1.0, 3.6, 8), 0, 4, 0), st], [w3At(new T.SphereGeometry(0.75, 8, 6), 0, 6.4, 0), st],
-    [w3At(new T.CylinderGeometry(0.25, 0.25, 2.6, 6), 1.15, 4.9, 0, 0, 0, -0.9), st], [w3At(new T.CylinderGeometry(0.25, 0.25, 2.6, 6), -1.15, 4.4, 0, 0, 0, 0.5), st], [w3At(new T.ConeGeometry(0.9, 1.4, 4), 0, 7.4, 0), 0xc9a54a]]);
+  return w3Merge(T, parts);
 }
 function w3Lantern(T) {
-  return w3Merge(T, [[w3At(new T.CylinderGeometry(0.09, 0.12, 2.6, 5), 0, 1.3, 0), 0x2f2a26], [w3At(new T.BoxGeometry(0.55, 0.65, 0.55), 0, 2.85, 0), 0xffc66b], [w3At(new T.ConeGeometry(0.5, 0.45, 4), 0, 3.4, 0, 0, Math.PI / 4), 0x2f2a26]]);
+  return w3Merge(T, [[w3At(new T.CylinderGeometry(0.28, 0.36, 0.5, 8), 0, 0.05, 0), w3Stone(0x6a645c, 1, 1)], [w3At(new T.CylinderGeometry(0.08, 0.1, 3.2, 6), 0, 1.7, 0), 0x2a2622],
+    [w3Limb(T, [0, 3.1, 0], [0.75, 3.2, 0], 0.05, 0.04, 4), 0x2a2622], [w3At(new T.CylinderGeometry(0.008, 0.008, 0.3, 3), 0.75, 3.05, 0), 0x2a2622],
+    [w3At(new T.BoxGeometry(0.42, 0.55, 0.42), 0.75, 2.6, 0), 0xffd27a], [w3At(new T.ConeGeometry(0.38, 0.3, 4), 0.75, 3.0, 0, 0, Math.PI / 4), 0x2a2622],
+    [w3At(new T.BoxGeometry(0.46, 0.06, 0.46), 0.75, 2.32, 0), 0x2a2622]]);
 }
 
 // effets par élément : glitch (morceaux décalés), lueur (brille, plus fort sur les kicks), pulse (gonfle sur les kicks)
+const W3_NOISE_GLSL = `float w3hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float w3vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(w3hh(i), w3hh(i + vec2(1.0, 0.0)), f.x), mix(w3hh(i + vec2(0.0, 1.0)), w3hh(i + vec2(1.0, 1.0)), f.x), f.y); }
+`;
+// effets par élément : glitch (morceaux décalés), lueur (brille, plus fort sur les kicks), pulse (gonfle sur les kicks)
+// + le vent dans les arbres et l'herbe, et les joints de maçonnerie des murs (userData.wind / userData.mason)
 function w3Fx(mat, fx, U, glow) {
   if (glow) { mat.emissive = new W3T.Color(glow); mat.emissiveIntensity = 0.9; }
+  const ud = mat.userData, inst = ud.inst;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uT = U.uT; sh.uniforms.uKick = U.uKick;
-    sh.vertexShader = `uniform float uT; uniform float uKick;\nfloat w3h(float n){return fract(sin(n)*43758.5453);}\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+    sh.vertexShader = `uniform float uT; uniform float uKick;\nfloat w3h(float n){return fract(sin(n)*43758.5453);}\n${ud.mason ? 'attribute float aMason; varying vec3 vW3P; varying vec3 vW3N; varying float vW3M;\n' : ''}${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+      ${ud.wind ? `{ ${inst ? 'float ph = instanceMatrix[3].x * 0.071 + instanceMatrix[3].z * 0.053;' : 'float ph = 0.0;'}
+        float k = max(position.y - ${(ud.windBase ?? 0.8).toFixed(2)}, 0.0); k *= k * ${ud.wind.toFixed(4)};
+        transformed.x += (sin(uT * 1.35 + ph) + 0.35 * sin(uT * 3.1 + ph * 2.0)) * k;
+        transformed.z += cos(uT * 1.1 + ph * 1.3) * k * 0.6; }` : ''}
       ${fx === 'pulse' ? 'transformed *= 1.0 + uKick * 0.22;' : ''}
       ${fx === 'glitch' ? `{ float row = floor(transformed.y * 1.7); float k = floor(uT * 14.0);
-        float r = w3h(row * 7.13 + k * 1.31 ${mat.userData.inst ? '+ float(gl_InstanceID) * 3.7' : ''});
+        float r = w3h(row * 7.13 + k * 1.31 ${inst ? '+ float(gl_InstanceID) * 3.7' : ''});
         if (r > 0.82 - uKick * 0.25) transformed.x += (w3h(row + k) - 0.5) * (1.2 + uKick * 2.5);
-        if (w3h(k * 0.77 ${mat.userData.inst ? '+ float(gl_InstanceID)' : ''}) > 0.985) transformed *= 0.0; }` : ''}`);
+        if (w3h(k * 0.77 ${inst ? '+ float(gl_InstanceID)' : ''}) > 0.985) transformed *= 0.0; }` : ''}`);
+    if (ud.mason) {
+      sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', 'vW3P = (modelMatrix * vec4(transformed, 1.0)).xyz; vW3N = normalize(mat3(modelMatrix) * objectNormal); vW3M = aMason;\n#include <project_vertex>');
+      // joints entre les pierres (projection selon la face), chaque pierre d'une teinte un peu différente
+      sh.fragmentShader = `varying vec3 vW3P; varying vec3 vW3N; varying float vW3M;\n${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
+        if (vW3M > 0.5) {
+          vec3 an = abs(normalize(vW3N));
+          vec2 q = an.y > max(an.x, an.z) ? vW3P.xz * vec2(1.0, 2.0) : (an.x > an.z ? vW3P.zy : vW3P.xy);
+          float row = floor(q.y / 0.78);
+          float bx = (q.x + mod(row, 2.0) * 0.85) / 1.7;
+          vec2 f = vec2(fract(bx), fract(q.y / 0.78));
+          float m = smoothstep(0.0, 0.04, f.x) * smoothstep(1.0, 0.96, f.x) * smoothstep(0.0, 0.08, f.y) * smoothstep(1.0, 0.92, f.y);
+          float id = fract(sin(dot(vec2(floor(bx), row), vec2(12.9898, 78.233))) * 43758.5453);
+          diffuseColor.rgb *= mix(0.52, 0.86 + 0.26 * id, m);
+        }`);
+    }
     // lueur : l'élément brille de sa propre couleur, plus fort sur les kicks
     if (fx === 'lueur' || glow) sh.fragmentShader = `uniform float uKick;\n${sh.fragmentShader}`.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      ${ud.glowMask ? 'totalEmissiveRadiance *= smoothstep(0.35, 0.6, vColor.r);' : ''}
       totalEmissiveRadiance *= 1.0 + uKick * 1.6;
       ${fx === 'lueur' ? 'totalEmissiveRadiance += diffuseColor.rgb * (0.3 + uKick * 0.8);' : ''}`);
   };
-  mat.customProgramCacheKey = () => `w3-${fx}-${glow ? 1 : 0}-${mat.userData.inst ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `w3-${fx}-${glow ? 1 : 0}-${inst ? 1 : 0}-${ud.wind || 0}-${ud.windBase ?? 0.8}-${ud.mason ? 1 : 0}-${ud.glowMask ? 1 : 0}`;
   return mat;
 }
 
@@ -13941,19 +14425,49 @@ class W3Scene {
       this.scene = sc;
       this.sceneKey = wkey;
       this.rebuildObjects = false;
-      // terrain
+      // terrain : maillage lissé (mêmes triangles que w3dHeight), détails au pixel (roche sur les pentes fortes,
+      // strates, taches d'herbe, sable mouillé au bord de l'eau)
       const N = w.N, g = new T.BufferGeometry();
       const pos = new Float32Array(N * N * 3);
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) pos.set([(i / (N - 1) - 0.5) * w.L, w.H[j * N + i], (j / (N - 1) - 0.5) * w.L], (j * N + i) * 3);
-      const ix = [];
-      for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const a = j * N + i; ix.push(a, a + N, a + 1, a + 1, a + N, a + N + 1); }
-      g.setIndex(ix);
+      const ix = new Uint32Array((N - 1) * (N - 1) * 6);
+      let q6 = 0;
+      for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const a = j * N + i; ix.set([a, a + N, a + 1, a + 1, a + N, a + N + 1], q6); q6 += 6; }
+      g.setIndex(new T.BufferAttribute(ix, 1));
       g.setAttribute('position', new T.BufferAttribute(pos, 3));
       g.setAttribute('color', new T.BufferAttribute(w.colors.map((v) => v ** 2.2), 3));
-      const tg = g.toNonIndexed();
-      g.dispose();
-      tg.computeVertexNormals();
-      const ground = new T.Mesh(tg, new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+      g.computeVertexNormals();
+      const gmat = new T.MeshLambertMaterial({ vertexColors: true });
+      const pal = w.palette || [[0.4, 0.6, 0.25], 0, 0, [0.5, 0.48, 0.45]];
+      const rockC = new T.Color().setRGB(...pal[3], T.SRGBColorSpace);
+      gmat.onBeforeCompile = (sh) => {
+        sh.uniforms.uRock = { value: rockC };
+        sh.uniforms.uWater = { value: w.water };
+        sh.vertexShader = `varying vec3 vW3P; varying vec3 vW3N;\n${sh.vertexShader}`.replace('#include <project_vertex>', 'vW3P = (modelMatrix * vec4(transformed, 1.0)).xyz; vW3N = normalize(mat3(modelMatrix) * objectNormal);\n#include <project_vertex>');
+        sh.fragmentShader = `uniform vec3 uRock; uniform float uWater; varying vec3 vW3P; varying vec3 vW3N;\n${W3_NOISE_GLSL}${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
+          float n1 = w3vn(vW3P.xz * 0.11), n2 = w3vn(vW3P.xz * 0.8), n3 = w3vn(vW3P.xz * 3.3);
+          vec3 nn = normalize(vW3N);
+          float tanv = sqrt(max(1.0 - nn.y * nn.y, 0.0)) / max(nn.y, 0.05);
+          float rk = smoothstep(0.6, 0.88, tanv + (n1 - 0.5) * 0.4);
+          float strata = w3vn(vec2(vW3P.y * 1.3, (vW3P.x + vW3P.z) * 0.04));
+          vec3 rock = uRock * (0.66 + 0.5 * strata) * (0.82 + 0.32 * n2);
+          // l'herbe : moins saturée, taches sèches et plus sombres, brins au pixel près de la caméra
+          vec3 gc = diffuseColor.rgb;
+          float lum = dot(gc, vec3(0.2126, 0.7152, 0.0722));
+          float green = smoothstep(0.0, 0.08, gc.g - max(gc.r, gc.b));
+          float dryP = smoothstep(0.4, 0.72, w3vn(vW3P.xz * 0.05 + 7.0) * 0.7 + n2 * 0.3);
+          float darkP = smoothstep(0.5, 0.8, w3vn(vW3P.xz * 0.07 + 31.0));
+          vec3 g2 = mix(vec3(lum), gc, 0.78);
+          g2 = mix(g2, g2 * vec3(1.4, 1.12, 0.58), dryP * 0.7);
+          g2 = mix(g2, g2 * vec3(0.6, 0.76, 0.64), darkP * 0.6);
+          float blade = w3vn(vW3P.xz * vec2(9.0, 3.0)) * 0.5 + w3vn(vW3P.zx * vec2(11.0, 4.0)) * 0.5;
+          g2 *= 0.86 + 0.28 * blade;
+          diffuseColor.rgb = mix(gc, g2, green);
+          diffuseColor.rgb = mix(diffuseColor.rgb, rock, rk);
+          diffuseColor.rgb *= 0.84 + 0.18 * n2 + 0.12 * (n3 - 0.5) + 0.16 * (n1 - 0.5);
+          diffuseColor.rgb *= mix(0.68, 1.0, smoothstep(uWater + 0.05, uWater + 0.9, vW3P.y));`);
+      };
+      const ground = new T.Mesh(g, gmat);
       ground.receiveShadow = true;
       sc.add(ground);
       // un sol lointain sous le monde (pas de bord dans le vide)
@@ -13961,14 +14475,37 @@ class W3Scene {
       skirt.rotation.x = -Math.PI / 2;
       skirt.position.y = Math.min(...w.H) - 0.5;
       sc.add(skirt);
-      // eau (lac / mer) et rivière
-      this.waterMat = new T.MeshPhongMaterial({ color: 0x2f6f9e, transparent: true, opacity: 0.84, shininess: 90, specular: 0x88aacc });
-      this.waterMat.onBeforeCompile = (sh) => {
-        sh.uniforms.uT = this.U.uT;
-        sh.vertexShader = `uniform float uT;\n${sh.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.z += sin(position.x * 0.12 + uT * 1.3) * 0.18 + cos(position.y * 0.09 + uT) * 0.18;');
-      };
+      // eau (lac / mer) et rivière : vagues, reflet du ciel selon l'angle (Fresnel), éclat du soleil
+      this.waterMat = new T.ShaderMaterial({ transparent: true, fog: true, side: T.DoubleSide,
+        uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, { uT: { value: 0 }, uDeep: { value: new T.Color(0x1d4f66) }, uTop: { value: new T.Color() }, uHor: { value: new T.Color() }, uSunC: { value: new T.Color() }, uSunD: { value: new T.Vector3(0, 1, 0) }, uSpec: { value: 1 } }]),
+        vertexShader: `uniform float uT; varying vec3 vW3P;
+#include <fog_pars_vertex>
+void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); wp.y += (sin(wp.x * 0.11 + uT * 1.2) + cos(wp.z * 0.09 + uT * 0.9)) * 0.1; vW3P = wp.xyz; vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
+#include <fog_vertex>
+}`,
+        fragmentShader: `uniform float uT, uSpec; uniform vec3 uDeep, uTop, uHor, uSunC, uSunD; varying vec3 vW3P;
+#include <common>
+#include <fog_pars_fragment>
+void main(){
+  vec2 p = vW3P.xz; vec2 g = vec2(0.0);
+  vec2 d1 = vec2(0.8, 0.6), d2 = vec2(-0.5, 0.86), d3 = vec2(0.2, -0.98), d4 = vec2(-0.9, -0.3);
+  g += d1 * cos(dot(d1, p) * 0.35 + uT * 1.4) * 0.35 * 0.09;
+  g += d2 * cos(dot(d2, p) * 0.62 + uT * 1.9) * 0.62 * 0.05;
+  g += d3 * cos(dot(d3, p) * 1.3 + uT * 2.7) * 1.3 * 0.022;
+  g += d4 * cos(dot(d4, p) * 2.6 + uT * 3.4) * 2.6 * 0.01;
+  vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
+  vec3 V = normalize(cameraPosition - vW3P);
+  float fr = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+  vec3 R = reflect(-V, N);
+  vec3 sky = mix(uHor, uTop, pow(max(R.y, 0.0), 0.6));
+  vec3 col = mix(uDeep, sky, fr);
+  col += uSunC * pow(max(dot(R, normalize(uSunD)), 0.0), 220.0) * 4.0 * uSpec;
+  gl_FragColor = vec4(col, mix(0.8, 1.0, fr));
+#include <fog_fragment>
+}` });
+      this.waterMat.uniforms.uT = this.U.uT;
       if (w.water > Math.min(...w.H)) {
-        const sea = new T.Mesh(new T.PlaneGeometry(w.L * 12, w.L * 12, 120, 120), this.waterMat);
+        const sea = new T.Mesh(new T.PlaneGeometry(w.L * 12, w.L * 12, 160, 160), this.waterMat);
         sea.rotation.x = -Math.PI / 2;
         sea.position.y = w.water;
         sc.add(sea);
@@ -13986,9 +14523,29 @@ class W3Scene {
         const rg = new T.BufferGeometry();
         rg.setAttribute('position', new T.BufferAttribute(p, 3));
         rg.setIndex(ri);
-        rg.computeVertexNormals();
-        const rm = new T.Mesh(rg, new T.MeshPhongMaterial({ color: 0x3a82b2, transparent: true, opacity: 0.88, shininess: 90, specular: 0x9ac0e0, side: T.DoubleSide }));
-        sc.add(rm);
+        sc.add(new T.Mesh(rg, this.waterMat));
+      }
+      // montagnes à l'horizon (perspective aérienne) : le monde ne s'arrête pas sur un bord plat
+      this.far = null;
+      const farAmp = { montagnes: 0.27, neige: 0.27, canyon: 0.14, collines: 0.15, plaine: 0.1, desert: 0.06 }[cfg.biome];
+      if (farAmp) {
+        const nzf = w3dPerlin(cfg.seed + 909), SA = 220, SR = 6, R0 = w.L * 0.95, R1 = w.L * 3, base = Math.min(...w.H) - 3;
+        const fp = new Float32Array((SA + 1) * (SR + 1) * 3), fi = [];
+        for (let a = 0; a <= SA; a++) for (let r = 0; r <= SR; r++) {
+          const ang = (a / SA) * Math.PI * 2, t = r / SR, rr = R0 + (R1 - R0) * t;
+          const cx = Math.cos(ang), sz = Math.sin(ang);
+          const rid = (f, o) => 1 - Math.abs(nzf(cx * f + o, sz * f + t * 1.7 + o));
+          const h = 0.55 * rid(2.2, 3) ** 2 + 0.3 * rid(5.5, 11) ** 2 + 0.15 * rid(13, 29);
+          const prof = Math.sin(Math.PI * Math.min(1, t * 1.25)) ** 0.8;
+          fp.set([cx * rr, base + farAmp * w.L * prof * h * (0.55 + 0.45 * t), sz * rr], (a * (SR + 1) + r) * 3);
+        }
+        for (let a = 0; a < SA; a++) for (let r = 0; r < SR; r++) { const i0 = a * (SR + 1) + r, i1 = i0 + SR + 1; fi.push(i0, i0 + 1, i1, i0 + 1, i1 + 1, i1); }
+        const fg = new T.BufferGeometry();
+        fg.setAttribute('position', new T.BufferAttribute(fp, 3));
+        fg.setIndex(fi);
+        fg.computeVertexNormals();
+        this.far = new T.Mesh(fg, new T.MeshLambertMaterial({ fog: false, side: T.DoubleSide }));
+        sc.add(this.far);
       }
       this.addObjects(sc, this.route.objects);
       // lumières, ciel
@@ -13997,13 +14554,35 @@ class W3Scene {
       this.sun.castShadow = this.opts.shadows !== false;
       this.sun.shadow.mapSize.set(this.opts.shadowSize || 2048, this.opts.shadowSize || 2048);
       const sc2 = this.sun.shadow.camera;
-      sc2.left = -120; sc2.right = 120; sc2.top = 120; sc2.bottom = -120; sc2.near = 1; sc2.far = 1400;
-      this.sun.shadow.bias = -0.0006;
+      sc2.left = -130; sc2.right = 130; sc2.top = 130; sc2.bottom = -130; sc2.near = 1; sc2.far = 1400;
+      this.sun.shadow.bias = -0.0004;
+      this.sun.shadow.normalBias = 0.35;
       sc.add(this.hemi, this.sun, this.sun.target);
-      this.sky = new T.Mesh(new T.SphereGeometry(3000, 32, 16), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false,
-        uniforms: { top: { value: new T.Color() }, hor: { value: new T.Color() }, sun: { value: new T.Color() }, sunDir: { value: new T.Vector3() } },
+      this.sky = new T.Mesh(new T.SphereGeometry(3000, 48, 24), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false,
+        uniforms: { top: { value: new T.Color() }, hor: { value: new T.Color() }, sun: { value: new T.Color() }, sunDir: { value: new T.Vector3() }, uT: this.U.uT,
+          uCloud: { value: 0.4 }, uCloudC: { value: new T.Color() }, uCloudS: { value: new T.Color() }, uSeed: { value: (cfg.seed % 97) * 3.1 } },
         vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: 'uniform vec3 top, hor, sun, sunDir; varying vec3 vP; void main(){ float h = max(vP.y, 0.0); vec3 c = mix(hor, top, pow(h, 0.55)); float s = max(dot(vP, normalize(sunDir)), 0.0); c += sun * (pow(s, 600.0) * 3.0 + pow(s, 12.0) * 0.35); c = mix(c, hor * 0.85, smoothstep(0.0, -0.25, vP.y)); gl_FragColor = vec4(c, 1.0); }' }));
+        // ciel en dégradé, soleil et halo, nuages (bruit fractal projeté sur un plafond, qui dérivent)
+        fragmentShader: `uniform vec3 top, hor, sun, sunDir, uCloudC, uCloudS; uniform float uT, uCloud, uSeed; varying vec3 vP;
+${W3_NOISE_GLSL}
+float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * w3vn(p); p = p * 2.07 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+void main(){
+  vec3 d = normalize(vP); float h = max(d.y, 0.0);
+  vec3 c = mix(hor, top, pow(h, 0.5));
+  vec3 sd = normalize(sunDir); float s = max(dot(d, sd), 0.0);
+  c += sun * (pow(s, 900.0) * 6.0 + pow(s, 14.0) * 0.32 + pow(s, 3.0) * 0.08);
+  if (d.y > 0.0 && uCloud > 0.0) {
+    vec2 uv = d.xz / (d.y + 0.08) * 0.9 + vec2(uT * 0.012 + uSeed, uT * 0.005);
+    float n = fbm(uv);
+    float cov = smoothstep(1.0 - uCloud, 1.0 - uCloud + 0.28, n);
+    float thick = smoothstep(1.0 - uCloud, 1.0, n);
+    float lit = pow(s, 4.0);
+    vec3 cc = mix(uCloudC, uCloudS, thick * 0.85) + sun * lit * 0.35 * (1.0 - thick);
+    c = mix(c, cc, cov * smoothstep(0.0, 0.14, d.y) * 0.96);
+  }
+  c = mix(c, hor * 0.85, smoothstep(0.0, -0.25, d.y));
+  gl_FragColor = vec4(c, 1.0);
+}` }));
       sc.add(this.sky);
       const sp = new Float32Array(1500 * 3);
       const rr = w3dRng(cfg.seed + 3);
@@ -14019,19 +14598,21 @@ class W3Scene {
     return this;
   }
   addObjects(sc, objs) {
-    const T = this.T, U = this.U;
+    const T = this.T, U = this.U, biome = this.cfg.biome;
     const night = this.cfg.sky === 'nuit' || this.cfg.sky === 'orage';
-    const m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s = new T.Vector3();
+    const m4 = new T.Matrix4(), q = new T.Quaternion(), q2 = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s = new T.Vector3(), up = new T.Vector3(0, 1, 0), nrm = new T.Vector3();
     const groups = new Map();
     const add = (key, o) => { if (!groups.has(key)) groups.set(key, []); groups.get(key).push(o); };
+    const vr = (o, n = 3) => Math.min(n - 1, Math.floor((o.v || 0) * n));
     for (const o of objs) {
-      if (o.k === 'arbre') add(`arbre:${o.t}:${o.fx}`, o);
-      else if (o.k === 'fleur') { add(`tige:${o.fx}`, o); add(`fleur:${o.t}:${o.fx}`, o); } else if (o.k === 'herbe') add('herbe', o);
-      else if (o.k === 'rocher' || o.k === 'cristal' || o.k === 'lanterne') add(`${o.k}:${o.fx}`, o);
+      if (o.k === 'arbre') add(`arbre:${o.t}:${o.fx}:${vr(o)}`, o);
+      else if (o.k === 'fleur') { add(`tige:${o.fx}`, o); add(`fleur:${o.t}:${o.fx}`, o); } else if (o.k === 'herbe') add(`herbe:${vr(o)}`, o);
+      else if (o.k === 'rocher') add(`rocher:${o.fx}:${vr(o)}`, o);
+      else if (o.k === 'cristal' || o.k === 'lanterne') add(`${o.k}:${o.fx}`, o);
       else if (o.k === 'chaine' || o.k === 'chaineciel') add(`maillon:${o.fx}`, o);
       else add(`solo:${o.k}`, o);
     }
-    const mat = (fx, opts = {}, glow) => { const m = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, ...opts }); m.userData.inst = true; return w3Fx(m, fx, U, glow); };
+    const mat = (fx, opts = {}, glow, ud = {}) => { const m = new T.MeshLambertMaterial({ vertexColors: true, ...opts }); Object.assign(m.userData, { inst: true }, ud); return w3Fx(m, fx, U, glow); };
     const inst = (geo, list, material, place, cast = true, colorOf = null) => {
       const im = new T.InstancedMesh(geo, material, list.length);
       list.forEach((o, k) => { place(o, m4); im.setMatrixAt(k, m4); if (colorOf) im.setColorAt(k, colorOf(o)); });
@@ -14043,39 +14624,40 @@ class W3Scene {
       return im;
     };
     const std = (o, m, sx = o.s, sy = o.s, rx = 0) => { e.set(rx, o.r || 0, 0); q.setFromEuler(e); m.compose(v.set(o.x, o.y, o.z), q, s.set(sx, sy, sx)); };
+    // posé selon la pente (k = 1 : tout à fait, 0.5 : à moitié), tourné sur lui-même
+    const onSlope = (o, m, k = 1, sc2 = o.s) => {
+      nrm.set(-(o.gx || 0) * k, 1, -(o.gz || 0) * k).normalize();
+      q.setFromUnitVectors(up, nrm).multiply(q2.setFromAxisAngle(up, o.r || 0));
+      m.compose(v.set(o.x, o.y, o.z), q, s.set(sc2, sc2, sc2));
+    };
     const col = new T.Color();
     for (const [key, list] of groups) {
-      const [kind, a, b] = key.split(':');
-      if (kind === 'arbre') inst(w3TreeGeo(T, a), list, mat(b), (o, m) => std(o, m), true, (o) => col.setHSL(0, 0, 0.82 + o.v * 0.3).convertSRGBToLinear().clone());
-      else if (kind === 'tige') inst(w3At(new T.CylinderGeometry(0.04, 0.05, 1, 4), 0, 0.5, 0), list, new T.MeshLambertMaterial({ color: 0x3f7a2c }), (o, m) => std(o, m, o.s, o.s * (o.t === 'tournesol' ? 1.9 : 1)), false);
+      const [kind, a, b, c] = key.split(':');
+      if (kind === 'arbre') {
+        const wind = a === 'cactus' || a === 'mort' ? 0 : a === 'palmier' ? 0.0022 : 0.0035;
+        inst(w3TreeGeo(T, a, Number(c) || 0, biome), list, mat(b, a === 'palmier' ? { side: T.DoubleSide } : {}, null, { wind }), (o, m) => std(o, m), true,
+          (o) => col.setHSL(0.1 + (o.v - 0.5) * 0.05, 0.12, 0.78 + o.v * 0.3).convertSRGBToLinear().clone());
+      } else if (kind === 'tige') inst(w3Stem(T), list, mat(a, { side: T.DoubleSide }, null, { wind: 0.05, windBase: 0 }), (o, m) => std(o, m, o.s, o.s * (o.t === 'tournesol' ? 1.9 : 1)), false);
       else if (kind === 'fleur') {
-        const geo = w3FlowerHead(T, a);
-        const hasCol = Boolean(geo.attributes.color);
-        const mm = hasCol ? mat(b) : w3Fx(Object.assign(new T.MeshLambertMaterial({ flatShading: true }), { userData: { inst: true } }), b, U);
-        inst(geo, list, mm, (o, m) => std(o, m), false, hasCol ? null : (o) => col.setRGB(...o.c).convertSRGBToLinear().clone());
+        inst(w3FlowerHead(T, a), list, mat(b, {}, null, { wind: 0.05, windBase: 0 }), (o, m) => std(o, m), false, (o) => col.setRGB(...o.c).convertSRGBToLinear().clone());
       } else if (kind === 'herbe') {
-        const blade = w3Merge(T, [[w3At(new T.ConeGeometry(0.12, 1.1, 3), 0, 0.55, 0, 0.15), 0x4e8c34], [w3At(new T.ConeGeometry(0.1, 0.9, 3), 0.18, 0.45, 0.1, -0.2, 0, 0.25), 0x5a9a3a], [w3At(new T.ConeGeometry(0.1, 0.8, 3), -0.16, 0.4, -0.1, 0.1, 0, -0.3), 0x447d2f]]);
-        const gm = new T.MeshLambertMaterial({ vertexColors: true });
-        gm.onBeforeCompile = (sh) => { sh.uniforms.uT = U.uT; sh.vertexShader = `uniform float uT;\n${sh.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.x += sin(uT * 2.0 + float(gl_InstanceID)) * 0.12 * position.y;'); };
-        inst(blade, list, gm, (o, m) => std(o, m), false, (o) => col.setHSL(0.27 + (o.v - 0.5) * 0.05, 0.4, 0.42 + o.v * 0.2).convertSRGBToLinear().clone());
+        const gm = mat('aucun', { side: T.DoubleSide }, null, { wind: 0.09, windBase: 0 });
+        inst(w3Grass(T, Number(a) || 0), list, gm, (o, m) => onSlope(o, m, 0.5), false,
+          (o) => col.setHSL(0.25 + (o.v - 0.5) * 0.06, 0.25 + o.v * 0.15, 0.62 + o.v * 0.18).convertSRGBToLinear().clone());
       } else if (kind === 'rocher') {
-        const rg = new T.DodecahedronGeometry(1.4, 0);
-        const p = rg.attributes.position;
-        for (let k = 0; k < p.count; k++) { const f = 0.8 + ((Math.sin(k * 12.9898) * 43758.5453) % 1 + 1) % 1 * 0.4; p.setXYZ(k, p.getX(k) * f, p.getY(k) * f * 0.75, p.getZ(k) * f); }
-        inst(w3Merge(T, [[rg, 0x8c8a86]]), list, mat(a), (o, m) => std(o, m), true, (o) => col.setHSL(0.08, 0.05, 0.45 + o.v * 0.25).convertSRGBToLinear().clone());
+        inst(w3Rock(T, Number(b) || 0, biome), list, mat(a), (o, m) => onSlope(o, m, 1), true, (o) => col.setHSL(0.08, 0.04, 0.72 + o.v * 0.25).convertSRGBToLinear().clone());
       } else if (kind === 'cristal') {
-        const cg = w3Merge(T, [[w3At(new T.OctahedronGeometry(1, 0), 0, 2.2, 0, 0, 0, 0, 0.7, 2.6, 0.7), 0xffffff]]);
-        const cm = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.9 });
+        const cm = new T.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.92 });
         cm.userData.inst = true;
         w3Fx(cm, a, U, 0x6fe8ff);
-        inst(cg, list, cm, (o, m) => { e.set(o.t || 0, o.r, 0); q.setFromEuler(e); m.compose(v.set(o.x, o.y, o.z), q, s.set(o.s, o.s, o.s)); }, true, (o) => col.setHSL(o.v < 0.5 ? 0.52 : o.v < 0.8 ? 0.78 : 0.9, 0.8, 0.62).convertSRGBToLinear().clone());
+        inst(w3Crystal(T), list, cm, (o, m) => { e.set(o.t || 0, o.r, 0); q.setFromEuler(e); m.compose(v.set(o.x, o.y, o.z), q, s.set(o.s, o.s, o.s)); }, true, (o) => col.setHSL(o.v < 0.5 ? 0.52 : o.v < 0.8 ? 0.78 : 0.9, 0.8, 0.62).convertSRGBToLinear().clone());
       } else if (kind === 'lanterne') {
-        const lm = mat(a, {}, night ? 0xffb35a : null);
-        inst(w3Lantern(T), list, lm, (o, m) => std(o, m), true);
+        inst(w3Lantern(T), list, mat(a, {}, night ? 0xffb35a : null, { glowMask: true }), (o, m) => std(o, m), true);
       } else if (kind === 'maillon') {
-        // chaînes : maillons alignés sur la courbe (chaînette entre deux poteaux) ou tombant du ciel
+        // chaînes : maillons alignés sur la courbe (chaînette entre deux poteaux plantés) ou tombant du ciel jusqu'à un bloc scellé au sol
         const links = [];
         const posts = [];
+        const anchors = [];
         for (const o of list) {
           const sl = 0.9 * o.s;
           if (o.k === 'chaine') {
@@ -14091,32 +14673,43 @@ class W3Scene {
               prev = P;
             }
           } else {
-            const n = Math.min(160, Math.round((o.top - o.y) / sl));
-            for (let k = 0; k < n; k++) links.push({ p: new T.Vector3(o.x, o.y + (k + 0.5) * sl, o.z), d: new T.Vector3(0, 1, 0), k, s: o.s, r: o.r });
+            anchors.push(o);
+            const y0 = o.y + 1.45 * o.s;
+            const n = Math.min(170, Math.round((o.top - y0) / sl));
+            for (let k = 0; k < n; k++) links.push({ p: new T.Vector3(o.x, y0 + (k + 0.5) * sl, o.z), d: new T.Vector3(0, 1, 0), k, s: o.s, r: o.r });
           }
         }
-        const link = w3Merge(T, [[w3At(new T.TorusGeometry(0.42, 0.11, 5, 10), 0, 0, 0, 0, 0, 0, 1.25, 0.8, 1), 0x55585e]]);
-        const lm = mat(a, { flatShading: true });
-        const up = new T.Vector3(1, 0, 0);
-        inst(link, links, lm, (o, m) => {
-          q.setFromUnitVectors(up, o.d);
+        const link = w3Merge(T, [[w3At(new T.TorusGeometry(0.42, 0.11, 6, 12), 0, 0, 0, 0, 0, 0, 1.25, 0.8, 1), 0x55585e, { smooth: true }]]);
+        const lm = mat(a);
+        const ax = new T.Vector3(1, 0, 0);
+        if (links.length) inst(link, links, lm, (o, m) => {
+          q.setFromUnitVectors(ax, o.d);
           const tw = new T.Quaternion().setFromAxisAngle(o.d, (o.k % 2 ? Math.PI / 2 : 0) + (o.r || 0));
           m.compose(o.p, tw.multiply(q), s.set(o.s, o.s, o.s));
         }, true);
-        if (posts.length) inst(w3Merge(T, [[w3At(new T.CylinderGeometry(0.35, 0.45, 1, 6), 0, 0.5, 0), 0x3b3330], [w3At(new T.SphereGeometry(0.5, 6, 4), 0, 1.02, 0), 0x55585e]]), posts, mat('aucun'), (o, m) => m.compose(v.set(o.x, o.y, o.z), q.identity(), s.set(o.s, o.h + 0.4, o.s)), true);
+        // poteaux de bois plantés (1 m sous terre), anneau de fer en haut
+        if (posts.length) inst(w3Merge(T, [[w3At(new T.CylinderGeometry(0.32, 0.4, 1, 8), 0, 0.5, 0), w3Bark(w3Hex(0x4a3a2c), 3), { smooth: true }], [w3At(new T.CylinderGeometry(0.42, 0.42, 0.06, 8), 0, 0.97, 0), 0x55585e]]), posts, mat('aucun'),
+          (o, m) => m.compose(v.set(o.x, o.y - 1, o.z), q.identity(), s.set(o.s, o.h + 1.4, o.s)), true);
+        if (anchors.length) {
+          const g = w3Bump(new T.BoxGeometry(2.2, 2, 2.2, 2, 2, 2), 0.08, 0.8, 7);
+          g.translate(0, 0.25, 0);
+          inst(w3Merge(T, [[g, w3Moss(0x7a746c, 3)], [w3At(new T.TorusGeometry(0.42, 0.12, 6, 12), 0, 1.32, 0, 0, 0, 0, 1, 1, 1), 0x4a4d52]]), anchors, mat('aucun'), (o, m) => std(o, m), true);
+        }
       } else {
         for (const o of list) {
           const geo = o.k === 'chateau' ? w3Castle(T) : o.k === 'cachot' ? w3Dungeon(T) : o.k === 'ruines' ? w3Ruins(T, o.v) : w3Statue(T, o.v);
-          const m = w3Fx(new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }), o.fx, U);
+          const mm = new T.MeshLambertMaterial({ vertexColors: true });
+          mm.userData.mason = Boolean(geo.attributes.aMason);
+          const m = w3Fx(mm, o.fx, U);
           const me = new T.Mesh(geo, m);
-          me.position.set(o.x, o.y - 0.3, o.z);
+          me.position.set(o.x, o.y - 0.05, o.z);
           me.rotation.y = o.r;
           me.scale.setScalar(o.s);
           me.castShadow = true; me.receiveShadow = true;
           sc.add(me);
           if (o.k === 'cachot') {  // torches qui brillent
             const fl = w3Fx(new T.MeshLambertMaterial({ color: 0xff8a2a }), o.fx === 'aucun' ? 'lueur' : o.fx, U, 0xff7a1a);
-            for (const x of [-5.9, 5.9]) { const f = new T.Mesh(new T.ConeGeometry(0.28, 0.8, 5), fl); f.position.set(x, 6.4, -1.6); me.add(f); }
+            for (const x of [-4.1, 4.1]) { const f = new T.Mesh(new T.ConeGeometry(0.26, 0.75, 6), fl); f.position.set(x, 5.4, -1.9); me.add(f); }
           }
         }
       }
@@ -14139,7 +14732,19 @@ class W3Scene {
     this.scene.fog.far = w.L * 1.6 * S.fog;
     this.stars.material.opacity = S.stars;
     this.stars.visible = S.stars > 0;
-    this.waterMat.color.set(new T.Color(S.top).lerp(new T.Color(0x2a6f7a), 0.55));
+    const wu = this.waterMat.uniforms;
+    wu.uTop.value.set(S.top); wu.uHor.value.set(S.hor); wu.uSunC.value.set(S.sun); wu.uSunD.value.copy(dir);
+    wu.uSpec.value = name === 'nuit' || name === 'brume' || name === 'orage' ? 0.25 : 1;
+    wu.uDeep.value.set(new T.Color(S.top).lerp(new T.Color(0x174a5c), 0.7)).multiplyScalar(name === 'nuit' ? 0.4 : 0.85);
+    const su = this.sky.material.uniforms;
+    su.uCloud.value = S.cl; su.uCloudC.value.set(S.clc); su.uCloudS.value.set(S.cls);
+    if (this.far) {  // plus c'est loin, plus ça prend la couleur de l'horizon
+      const pal = w.palette || [[0.4, 0.5, 0.35]];
+      const gc = new T.Color().setRGB(...pal[1] || pal[0], T.SRGBColorSpace).multiplyScalar(0.55);
+      const k = Math.min(0.92, 0.55 + (1 - S.fog) * 0.6);
+      this.far.material.color.copy(gc.lerp(new T.Color(S.hor), k)).multiplyScalar(0.45);
+      this.far.material.emissive.set(S.hor).lerp(gc, 0.35).multiplyScalar(0.6 * k);
+    }
   }
   setGrade(g) {
     const u = this.post.uniforms;
