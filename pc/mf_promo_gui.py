@@ -1117,6 +1117,14 @@ def build(ctx):
         label(r2, "Couleurs", 9, MUTED).pack(side="left", padx=(0, 8))
         for k, name in G.PALETTE_NAMES.items():
             chip(r2, name, lambda k=k: choose_gen(g.get("style") or "aurore", k), on=bool(g) and cur_pal == k).pack(side="left", padx=(0, 4))
+        if getattr(ctx, "open_studio3d", None):  # le monde 3D se crée et se filme dans le studio du site (WebGL)
+            b3 = tk.Frame(s_vis, bg=PANEL2, padx=10, pady=8)
+            b3.pack(fill="x", pady=(0, 8))
+            label(b3, "Monde 3D : un clip filmé dans ton monde", 10, FG, bold=True, wrap=280).pack(anchor="w")
+            label(b3, "Plaine, montagnes, fleuve, arbres, fleurs, château, chaînes… La caméra calcule son plan-séquence "
+                      "et tu étalonnes tout. La vidéo finie arrive dans ton dossier Promo.", 8, FAINT,
+                  wrap=280).pack(anchor="w", pady=(2, 6))
+            Btn(b3, "Ouvrir le studio 3D", ctx.open_studio3d).pack(anchor="w")
 
     def choose_visual(v):
         if st["playing"]:

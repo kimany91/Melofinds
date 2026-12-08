@@ -55,3 +55,33 @@ jobs:
           (cd docs && python3 -m http.server 8080 --bind 127.0.0.1 > /dev/null 2>&1 &)
           sleep 2
           node scripts/ci-promo-phone.mjs "$RUNNER_TEMP/promo-phone"
+
+  # Le studio 3D de Promo dans un vrai navigateur : monde créé, réglé, puis filmé (vidéo 1080x1920).
+  monde-3d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Outils (ffmpeg, navigateur)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.65.1
+          CHROME="$(command -v google-chrome || command -v google-chrome-stable || true)"
+          if [ -z "$CHROME" ]; then npx playwright install chromium > /dev/null; fi
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+      - name: Studio 3D (Three.js) + vidéo filmée
+        run: |
+          node scripts/build-artifact.mjs
+          (cd docs && python3 -m http.server 8080 --bind 127.0.0.1 > /dev/null 2>&1 &)
+          sleep 2
+          node scripts/ci-monde3d.mjs "$RUNNER_TEMP/monde3d"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monde-3d
+          path: ${{ runner.temp }}/monde3d/*.png
+          if-no-files-found: ignore

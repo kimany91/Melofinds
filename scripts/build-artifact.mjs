@@ -31,6 +31,7 @@ const MODULES = [
   'src/core/textfx.js',
   'src/core/kinetic.js',
   'src/core/trim.js',
+  'src/core/world3d.js',
   'src/youtube/demo.js',
 ];
 
@@ -51,7 +52,7 @@ const html = read('artifact/template.html')
   .replace('__BUILD__', () => new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(' ', ' à '))
   .replace('/*__STYLE__*/', () => read('artifact/style.css'))
   .replace('/*__CORE__*/', () => core.replace(/<\/script/gi, '<\\/script'))
-  .replace('/*__APP__*/', () => read('artifact/app.js').replace(/<\/script/gi, '<\\/script'));
+  .replace('/*__APP__*/', () => read('artifact/app.js').replace('/*__STUDIO3D__*/', () => read('artifact/studio3d.js')).replace(/<\/script/gi, '<\\/script'));
 
 mkdirSync(join(ROOT, 'dist'), { recursive: true });
 writeFileSync(join(ROOT, 'dist/melofinds.html'), html);

@@ -402,13 +402,16 @@ class Panel:
         par le pont), et le pont est recréé s'il n'est plus là."""
         if not self.alive():
             return False
-        view = view if view in ("search", "promo") else "search"
+        view = view if view in ("search", "promo", "promo3d") else "search"
 
         def go():
             if self.service and not (self.bridge and self.bridge.alive):
                 self._bridge()
             try:
-                self._eval(f"(window.mfShowView ? (mfShowView('{view}'), 1) : (location.hash = '{view}', 0))")
+                if view == "promo3d":  # le studio 3D (Promo du site)
+                    self._eval("(window.mfW3Open ? (mfW3Open(), 1) : (location.hash = 'promo', 0))")
+                else:
+                    self._eval(f"(window.mfShowView ? (mfShowView('{view}'), 1) : (location.hash = '{view}', 0))")
             except Exception as e:
                 log(f"page {view} non affichée : {e}")
         threading.Thread(target=go, daemon=True).start()

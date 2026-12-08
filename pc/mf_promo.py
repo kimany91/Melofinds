@@ -11,6 +11,8 @@
   (polices libres Anton / Silkscreen / Archivo Black, licence OFL, de Google Fonts).
 """
 
+import base64
+import binascii
 import difflib
 import hashlib
 import json
@@ -1747,6 +1749,10 @@ def _gen_arg(g):
     return {"style": st, "palette": pal} if st in G.STYLES and pal in G.PALETTES else None
 
 
+KEEP_PART = 4 * 1024 * 1024
+KEEP_MAX_PARTS = 150  # 450 Mo au plus
+
+
 class Service:
     def __init__(self, ask_file=None, emit=None, reveal=None):
         self.ask_file = ask_file or (lambda kind: None)
@@ -1861,6 +1867,11 @@ class Service:
                          visual={k: args["visual"].get(k) for k in ("start", "len", "speed")} if isinstance(args.get("visual"), dict) else None,
                          gen=_gen_arg(args.get("gen")), fx=str(args.get("fx") or "pop"), kin=clean_kin(args.get("kin")))
             return {**self.media(out), "path": str(out)}
+        if cmd == "keep.part":  # vidéo faite dans la page du logiciel (monde 3D) : un morceau
+            return self.keep_part(args)
+        if cmd == "keep.done":  # … tous les morceaux reçus : rangée dans Promo/Vidéos
+            out = self.keep_done(args, cfg)
+            return {**self.media(out), "path": str(out)}
         if cmd == "visuals":
             return [self._visual(v, cfg) for v in visuals(cfg)]
         if cmd == "ig.open":
@@ -1880,6 +1891,54 @@ class Service:
             self.reveal(d)
             return True
         raise PromoError("commande inconnue")
+
+    # --- vidéo faite dans la page (le monde 3D se filme dans le navigateur), gardée sur ce PC
+    def _keep_dir(self, uid):
+        if not re.fullmatch(r"[0-9a-f]{16}", str(uid or "")):
+            raise PromoError("envoi refusé")
+        d = Path(tempfile.gettempdir()) / "melofinds-keep" / uid
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def keep_part(self, args):
+        try:
+            i, of = int(args.get("i")), int(args.get("of"))
+        except (TypeError, ValueError):
+            raise PromoError("envoi refusé") from None
+        if not (0 < of <= KEEP_MAX_PARTS and 0 <= i < of):
+            raise PromoError("vidéo trop longue")
+        try:
+            data = base64.b64decode(str(args.get("b64") or ""), validate=True)
+        except (ValueError, binascii.Error):
+            raise PromoError("envoi abîmé") from None
+        if not data or len(data) > KEEP_PART:
+            raise PromoError("envoi refusé")
+        (self._keep_dir(args.get("uid")) / f"{i:04d}.part").write_bytes(data)
+        return True
+
+    def keep_done(self, args, cfg=None):
+        d = self._keep_dir(args.get("uid"))
+        try:
+            of = int(args.get("of"))
+            parts = [d / f"{i:04d}.part" for i in range(of)]
+            if not (0 < of <= KEEP_MAX_PARTS) or not all(p.exists() for p in parts):
+                raise PromoError("vidéo incomplète : réessaie")
+            head = b""
+            for p in parts:  # les premiers octets (même si le premier morceau est tout petit)
+                head += p.read_bytes()[:12]
+                if len(head) >= 12:
+                    break
+            ext = ".mp4" if head[4:8] == b"ftyp" else ".webm" if head[:4] == b"\x1a\x45\xdf\xa3" else None
+            if not ext:  # seulement une vraie vidéo MP4 / WebM
+                raise PromoError("ce n'est pas une vidéo")
+            out = out_name(str(args.get("title") or "promo")[:120], cfg).with_suffix(ext)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with open(out, "wb") as f:
+                for p in parts:
+                    f.write(p.read_bytes())
+            return out
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
 
     def projects(self, cfg):
         out = project_sounds(cfg)

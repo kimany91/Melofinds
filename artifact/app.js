@@ -5768,7 +5768,7 @@ const promo = {
   job: null, result: null, igUrl: null, desc: null,
   tags: local.get('promoTags', ['#rap', '#rapfr', '#spotify']), keepTags: local.get('promoKeepTags', true) !== false,
   accounts: local.get('promoAccounts', null), raf: 0, cur: -1,
-  text: local.get('promoText', ''), vis: { start: 0, len: null, speed: 1 }, vdur: 0, gen: null, genFeats: null,
+  text: local.get('promoText', ''), vis: { start: 0, len: null, speed: 1 }, vdur: 0, gen: null, w3d: null, genFeats: null,
   mode: local.get('promoMode', 'court'), asrModel: local.get('promoAsr', 'precis') === 'leger' ? 'leger' : 'precis', localVisuals: [],
 };
 // Où ça se fait : dans le logiciel → le PC ; ailleurs → ce téléphone (par défaut), ou le PC relié au choix
@@ -5818,6 +5818,44 @@ async function prOnPc(item, kind) {
   promo.job = { cmd: 'upload', text: 'Envoi au PC…', pct: 0 };
   renderPromoJob();
   try { const r = await prUpload(item.blob, kind); item.token = r.token; if (r.file && kind === 'video') item.pcFile = r.file; return r.token; } finally { promo.job = null; renderPromoJob(); }
+}
+// Un fichier du PC, dans le logiciel : le pont le sert par morceaux (2 Mo) → on les demande tous
+async function prBridgeBlob(token) {
+  const url = prUrl(token);
+  const parts = [];
+  let at = 0;
+  let total = Infinity;
+  let type = '';
+  while (at < total) {
+    const r = await fetch(url, { headers: { Range: `bytes=${at}-` } });
+    if (!r.ok) throw new Error('Fichier du PC illisible (recharge la page Promo)');
+    const b = await r.arrayBuffer();
+    type = r.headers.get('content-type') || type;
+    parts.push(b);
+    at += b.byteLength;
+    const cr = r.headers.get('content-range');
+    if (r.status !== 206 || !cr || !b.byteLength) break;
+    total = Number(cr.split('/')[1]) || at;
+  }
+  return new Blob(parts, { type });
+}
+async function promoAudioFull(a) { return !a.blob && pcBridge() && a.token ? prBridgeBlob(a.token) : promoAudioBlob(a); }
+// Vidéo faite dans la page du logiciel → gardée sur le PC (envoyée par morceaux au logiciel)
+async function promoKeepOnPc(media, title) {
+  const uid = randHex(8);
+  const size = 3e6;
+  const of = Math.max(1, Math.ceil(media.blob.size / size));
+  promo.job = { cmd: 'keep', text: 'Enregistrement sur le PC…', pct: 0 };
+  renderPromoJob();
+  try {
+    for (let i = 0; i < of; i++) {
+      const buf = await media.blob.slice(i * size, Math.min(media.blob.size, (i + 1) * size)).arrayBuffer();
+      await pcBridge().call('keep.part', { uid, i, of, b64: b64Of(buf) });
+      promo.job.pct = Math.round(((i + 1) / of) * 100);
+      renderPromoJob();
+    }
+    return await pcBridge().call('keep.done', { uid, of, title: String(title || 'promo').slice(0, 120), mime: media.mime });
+  } finally { promo.job = null; renderPromoJob(); }
 }
 // Ton son pour le moteur du téléphone : ton fichier, sinon la copie légère reçue du PC
 async function promoAudioBlob(a) {
@@ -6283,7 +6321,7 @@ function recorderMime() {
   return '';
 }
 const once = (el, ev) => new Promise((resolve, reject) => { el.addEventListener(ev, resolve, { once: true }); el.addEventListener('error', () => reject(new Error('Visuel illisible sur ce téléphone')), { once: true }); });
-async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title, gen, fx, kin }, onStep) {
+async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title, gen, fx, kin, w3d }, onStep) {
   kin = promoKinClean(kin);
   const step = onStep || (() => {});
   const mime = recorderMime();
@@ -6298,7 +6336,7 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
   let v = null;
   let vs = 0;
   let vlen = 1;
-  if (!gen) {
+  if (!gen && !w3d) {
     v = document.createElement('video');
     v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'; v.src = bgUrl;
     await once(v, 'loadedmetadata');
@@ -6315,8 +6353,15 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
   let gfeats = null;
   let gcv = null;
   let gimg = null;
+  let w3s = null;
+  if (gen || w3d) gfeats = genFeatures(await prGenSamples(buf, start, dur), GEN_SR, GEN_FPS, Math.max(1, Math.round(dur * GEN_FPS)));
+  if (w3d) {  // monde 3D : filmé image par image, les kicks du son font bouger la caméra et les effets
+    step('Construction du monde 3D…', null);
+    w3s = await w3VideoScene(w3d, dur);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+  }
   if (gen) {
-    gfeats = genFeatures(await prGenSamples(buf, start, dur), GEN_SR, GEN_FPS, Math.max(1, Math.round(dur * GEN_FPS)));
     gcv = document.createElement('canvas');
     gcv.width = PR_GEN_W; gcv.height = PR_GEN_H;
     gimg = gcv.getContext('2d').createImageData(PR_GEN_W, PR_GEN_H);
@@ -6342,7 +6387,10 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
   const stopped = new Promise((resolve) => { rec.onstop = resolve; });
   const clean = lines.filter((l) => String(l.t || '').trim());
   const frame = (t) => {
-    if (gen) {
+    if (w3s) {
+      w3s.render(t, gfeats[Math.min(gfeats.length - 1, Math.max(0, Math.floor(t * GEN_FPS)))]);
+      g.drawImage(w3s.canvas, 0, 0, W, H);
+    } else if (gen) {
       const k = Math.min(gfeats.length - 1, Math.max(0, Math.floor(t * GEN_FPS)));
       if (k !== gk) { gk = k; genFrame(gen.style, gen.palette, gfeats[k], PR_GEN_W, PR_GEN_H, gimg.data); gcv.getContext('2d').putImageData(gimg, 0, 0); }
       g.drawImage(gcv, 0, 0, W, H);
@@ -6380,6 +6428,7 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
   rec.stop();
   await stopped;
   if (v) v.pause();
+  w3s?.dispose();
   ac.close().catch(() => {});
   const type = mime.split(';')[0];
   const blob = new Blob(parts, { type });
@@ -6407,18 +6456,19 @@ function promoInit() {
   $('#navPromo').hidden = false;
   b.on((e) => {
     if (e?.type === 'progress' && promo.job && e.cmd === promo.job.cmd) { promo.job.text = e.text || promo.job.text; promo.job.pct = e.pct; renderPromoJob(); }
-    if (e?.type === 'open' && e.view) showView(e.view);
+    if (e?.type === 'open' && e.view) promoOpenView(e.view);
     if (e?.type === 'ig-url') { promo.igUrl = e.url || null; renderPromoVisual(); }
     if (e?.type === 'pc-msg' && e.code === pcCode() && typeof e.message === 'string') handlePcMsg({ event: 'message', time: e.time || Math.floor(Date.now() / 1000), message: e.message });
   });
   b.call('hello').then((r) => {
     promo.hello = r;
     if (!promo.accounts) promo.accounts = (r.accounts || []).slice();
-    if (r.view) showView(r.view);
+    if (r.view) promoOpenView(r.view);
     else if ($('#view-promo')?.classList.contains('active')) renderPromo();  // lien prêt après l'ouverture de Promo
   }).catch(() => {});
 }
 window.addEventListener('mfpc-ready', promoInit);
+function promoOpenView(v) { if (v === 'promo3d') { showView('promo'); setTimeout(() => w3Open(), 300); } else showView(v); }
 
 function renderPromo() {
   const root = $('#promoRoot');
@@ -6439,6 +6489,7 @@ function renderPromo() {
         h('div', { class: 'pr-phone', id: 'prPhone' },
           h('video', { id: 'prBg', muted: true, loop: true, playsinline: true, preload: 'auto' }),
           h('canvas', { id: 'prGen', width: PR_GEN_W, height: PR_GEN_H, hidden: true }),
+          h('canvas', { id: 'prW3d', width: W3_PW, height: W3_PH, hidden: true }),
           h('canvas', { class: 'pr-subcv', id: 'prSub', 'aria-hidden': 'true' }),
           h('div', { class: 'pr-empty', id: 'prEmpty' }, 'Aperçu')),
         h('audio', { id: 'prAudio', preload: 'auto' }),
@@ -6518,7 +6569,7 @@ async function promoWaveLoad(a) {
   if (!a.blob && !pcBridge() && !prRem.media.has(`pv:${a.token}`)) return;  // rappelé quand le son du PC est arrivé
   promo.wave = { key, data: null, sr: PR_WAVE_SR, overview: null };
   try {
-    const blob = a.blob || (pcBridge() && a.token ? await (await fetch(prUrl(a.token))).blob() : await promoAudioBlob(a));  // son du PC : sa copie légère, déjà reçue
+    const blob = a.blob || (pcBridge() && a.token ? await prBridgeBlob(a.token) : await promoAudioBlob(a));  // son du PC : sa copie légère, déjà reçue
     const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const raw = await blob.arrayBuffer();
     let buf = null;
@@ -6922,6 +6973,7 @@ function renderPromoVisual() {
   prFill(el, 
     h('h3', {}, h('span', { class: 'pr-n' }, '3'), 'Le visuel'),
     promoGenBox(),
+    promoW3dBox(),
     promo.igUrl ? h('div', { class: 'pr-ig' }, h('span', {}, 'Vidéo ouverte dans Instagram'),
       h('button', { type: 'button', class: 'primary', 'data-busy': '1', onclick: () => promoUseIg(promo.igUrl) }, icon('down'), 'Utiliser cette vidéo')) : null,
     h('div', { class: 'pr-vgrid' }, promo.visuals == null && promoPcOk() ? h('p', { class: 'hint' }, 'Chargement…') : cards.length ? cards : h('p', { class: 'hint' }, 'Tes visuels s’afficheront ici.')),
@@ -6957,7 +7009,7 @@ function renderPromoVisual() {
 
 // Visuel choisi : la partie utilisée (moment, durée, vitesse) repart de zéro
 function promoChooseVisual(v) {
-  promo.bg = v; promo.gen = null; promo.desc = null; promo.result = null;
+  promo.bg = v; promo.gen = null; promo.w3d = null; promo.desc = null; promo.result = null;
   promo.vis = { start: 0, len: null, speed: 1 };
   promo.vdur = 0;
   renderPromoAll();
@@ -7019,6 +7071,7 @@ function promoGenBox() {
 function promoGenChoose(style, palette) {
   promo.gen = { style, palette };
   promo.bg = null;
+  promo.w3d = null;
   promo.result = null;
   promo.desc = null;
   local.set('promoGenPal', palette);
@@ -7046,7 +7099,7 @@ async function promoGenFeats() {
     let buf = prGenBufs.get(a);
     if (!buf) {
       const src = $('#prAudio')?.src;
-      const blob = a.blob || (src ? await (await fetch(src)).blob() : await promoAudioBlob(a));
+      const blob = a.blob || (pcBridge() && a.token ? await prBridgeBlob(a.token) : src ? await (await fetch(src)).blob() : await promoAudioBlob(a));
       const ac = new (window.AudioContext || window.webkitAudioContext)();
       try { buf = await ac.decodeAudioData(await blob.arrayBuffer()); } finally { ac.close().catch(() => {}); }
       prGenBufs.clear();
@@ -7122,8 +7175,9 @@ function renderPromoPreview() {
   const bg = $('#prBg');
   if (!bg) return;
   promoBgSource(bg);
-  $('#prEmpty').hidden = Boolean(promo.bg || promo.gen);
+  $('#prEmpty').hidden = Boolean(promo.bg || promo.gen || promo.w3d);
   promoGenDraw(true);
+  promoW3dDraw(true);
   const st = promoStyleOf(promo.style);
   try { document.fonts.load(`${st.weight} 40px "${st.font}"`).then(() => promoTick(true)); } catch { /* police du système */ }
   promoTick(true);
@@ -7204,6 +7258,7 @@ function promoTick(once) {
   const playing = a && !a.paused;
   if (i !== promo.cur || once || (playing && i >= 0 && (promo.fx !== 'aucune' || promoGiant()))) { promo.cur = i; promoSubDraw(i, t, playing); }
   promoGenDraw();
+  promoW3dDraw();
   const tm = $('#prTime');
   if (tm) tm.textContent = `${fmtSec(Math.max(0, t)).slice(0, -2)} / ${fmtSec(promo.dur).slice(0, -2)}`;
   if (!once && a && !a.paused) promo.raf = requestAnimationFrame(() => promoTick());
@@ -7232,7 +7287,7 @@ function promoPlay(from) {
 function renderPromoExport() {
   const el = $('#prExport');
   if (!el) return;
-  const ok = promo.audio && (promo.bg || promo.gen) && promo.lines.some((l) => l.t.trim());
+  const ok = promo.audio && (promo.bg || promo.gen || promo.w3d) && promo.lines.some((l) => l.t.trim());
   const r = promo.result;
   prFill(el, 
     h('h3', {}, h('span', { class: 'pr-n' }, '5'), 'La vidéo'),
@@ -7240,16 +7295,23 @@ function renderPromoExport() {
       h('button', { type: 'button', class: 'primary', 'data-busy': '1', disabled: !ok || Boolean(promo.job), onclick: async () => {
         try {
           const lines = promo.lines.filter((l) => l.t.trim()).map((l) => ({ t: l.t.trim(), s: l.s, e: l.e, ...(Array.isArray(l.wo) ? { wo: l.wo } : {}) }));
-          if (promoEngine() === 'phone') {  // dessinée et enregistrée ici
+          if (promoEngine() === 'phone' || promo.w3d) {  // dessinée et enregistrée ici (le monde 3D se filme toujours dans le navigateur)
             const a = promo.audio;
             const v = promo.bg;
             const gen = promo.gen ? { ...promo.gen } : null;
+            const w3d = promo.w3d ? JSON.parse(JSON.stringify(promo.w3d)) : null;
             const media = await promoRunLocal('Préparation…', async () => {
-              const audioBlob = await promoAudioBlob(a);
-              const bgUrl = gen ? null : v.local || (await prFetch('media', { token: v.token, kind: 'video' }, `vfull:${v.token}`, 'Le visuel arrive sur ce téléphone…')).url;
-              promoStep('Création de la vidéo sur ce téléphone…', 0);
-              return renderOnPhone({ audioBlob, start: promo.start, dur: promo.dur, lines, bgUrl, vis: { ...promo.vis }, style: promo.style, pos: promo.pos, scale: promo.scale, title: a.title, gen, fx: promo.fx, kin: { ...promo.kin } }, promoStep);
+              const audioBlob = await promoAudioFull(a);
+              const bgUrl = gen || w3d ? null : v.local || (await prFetch('media', { token: v.token, kind: 'video' }, `vfull:${v.token}`, 'Le visuel arrive sur ce téléphone…')).url;
+              promoStep(pcBridge() ? 'Création de la vidéo…' : 'Création de la vidéo sur ce téléphone…', 0);
+              return renderOnPhone({ audioBlob, start: promo.start, dur: promo.dur, lines, bgUrl, vis: { ...promo.vis }, style: promo.style, pos: promo.pos, scale: promo.scale, title: a.title, gen, fx: promo.fx, kin: { ...promo.kin }, w3d }, promoStep);
             });
+            if (pcBridge()) {  // dans le logiciel : gardée dans le dossier Promo du PC
+              promo.result = await promoKeepOnPc(media, a.title);
+              renderPromoExport();
+              toast('Vidéo prête : dans le dossier Promo de tes projets');
+              return;
+            }
             promo.result = { phone: true, name: media.name, media };
             renderPromoExport();
             toast('Vidéo prête : enregistre-la');
@@ -7263,7 +7325,7 @@ function renderPromoExport() {
           renderPromoExport();
           toast(pcBridge() ? 'Vidéo prête : dans le dossier Promo de tes projets' : 'Vidéo prête sur ton PC : récupère-la sur ce téléphone');
         } catch (e) { prErr(e); }
-      } }, icon('down'), promoEngine() === 'phone' ? 'Créer la vidéo ici (1080x1920)' : 'Créer la vidéo (1080x1920)'),
+      } }, icon('down'), promoEngine() === 'phone' || (promo.w3d && !pcBridge()) ? 'Créer la vidéo ici (1080x1920)' : 'Créer la vidéo (1080x1920)'),
       h('span', { class: 'hint' }, ok ? `${prDurTxt(promo.dur)} · ${promo.lines.length} lignes` : 'Son, paroles et visuel d’abord.')),
     r && pcBridge() ? h('div', { class: 'pr-result' },
       h('video', { src: prUrl(r.token), controls: true, playsinline: true, preload: 'metadata' }),
@@ -7316,6 +7378,8 @@ function renderPromoDesc() {
       } }, icon('check'), 'Copier la description'),
       h('button', { type: 'button', class: 'link', onclick: () => { promo.desc = null; renderPromoDesc(); } }, 'Refaire')));
 }
+
+/*__STUDIO3D__*/
 
 applyDevice();
 syncLoopUi();

@@ -3438,3 +3438,57 @@ class ParolesBacksEtDebut(unittest.TestCase):
         env = [-10.0] * 100 + [40.0] * 50 + [-10.0] * 5 + [40.0] * 40 + [-10.0] * 100 + [40.0] * 3 + [-10.0] * 50
         v = self.PM.voiced_from_env(env)
         self.assertEqual(v, [(1.0, 1.95)])  # petit trou bouché, éclat de 30 ms ignoré
+
+
+class MondeTroisD(unittest.TestCase):
+    """Monde 3D : la vidéo filmée dans la page du logiciel arrive par morceaux et n'est gardée que si c'est une vraie vidéo."""
+
+    def setUp(self):
+        import base64
+        import mf_promo as PM
+        self.PM, self.b64 = PM, base64.b64encode
+        self.root = Path(tempfile.mkdtemp())
+        self.svc = PM.Service()
+        self.cfg = {"dossier": str(self.root)}
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def send(self, uid, data, size=7):
+        parts = [data[i:i + size] for i in range(0, len(data), size)]
+        for i, p in enumerate(parts):
+            self.svc.keep_part({"uid": uid, "i": i, "of": len(parts), "b64": self.b64(p).decode()})
+        return len(parts)
+
+    def test_webm_et_mp4_gardes_dans_promo_videos(self):
+        webm = b"\x1a\x45\xdf\xa3" + bytes(range(60))
+        of = self.send("a" * 16, webm)
+        out = self.svc.keep_done({"uid": "a" * 16, "of": of, "title": "Ma prod / test"}, self.cfg)
+        self.assertEqual(out.suffix, ".webm")
+        self.assertEqual(out.parent, self.PM.videos_dir(self.cfg))
+        self.assertEqual(out.read_bytes(), webm)
+        mp4 = b"\x00\x00\x00\x18ftypmp42" + b"x" * 40
+        of = self.send("b" * 16, mp4)
+        self.assertEqual(self.svc.keep_done({"uid": "b" * 16, "of": of, "title": "x"}, self.cfg).suffix, ".mp4")
+
+    def test_refuse_ce_qui_n_est_pas_une_video(self):
+        of = self.send("c" * 16, b"MZ\x90\x00 programme" * 3)
+        with self.assertRaises(self.PM.PromoError):
+            self.svc.keep_done({"uid": "c" * 16, "of": of, "title": "x"}, self.cfg)
+        self.assertFalse(self.PM.videos_dir(self.cfg).exists() and any(self.PM.videos_dir(self.cfg).iterdir()))
+
+    def test_refuse_les_envois_bizarres(self):
+        for bad in ({"uid": "../../etc", "i": 0, "of": 1, "b64": "AA=="}, {"uid": "d" * 16, "i": 3, "of": 2, "b64": "AA=="},
+                    {"uid": "d" * 16, "i": 0, "of": 999, "b64": "AA=="}, {"uid": "d" * 16, "i": 0, "of": 1, "b64": "pas du base64 !"}):
+            with self.assertRaises(self.PM.PromoError):
+                self.svc.keep_part(bad)
+        with self.assertRaises(self.PM.PromoError):  # morceau manquant
+            self.svc.keep_part({"uid": "e" * 16, "i": 0, "of": 2, "b64": self.b64(b"\x1a\x45\xdf\xa3").decode()})
+            self.svc.keep_done({"uid": "e" * 16, "of": 2, "title": "x"}, self.cfg)
+        with self.assertRaises(self.PM.PromoError):
+            self.svc.keep_done({"uid": "e" * 16, "of": 2, "title": "x"}, self.cfg)
+
+    def test_pas_depuis_le_telephone(self):
+        import mf_promo_remote as R
+        self.assertNotIn("keep.part", R.ALLOWED)
+        self.assertNotIn("keep.done", R.ALLOWED)

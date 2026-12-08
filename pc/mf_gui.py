@@ -1135,7 +1135,11 @@ def manager_window(selftest=False, embedtest=None):
         web_start()
         panel.open_view(view)
         root.after(200, panel.focus)
-    on_show["search"] = lambda: open_view("search")
+    on_show["search"] = lambda: open_view(web.pop("next", None) or "search")
+
+    def open_studio3d():  # bouton « Monde 3D » de Promo : le studio 3D du site (WebGL), dans la page Rechercher
+        web["next"] = "promo3d"
+        show("search")
     web_poll()
 
     # ================= Promo : page du logiciel (sans navigateur), voir mf_promo_gui
@@ -1144,7 +1148,7 @@ def manager_window(selftest=False, embedtest=None):
     on_close = []
     PG.build(types.SimpleNamespace(
         tk=tk, root=root, page=page, Btn=Btn, card=card, label=label, entry=entry, scroll_area=scroll_area, Bar=Bar, toast=toast,
-        PLAYER=PLAYER, filedialog=filedialog, messagebox=messagebox, on_show=on_show, on_close=on_close, open_path=_open_path,
+        PLAYER=PLAYER, filedialog=filedialog, messagebox=messagebox, on_show=on_show, on_close=on_close, open_path=_open_path, open_studio3d=open_studio3d,
         colors={"BG": BG, "PANEL": PANEL, "PANEL2": PANEL2, "PANEL3": PANEL3, "FG": FG, "MUTED": MUTED, "FAINT": FAINT,
                 "ACCENT": ACCENT, "LINE": LINE, "FONT": FONT, "MONO": MONO}))
 
