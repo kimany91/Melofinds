@@ -365,21 +365,23 @@ function w3Stem(T) {
   const leaf = (a, y, l) => { const g = new T.SphereGeometry(1, 6, 3); g.scale(l, 0.02, l * 0.3); g.translate(l * 0.95, 0, 0); g.rotateZ(0.5); g.rotateY(a); g.translate(0, y, 0); return g; };
   return w3Merge(T, [[w3At(new T.CylinderGeometry(0.025, 0.035, 1.2, 5), 0, 0.4, 0), 0x3f7a2c], [leaf(0.4, 0.15, 0.22), 0x447f2f, { smooth: true }], [leaf(3.3, 0.32, 0.18), 0x3d7529, { smooth: true }]]);
 }
-// une touffe d'herbe : brins courbés, sombres au pied, clairs à la pointe
+// une touffe d'herbe : une vingtaine de brins fins et courbés, de hauteurs et de verts différents,
+// plus foncés au pied (sans tomber dans le noir), plus clairs et un peu blonds à la pointe
 function w3Grass(T, v) {
   const rnd = w3dRng(77 + v);
   const pos = [], col = [];
-  const n = 9;
+  const n = 20;
   for (let b = 0; b < n; b++) {
-    const a = rnd() * Math.PI * 2, r0 = rnd() * 0.25, h = 0.55 + rnd() * 0.65, lean = 0.15 + rnd() * 0.35, w = 0.05 + rnd() * 0.03;
-    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
-    const segs = 3;
-    const pt = (t, side) => { const off = lean * t * t * h; const ww = w * (1 - t); return [Math.cos(a) * r0 + dx * off + px * ww * side, t * h - 0.1, Math.sin(a) * r0 + dz * off + pz * ww * side]; };
+    const a = rnd() * Math.PI * 2, r0 = Math.sqrt(rnd()) * 0.32, h = 0.4 + rnd() * 0.85, lean = 0.1 + rnd() * 0.45, w = 0.022 + rnd() * 0.02;
+    const dx = Math.cos(a), dz = Math.sin(a), tw = a + (rnd() - 0.5) * 1.2, px = -Math.sin(tw), pz = Math.cos(tw);
+    const base = w3Mix([0.2, 0.34, 0.1], [0.26, 0.36, 0.12], rnd()), tip = w3Mix([0.56, 0.74, 0.3], [0.74, 0.76, 0.42], rnd() * rnd());
+    const segs = 4;
+    const pt = (t, side) => { const off = lean * t * t * h; const ww = w * (1 - t * 0.92); return [dx * r0 + dx * off + px * ww * side, t * h - 0.08, dz * r0 + dz * off + pz * ww * side]; };
     for (let s = 0; s < segs; s++) {
       const t0 = s / segs, t1 = (s + 1) / segs;
       const A = pt(t0, -1), B = pt(t0, 1), C = pt(t1, -1), D = pt(t1, 1);
       pos.push(...A, ...B, ...C, ...B, ...D, ...C);
-      for (const t of [t0, t0, t1, t0, t1, t1]) col.push(...w3Mix([0.12, 0.22, 0.06], [0.62, 0.78, 0.34], t ** 0.8));
+      for (const t of [t0, t0, t1, t0, t1, t1]) col.push(...w3Mix(base, tip, t ** 0.7));
     }
   }
   const g = new T.BufferGeometry();
@@ -392,22 +394,37 @@ function w3Grass(T, v) {
   g.setAttribute('color', new T.Float32BufferAttribute(lin, 3));
   return g;
 }
-// rochers : bosselés, posés à plat, mousse dessus (neige en montagne enneigée, strates dans le désert)
+// rochers : une masse bosselée puis taillée par quelques plans (faces cassées, arêtes nettes), fissures sombres,
+// lichen et mousse sur le dessus (neige en montagne enneigée, strates dans le désert), posés à plat
 function w3Rock(T, v, biome) {
-  const g = w3Bump(new T.IcosahedronGeometry(1.4, 2), 0.32, 0.75, 11 + v * 7);
+  const rnd = w3dRng(311 + Math.round(v * 97));
+  const g = w3Bump(new T.IcosahedronGeometry(1.4, 3), 0.22, 0.8, 11 + v * 7);
   const p = g.attributes.position;
+  const cuts = Array.from({ length: 5 }, () => {  // quelques faces cassées, sur les côtés et le haut (pas une galette)
+    const a = rnd() * Math.PI * 2, el = (rnd() - 0.1) * 1.0;
+    return [Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el), 1.0 + rnd() * 0.3];
+  });
   const sx = 1 + v * 0.15, sz = 1.1 - v * 0.12;
-  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * sx, Math.max(p.getY(i) * 0.72, -0.5), p.getZ(i) * sz);
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    for (const [nx, ny, nz, d] of cuts) { const k = x * nx + y * ny + z * nz - d; if (k > 0) { x -= nx * k; y -= ny * k; z -= nz * k; } }
+    p.setXYZ(i, x * sx, Math.max(y * 0.82, -0.5), z * sz);
+  }
   const sand = biome === 'desert' || biome === 'canyon', snow = biome === 'neige';
-  const base = sand ? [0.66, 0.46, 0.32] : [0.5, 0.49, 0.47];
+  const base = sand ? [0.68, 0.48, 0.33] : biome === 'volcan' ? [0.24, 0.22, 0.21] : [0.52, 0.5, 0.47];
   return w3Merge(T, [[g, (x, y, z, nx, ny) => {
-    let c = base.map((q) => q * (0.7 + 0.45 * w3N3(x * 1.6, y * 1.6, z * 1.6, v)));
+    let c = base.map((q) => q * (0.72 + 0.4 * w3N3(x * 1.6, y * 1.6, z * 1.6, v)));
+    const crack = w3C01((Math.abs(w3N3(x * 3.2, y * 3.2, z * 3.2, v + 3) - 0.5) - 0.03) * 12);  // fissures : lignes sombres
+    c = c.map((q) => q * (0.55 + 0.45 * crack) * (0.9 + 0.2 * w3N3(x * 9, y * 9, z * 9, v + 1)));
     if (sand) c = c.map((q) => q * (0.85 + 0.2 * Math.sin(y * 7 + w3N3(x, y, z) * 2)));
     c = c.map((q) => q * (0.6 + 0.4 * w3C01((y + 0.6) / 1.4)));
-    const top = w3C01((ny - 0.45) * 2.5) * w3C01((w3N3(x * 1.3, y * 1.3, z * 1.3, v + 9) - 0.35) * 3);
     if (snow) return w3Mix(c, [0.93, 0.95, 0.98], w3C01((ny - 0.3) * 2.5));
-    return sand ? c : w3Mix(c, [0.3, 0.42, 0.16], top * 0.85);
-  }, { smooth: true }]]);
+    if (sand || biome === 'volcan') return c;
+    const lichen = w3C01((w3N3(x * 4.5, y * 4.5, z * 4.5, v + 13) - 0.68) * 6);
+    c = w3Mix(c, [0.72, 0.7, 0.5], lichen * 0.6);
+    const top = w3C01((ny - 0.45) * 2.5) * w3C01((w3N3(x * 1.3, y * 1.3, z * 1.3, v + 9) - 0.35) * 3);
+    return w3Mix(c, [0.3, 0.42, 0.16], top * 0.85);
+  }, { smooth: false }]]);
 }
 function w3Crystal(T) {
   const C = T.CylinderGeometry, K = T.ConeGeometry;
@@ -562,16 +579,31 @@ function w3Statue(T, v) {
   const parts = [];
   parts.push([w3At(new T.BoxGeometry(5.2, 3, 5.2), 0, -0.9, 0), w3Stone(base, 1)]);
   parts.push([w3At(new T.BoxGeometry(4.2, 0.7, 4.2), 0, 0.95, 0), w3Stone(base, 2)]);
-  if (v < 0.5) {  // grande tête de pierre : front, arcades, nez, lèvres
-    const g = w3Bump(new T.BoxGeometry(2.8, 6.4, 2.5, 3, 6, 3), 0.05, 0.6, 3);
-    g.translate(0, 4.5, 0);
-    parts.push([g, w3Moss(0x847e77, 4), { smooth: false }]);
-    parts.push([w3At(new T.BoxGeometry(3.1, 0.7, 0.9), 0, 6.1, -1.25), w3Stone(0x7a746e, 5)]);
-    parts.push([w3At(new T.BoxGeometry(0.8, 2.3, 1.0), 0, 4.6, -1.55, -0.12), w3Stone(0x7a746e, 6)]);
-    parts.push([w3At(new T.BoxGeometry(1.6, 0.35, 0.5), 0, 2.85, -1.35), w3Stone(0x6e6862, 7)]);
-    parts.push([w3At(new T.BoxGeometry(3.3, 1.1, 2.9), 0, 8.2, 0.1), w3Stone(0x73502f, 8)]);
-    for (const sx of [-1, 1]) parts.push([w3At(new T.BoxGeometry(0.45, 2.4, 1.2), sx * 1.55, 4.8, 0), w3Stone(0x7a746e, sx)]);
-  } else {  // une reine de pierre : robe, buste, bras, couronne dorée, épée
+  if (v < 0.5) {  // grande tête de pierre sculptée : crâne long, front, arcades, nez busqué, lèvres, oreilles, coiffe
+    const stone = w3Moss(0x857f77, 4);
+    const head = new T.SphereGeometry(1, 28, 24);
+    const hp = head.attributes.position;
+    for (let i = 0; i < hp.count; i++) {
+      let x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i);
+      x *= 1.35 - 0.25 * Math.max(0, -y);                 // mâchoire carrée, un peu plus étroite en bas
+      if (z < -0.55) z = -0.55 - (z + 0.55) * 0.25;       // le visage : presque plat
+      if (z > 0.7) z = 0.7 + (z - 0.7) * 0.4;             // l'arrière du crâne
+      hp.setXYZ(i, x, y * 3.1, z * 1.25);
+    }
+    w3Bump(head, 0.025, 1.2, 3);
+    head.translate(0, 4.6, 0);
+    parts.push([head, stone, { smooth: true }]);
+    // arcades et front : une barre arrondie ; le nez : un coin allongé ; les lèvres pincées ; le menton
+    parts.push([w3At(new T.CapsuleGeometry(0.3, 2.1, 4, 10), 0, 6.15, -0.72, 0, 0, Math.PI / 2, 1, 1, 0.8), stone, { smooth: true }]);
+    const nose = new T.ConeGeometry(0.5, 2.3, 4, 3);
+    nose.rotateY(Math.PI / 4); nose.scale(0.75, 1, 0.9);
+    nose.translate(0, 4.75, -0.75);
+    parts.push([nose, stone, { smooth: true }]);
+    for (const [y, w] of [[3.35, 1.5], [3.0, 1.3]]) parts.push([w3At(new T.CapsuleGeometry(0.13, w, 3, 8), 0, y, -0.72, 0, 0, Math.PI / 2), w3Stone(0x6f6962, 7), { smooth: true }]);
+    parts.push([w3At(new T.SphereGeometry(0.75, 14, 10), 0, 2.25, -0.35, 0, 0, 0, 1.3, 0.6, 0.9), stone, { smooth: true }]);
+    for (const sx of [-1, 1]) parts.push([w3At(new T.CapsuleGeometry(0.25, 2.0, 4, 8), sx * 1.38, 4.9, 0.05, 0, 0, sx * 0.05, 0.7, 1, 1), stone, { smooth: true }]);
+    parts.push([w3At(new T.CylinderGeometry(1.25, 1.35, 1.1, 20), 0, 8.15, 0.15), w3Stone(0x8a4a2e, 8), { smooth: true }]);  // coiffe de pierre rouge
+    } else {  // une reine de pierre : robe, buste, bras, couronne dorée, épée
     parts.push([w3At(new T.CylinderGeometry(0.9, 1.55, 3.8, 14), 0, 3.2, 0), w3Moss(st, 3), { smooth: true }]);
     parts.push([w3At(new T.CylinderGeometry(0.72, 0.9, 1.7, 12), 0, 5.95, 0), w3Stone(st, 4), { smooth: true }]);
     parts.push([w3At(new T.SphereGeometry(0.95, 12, 8), 0, 6.9, 0, 0, 0, 0, 1.15, 0.5, 0.85), w3Stone(st, 5), { smooth: true }]);
@@ -603,11 +635,24 @@ function w3Parasol(T, v) {
   const parts = [[w3At(new T.CylinderGeometry(0.04, 0.05, 2.9, 6), 0, 1.0, 0), 0xe8e4dc],
     [cn, (x, y, z) => ((Math.round((Math.atan2(z, x) / (Math.PI * 2)) * 12 + 12.5) % 2) ? w3Hex(col) : [0.96, 0.95, 0.92])],
     [w3At(new T.BoxGeometry(0.9, 0.03, 1.8), 1.4, 0.02, 0.4, 0, 0.2), w3Hex(col).map((c) => Math.min(1, c * 0.8 + 0.2))]];
-  // transat : pieds, toile inclinée
+  // transat : cadre en bois et toile rayée tendue en courbe (assise puis dossier)
   const chair = (x) => {
-    for (const [dx, dz] of [[-0.3, -0.7], [0.3, -0.7], [-0.3, 0.7], [0.3, 0.7]]) parts.push([w3At(new T.CylinderGeometry(0.025, 0.025, 0.35, 4), x + dx, 0.12, dz), 0xdedbd2]);
-    parts.push([w3At(new T.BoxGeometry(0.62, 0.04, 1.0), x, 0.33, 0.2), 0xf1eee6]);
-    parts.push([w3At(new T.BoxGeometry(0.62, 0.04, 0.75), x, 0.6, -0.55, -0.75), 0xf1eee6]);
+    const C = new T.CatmullRomCurve3([new T.Vector3(0, 0.3, 0.75), new T.Vector3(0, 0.33, 0.1), new T.Vector3(0, 0.42, -0.35), new T.Vector3(0, 0.95, -0.85)]);
+    const cloth = new T.PlaneGeometry(0.56, 1, 10, 16);
+    const cp = cloth.attributes.position;
+    for (let i = 0; i < cp.count; i++) { const u = cp.getY(i) + 0.5; const q = C.getPoint(1 - u); cp.setXYZ(i, x + cp.getX(i), q.y, q.z); }
+    const stripes = (px) => (Math.floor((px - x + 0.28) * 14) % 2 ? w3Hex(col) : [0.96, 0.95, 0.92]);
+    const back = cloth.clone();  // la toile se voit des deux côtés
+    const bi = back.index.array;
+    for (let i = 0; i < bi.length; i += 3) { const t = bi[i]; bi[i] = bi[i + 2]; bi[i + 2] = t; }
+    parts.push([cloth, stripes], [back, (px) => stripes(px).map((c) => c * 0.85)]);
+    for (const sd of [-0.3, 0.3]) {
+      parts.push([new T.TubeGeometry(C, 16, 0.025, 5), 0x9a6b42]);  // longerons
+      parts[parts.length - 1][0].translate(x + sd, -0.01, 0);
+      parts.push([w3Limb(T, [x + sd, 0, 0.72], [x + sd, 0.3, 0.75], 0.025, 0.025, 5), 0x9a6b42]);
+      parts.push([w3Limb(T, [x + sd, 0, -0.1], [x + sd, 0.33, 0.1], 0.025, 0.025, 5), 0x9a6b42]);
+      parts.push([w3Limb(T, [x + sd, 0, -0.75], [x + sd, 0.62, -0.62], 0.025, 0.025, 5), 0x9a6b42]);
+    }
   };
   chair(-1.2);
   return w3Merge(T, parts);
@@ -668,12 +713,152 @@ function w3City(T, w, list) {
   return w3Merge(T, parts);
 }
 function w3Lantern(T) {
-  return w3Merge(T, [[w3At(new T.CylinderGeometry(0.28, 0.36, 0.5, 8), 0, 0.05, 0), w3Stone(0x6a645c, 1, 1)], [w3At(new T.CylinderGeometry(0.08, 0.1, 3.2, 6), 0, 1.7, 0), 0x2a2622],
-    [w3Limb(T, [0, 3.1, 0], [0.75, 3.2, 0], 0.05, 0.04, 4), 0x2a2622], [w3At(new T.CylinderGeometry(0.008, 0.008, 0.3, 3), 0.75, 3.05, 0), 0x2a2622],
-    [w3At(new T.BoxGeometry(0.42, 0.55, 0.42), 0.75, 2.6, 0), 0xffd27a], [w3At(new T.ConeGeometry(0.38, 0.3, 4), 0.75, 3.0, 0, 0, Math.PI / 4), 0x2a2622],
-    [w3At(new T.BoxGeometry(0.46, 0.06, 0.46), 0.75, 2.32, 0), 0x2a2622]]);
+  const iron = 0x26231f, glass = 0xffd27a;
+  const parts = [];
+  // socle mouluré, fût cannelé, bagues
+  parts.push([w3At(new T.CylinderGeometry(0.34, 0.4, 0.3, 12), 0, 0.0, 0), w3Stone(0x6a645c, 1, 1)]);
+  parts.push([w3At(new T.CylinderGeometry(0.2, 0.26, 0.35, 12), 0, 0.3, 0), iron, { smooth: true }]);
+  const shaft = new T.CylinderGeometry(0.075, 0.1, 2.7, 16, 1);
+  const sp = shaft.attributes.position;
+  for (let i = 0; i < sp.count; i++) { const x = sp.getX(i), z = sp.getZ(i), a = Math.atan2(z, x), f = 1 + 0.12 * Math.cos(a * 8); sp.setX(i, x * f); sp.setZ(i, z * f); }
+  shaft.translate(0, 1.8, 0);
+  parts.push([shaft, iron]);
+  for (const y of [0.5, 3.1]) parts.push([w3At(new T.TorusGeometry(0.1, 0.03, 6, 14), 0, y, 0, Math.PI / 2), iron, { smooth: true }]);
+  // bras en col de cygne avec une volute
+  const arm = new T.CatmullRomCurve3([new T.Vector3(0, 2.95, 0), new T.Vector3(0.15, 3.3, 0), new T.Vector3(0.5, 3.42, 0), new T.Vector3(0.78, 3.3, 0), new T.Vector3(0.82, 3.12, 0)]);
+  parts.push([new T.TubeGeometry(arm, 20, 0.035, 6), iron, { smooth: true }]);
+  const curl = new T.CatmullRomCurve3(Array.from({ length: 10 }, (_, k) => { const a = k * 0.7, r = 0.16 - k * 0.013; return new T.Vector3(0.2 + Math.cos(a) * r, 3.05 + Math.sin(a) * r, 0); }));
+  parts.push([new T.TubeGeometry(curl, 18, 0.018, 5), iron, { smooth: true }]);
+  // lanterne : vitres qui brillent, montants, chapeau et fleuron
+  const lx = 0.82, ly = 2.68;
+  parts.push([w3At(new T.CylinderGeometry(0.2, 0.15, 0.46, 6), lx, ly, 0), glass]);
+  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; parts.push([w3Limb(T, [lx + Math.cos(a) * 0.15, ly - 0.24, Math.sin(a) * 0.15], [lx + Math.cos(a) * 0.205, ly + 0.24, Math.sin(a) * 0.205], 0.014, 0.014, 4), iron]); }
+  parts.push([w3At(new T.CylinderGeometry(0.17, 0.12, 0.07, 6), lx, ly - 0.27, 0), iron]);
+  parts.push([w3At(new T.ConeGeometry(0.29, 0.26, 6), lx, ly + 0.36, 0), iron, { smooth: false }]);
+  parts.push([w3At(new T.SphereGeometry(0.045, 8, 6), lx, ly + 0.52, 0), iron, { smooth: true }]);
+  parts.push([w3At(new T.CylinderGeometry(0.012, 0.012, 0.16, 4), lx, ly + 0.43 + 0.08, 0), iron]);
+  return w3Merge(T, parts);
 }
 
+// ---------- le sol : chaque pixel calcule sa matière (herbe, sable, roche, neige, berge, dalles, champ en rangs)
+// avec des bords nets mais irréguliers, du détail fin près de la caméra (qui s'efface au loin : pas de scintillement)
+// et un petit relief qui accroche la lumière (normale perturbée). Le maillage ne garde que les zones (aOv, aOk).
+const W3_GROUND_GLSL = `
+float w3gh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float w3gn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(w3gh(i), w3gh(i + vec2(1.0, 0.0)), u.x), mix(w3gh(i + vec2(0.0, 1.0)), w3gh(i + vec2(1.0, 1.0)), u.x), u.y); }
+float w3gf(vec2 p){ return w3gn(p) * 0.5 + w3gn(p * 2.03 + 17.1) * 0.3 + w3gn(p * 4.01 + 41.7) * 0.2; }
+// cellules (pierres, mottes) : distance au point le plus proche
+float w3cell(vec2 p){ vec2 i = floor(p), f = fract(p); float d = 8.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 o = vec2(float(x), float(y)); vec2 r = o + vec2(w3gh(i + o), w3gh(i + o + 7.7)) - f; d = min(d, dot(r, r)); }
+  return sqrt(d); }
+vec3 w3bump(vec3 pos, vec3 n, float h){
+  vec3 sx = dFdx(pos), sy = dFdy(pos); vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1); vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+  return normalize(abs(det) * n - grad); }
+`;
+function w3GroundMat(T, w) {
+  const P = w.palette || [[0.4, 0.6, 0.25], [0.3, 0.5, 0.2], [0.8, 0.75, 0.55], [0.5, 0.48, 0.45], [0.95, 0.96, 0.98], [0.45, 0.35, 0.24]];
+  const lin = (c) => new T.Color().setRGB(c[0], c[1], c[2], T.SRGBColorSpace);
+  const F = w.fieldInfo || { ca: 1, sa: 0, row: 3, fw: 40, fd: 26, gap: 2.4 };
+  const mat = new T.MeshLambertMaterial({ color: 0xffffff });
+  const sc = w.L / 480;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, {
+      uG0: { value: lin(P[0]) }, uG1: { value: lin(P[1]) }, uSand: { value: lin(P[2]) }, uRock: { value: lin(P[3]) }, uSnow: { value: lin(P[4]) }, uDirt: { value: lin(P[5]) },
+      uWater: { value: w.water }, uBeach: { value: w.beach ?? 1.5 }, uSnowY: { value: w.snowY ?? 1e6 }, uSc: { value: sc },
+      uFA: { value: new T.Vector2(F.ca, F.sa) }, uFRow: { value: F.row }, uFSize: { value: new T.Vector3(F.fw, F.fd, F.gap) },
+      uBare: { value: ['desert', 'canyon', 'volcan', 'neige'].includes(w.cfg.biome) ? 1 : 0 },
+    });
+    sh.vertexShader = `attribute vec4 aOv; attribute float aOk; varying vec4 vOv; varying float vOk; varying vec3 vW3P; varying vec3 vW3N;\n${sh.vertexShader}`
+      .replace('#include <project_vertex>', 'vOv = aOv; vOk = aOk; vW3P = (modelMatrix * vec4(transformed, 1.0)).xyz; vW3N = normalize(mat3(modelMatrix) * objectNormal);\n#include <project_vertex>');
+    sh.fragmentShader = `uniform vec3 uG0, uG1, uSand, uRock, uSnow, uDirt; uniform float uWater, uBeach, uSnowY, uSc, uFRow, uBare; uniform vec2 uFA; uniform vec3 uFSize;
+varying vec4 vOv; varying float vOk; varying vec3 vW3P; varying vec3 vW3N;
+${W3_GROUND_GLSL}
+vec3 w3ground(out float hbOut){
+  float hb = 0.0;
+  vec2 p = vW3P.xz / uSc;
+  float fw = max(length(fwidth(p)), 1e-4);             // mètres par pixel
+  #define DF(f) (1.0 - smoothstep(0.22, 0.7, fw * (f)))  // détail visible à cette fréquence ?
+  float macro = w3gf(p * 0.013), meso = w3gf(p * 0.11), micro = w3gn(p * 1.9) * 0.6 + w3gn(p * 4.7 + 3.1) * 0.4, fine = w3gn(p * 14.0 + 9.3);
+  vec3 nn = normalize(vW3N);
+  float tanv = sqrt(max(1.0 - nn.y * nn.y, 0.0)) / max(nn.y, 0.05);
+  float y = vW3P.y;
+  // herbe : deux verts du lieu, taches sèches et sombres, mottes, brins au pixel près de la caméra
+  vec3 grass = mix(uG0, uG1, smoothstep(0.32, 0.72, macro));
+  float dryP = smoothstep(0.55, 0.75, w3gf(p * 0.035 + 7.0) * 0.75 + meso * 0.25);
+  grass = mix(grass, grass * vec3(1.35, 1.12, 0.62), dryP * 0.55);
+  grass = mix(vec3(dot(grass, vec3(0.2126, 0.7152, 0.0722))), grass, 0.8);  // un vert naturel, pas fluo
+  grass *= 0.84 + 0.28 * meso;
+  float clump = DF(1.9) > 0.0 ? 1.0 - w3cell(p * 0.9 + (micro - 0.5) * 0.6) : 0.5;  // calculé seulement s'il se voit
+  grass *= mix(1.0, 0.9 + 0.14 * clump + 0.16 * (micro - 0.5), DF(1.9));
+  float blades = w3gn(p * vec2(26.0, 7.0) + fine) * 0.5 + w3gn(p.yx * vec2(29.0, 8.0)) * 0.5;
+  grass *= mix(1.0, 0.78 + 0.42 * blades, DF(26.0));
+  hb += (clump * 0.02 + micro * 0.015 + blades * 0.012 * DF(26.0)) * (1.0 - uBare);
+  // sable (plage) : bord net et irrégulier, sable mouillé près de l'eau, rides
+  float edge = (w3gf(p * 0.09) - 0.5) * 1.2 + (micro - 0.5) * 0.25;
+  float sandM = 1.0 - smoothstep(-0.08, 0.08, y - (uWater + uBeach) - edge);
+  float rip = sin(dot(p, vec2(0.83, 0.55)) * 3.1 + w3gn(p * 0.6) * 6.0) * 0.5 + 0.5;
+  vec3 sand = uSand * (0.9 + 0.14 * meso + 0.08 * (micro - 0.5)) * mix(1.0, 0.9 + 0.12 * rip, DF(1.0));
+  sand *= mix(1.0, 0.88 + 0.24 * fine, DF(14.0));
+  float wet = 1.0 - smoothstep(uWater + 0.05, uWater + 0.55 + 0.3 * micro, y);
+  sand = mix(sand, sand * vec3(0.62, 0.6, 0.6), wet);
+  // roche sur les pentes : strates, fissures, éclats
+  float rk = smoothstep(0.66, 0.78, tanv + (macro - 0.5) * 0.45 + (micro - 0.5) * 0.18);
+  float strata = w3gn(vec2(y * 1.6 / uSc, dot(p, vec2(0.04, 0.03))));
+  float crack = rk > 0.0 ? smoothstep(0.0, 0.08, w3cell(vec2(p.x + p.y, y / uSc) * 0.7) - 0.02) : 1.0;
+  vec3 rock = uRock * (0.62 + 0.48 * strata) * (0.82 + 0.3 * micro) * mix(0.55, 1.0, crack);
+  rock *= mix(1.0, 0.85 + 0.3 * fine, DF(14.0));
+  // neige : au-dessus de la limite (irrégulière), pas sur les parois raides
+  float snowM = smoothstep(-0.6, 0.6, y - uSnowY + (macro - 0.5) * 14.0 * uSc) * (1.0 - smoothstep(0.75, 1.15, tanv));
+  vec3 snow = uSnow * (0.93 + 0.07 * meso + 0.05 * micro);
+  vec3 col = grass;
+  col = mix(col, sand, sandM);
+  col = mix(col, snow, snowM);
+  hb = mix(hb, rip * 0.03 * DF(1.0) + fine * 0.01, sandM);
+  // zones gardées par le maillage : berges (boue, galets), dalles de la ville, champs plantés en rangs
+  float ovM = smoothstep(0.42, 0.58, vOv.a + (micro - 0.5) * 0.3 + (meso - 0.5) * 0.2);
+  if (ovM > 0.0) {
+    vec3 oc = pow(vOv.rgb, vec3(2.2));  // couleurs du maillage en sRGB
+    vec3 ovc;
+    if (vOk > 1.5) {  // dalles
+      vec2 t = p / 2.2; vec2 ft = abs(fract(t) - 0.5);
+      float joint = smoothstep(0.47, 0.5, max(ft.x, ft.y));
+      ovc = oc * (0.9 + 0.12 * w3gh(floor(t)) + 0.08 * micro) * mix(1.0, 0.7, joint * DF(0.45));
+      hb = mix(hb, -joint * 0.02 * DF(0.45), ovM);
+    } else if (vOk > 0.5) {  // champ : rangs de fleurs sur une terre brune, chemins entre les parcelles
+      vec2 q = vec2(dot(vW3P.xz, uFA), dot(vW3P.xz, vec2(-uFA.y, uFA.x)));
+      float d = abs(fract(q.y / uFRow + 0.5) - 0.5);
+      float rowM = 1.0 - smoothstep(0.17, 0.3, d);
+      vec3 soil = uDirt * (0.7 + 0.2 * micro);
+      vec3 flo = mix(uG1 * 0.7, oc * 0.62, 0.62) * (0.8 + 0.3 * meso) * (0.85 + 0.3 * fine);  // feuilles et fleurs
+      ovc = mix(mix(soil, flo, 0.5), mix(soil, flo, rowM), DF(1.0 / uFRow * uSc));
+      vec2 fq = mod(q, uFSize.xy);
+      float inF = step(uFSize.z, fq.x) * step(fq.x, uFSize.x - uFSize.z) * step(uFSize.z, fq.y) * step(fq.y, uFSize.y - uFSize.z);
+      ovc = mix(grass * 0.95, ovc, inF);
+      hb = mix(hb, rowM * 0.12 * inF, ovM);
+    } else {  // berge : boue humide et galets
+      float pebble = 1.0 - w3cell(p * 2.4);
+      ovc = oc * (0.62 + 0.2 * meso) * mix(1.0, 0.75 + 0.5 * smoothstep(0.55, 0.8, pebble), DF(2.4));
+      hb = mix(hb, smoothstep(0.55, 0.8, pebble) * 0.04, ovM);
+    }
+    col = mix(col, ovc, ovM);
+  }
+  col = mix(col, rock, rk * (1.0 - ovM * 0.7));
+  hb = mix(hb, (strata * 0.3 + (1.0 - crack) * -0.25 + micro * 0.1) * DF(0.7), rk);
+  col *= mix(0.68, 1.0, smoothstep(uWater + 0.05, uWater + 0.9, y));
+  hbOut = hb;
+  return col;
+}
+${sh.fragmentShader}`
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  float w3hb = 0.0;
+  diffuseColor.rgb = w3ground(w3hb);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  normal = w3bump(-vViewPosition, normal, w3hb * 1.4);`);
+  };
+  return mat;
+}
 // effets par élément : glitch (morceaux décalés), lueur (brille, plus fort sur les kicks), pulse (gonfle sur les kicks)
 const W3_NOISE_GLSL = `float w3hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float w3vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(w3hh(i), w3hh(i + vec2(1.0, 0.0)), f.x), mix(w3hh(i + vec2(0.0, 1.0)), w3hh(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -863,38 +1048,11 @@ class W3Scene {
       for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const a = j * N + i; ix.set([a, a + N, a + 1, a + 1, a + N, a + N + 1], q6); q6 += 6; }
       g.setIndex(new T.BufferAttribute(ix, 1));
       g.setAttribute('position', new T.BufferAttribute(pos, 3));
-      g.setAttribute('color', new T.BufferAttribute(w.colors.map((v) => v ** 2.2), 3));
+      g.setAttribute('aOv', new T.BufferAttribute(w.overlay, 4));
+      g.setAttribute('aOk', new T.BufferAttribute(w.overlayKind, 1));
       g.computeVertexNormals();
-      const gmat = new T.MeshLambertMaterial({ vertexColors: true });
-      const pal = w.palette || [[0.4, 0.6, 0.25], 0, 0, [0.5, 0.48, 0.45]];
-      const rockC = new T.Color().setRGB(...pal[3], T.SRGBColorSpace);
-      gmat.onBeforeCompile = (sh) => {
-        sh.uniforms.uRock = { value: rockC };
-        sh.uniforms.uWater = { value: w.water };
-        sh.vertexShader = `varying vec3 vW3P; varying vec3 vW3N;\n${sh.vertexShader}`.replace('#include <project_vertex>', 'vW3P = (modelMatrix * vec4(transformed, 1.0)).xyz; vW3N = normalize(mat3(modelMatrix) * objectNormal);\n#include <project_vertex>');
-        sh.fragmentShader = `uniform vec3 uRock; uniform float uWater; varying vec3 vW3P; varying vec3 vW3N;\n${W3_NOISE_GLSL}${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
-          float n1 = w3vn(vW3P.xz * 0.11), n2 = w3vn(vW3P.xz * 0.8), n3 = w3vn(vW3P.xz * 3.3);
-          vec3 nn = normalize(vW3N);
-          float tanv = sqrt(max(1.0 - nn.y * nn.y, 0.0)) / max(nn.y, 0.05);
-          float rk = smoothstep(0.6, 0.88, tanv + (n1 - 0.5) * 0.4);
-          float strata = w3vn(vec2(vW3P.y * 1.3, (vW3P.x + vW3P.z) * 0.04));
-          vec3 rock = uRock * (0.66 + 0.5 * strata) * (0.82 + 0.32 * n2);
-          // l'herbe : moins saturée, taches sèches et plus sombres, brins au pixel près de la caméra
-          vec3 gc = diffuseColor.rgb;
-          float lum = dot(gc, vec3(0.2126, 0.7152, 0.0722));
-          float green = smoothstep(0.0, 0.08, gc.g - max(gc.r, gc.b));
-          float dryP = smoothstep(0.4, 0.72, w3vn(vW3P.xz * 0.05 + 7.0) * 0.7 + n2 * 0.3);
-          float darkP = smoothstep(0.5, 0.8, w3vn(vW3P.xz * 0.07 + 31.0));
-          vec3 g2 = mix(vec3(lum), gc, 0.78);
-          g2 = mix(g2, g2 * vec3(1.4, 1.12, 0.58), dryP * 0.7);
-          g2 = mix(g2, g2 * vec3(0.6, 0.76, 0.64), darkP * 0.6);
-          float blade = w3vn(vW3P.xz * vec2(9.0, 3.0)) * 0.5 + w3vn(vW3P.zx * vec2(11.0, 4.0)) * 0.5;
-          g2 *= 0.86 + 0.28 * blade;
-          diffuseColor.rgb = mix(gc, g2, green);
-          diffuseColor.rgb = mix(diffuseColor.rgb, rock, rk);
-          diffuseColor.rgb *= 0.84 + 0.18 * n2 + 0.12 * (n3 - 0.5) + 0.16 * (n1 - 0.5);
-          diffuseColor.rgb *= mix(0.68, 1.0, smoothstep(uWater + 0.05, uWater + 0.9, vW3P.y));`);
-      };
+      this.ground = { mat: w3GroundMat(T, w), geo: g };
+      const gmat = this.ground.mat;
       const ground = new T.Mesh(g, gmat);
       ground.receiveShadow = true;
       sc.add(ground);

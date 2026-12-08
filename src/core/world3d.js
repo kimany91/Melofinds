@@ -834,10 +834,18 @@ function groundColors(w) {
   const P = GROUND[w.cfg.biome];
   w.palette = P;
   const col = new Float32Array(N * N * 3);
+  // ce que le maillage garde pour le rendu : les zones (berges, ville, champs) ; le sol lui-même (herbe, sable,
+  // roche, neige) est calculé au pixel par le rendu, avec des bords nets
+  const ov = new Float32Array(N * N * 4), ovk = new Float32Array(N * N);
   const hmax = Math.max(...H);
   const nz = w3dPerlin(w.cfg.seed + 77);
   const beach = beachOf(w, hmax);  // la plage suit le relief : pas un désert de sable en plaine (sauf sur le thème Plage)
   const field = fieldMap(w);
+  w.beach = beach;
+  // neige (ou cendre, ou roche claire selon le lieu) : seulement sur de vrais sommets, jamais sur une plaine ou une ville
+  const peaks = ['montagnes', 'neige', 'ciel', 'feerique', 'foret', 'volcan', 'canyon'].includes(w.cfg.biome) && hmax - w.water > 40 * (w.L / 480);
+  w.snowY = peaks ? w.water + 0.78 * (hmax - w.water) : 1e6;
+  if (field) { const a = ((w.cfg.seed * 37) % 180) * Math.PI / 180, sc = w.L / 480; w.fieldInfo = { ca: Math.cos(a), sa: Math.sin(a), row: 3 * sc, fw: 40 * sc, fd: 26 * sc, gap: 2.4 * sc }; }
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = toX(w, i), z = toX(w, j), y = H[j * N + i];
     const s = w3dSlope(w, x, z);
@@ -845,15 +853,21 @@ function groundColors(w) {
     const n = nz(x / 40, z / 40) * 0.5 + 0.5;
     let c = P[0].map((v, k) => lerp(v, P[1][k], n));
     if (y < w.water + beach) c = P[2];
-    else if (hn > 0.78 && w.cfg.biome !== 'desert') c = c.map((v, k) => lerp(v, P[4][k], smooth(0.78, 0.86, hn)));
+    else if (y > w.snowY) c = c.map((v, k) => lerp(v, P[4][k], smooth(0.78, 0.86, hn)));
     if (s > 0.55) c = c.map((v, k) => lerp(v, P[3][k], smooth(0.55, 0.95, s)));
-    if (w.river.length && w3dRiverDist(w, x, z) < (w.riverWidth || 4) * 1.6) c = c.map((v, k) => lerp(v, P[5][k], 0.6));
-    if (w.city && w3dInCity(w, x, z, w.cell) && !(inPark(w, x, z) && !w3dOnRoad(w, x, z))) c = [0.44, 0.43, 0.42];  // dalles de la ville
+    const o4 = (j * N + i) * 4;
+    if (w.river.length) {
+      const rd = w3dRiverDist(w, x, z), rw = w.riverWidth || 4;
+      if (rd < rw * 2.2) { c = c.map((v, k) => lerp(v, P[5][k], 0.6)); ov.set([...P[5], 1 - smooth(rw * 1.15, rw * 2.1, rd)], o4); }
+    }
+    if (w.city && w3dInCity(w, x, z, w.cell) && !(inPark(w, x, z) && !w3dOnRoad(w, x, z))) { c = [0.44, 0.43, 0.42]; ov.set([0.44, 0.43, 0.42, 1], o4); ovk[j * N + i] = 2; }  // dalles de la ville
     const f = field && field(x, z);
-    if (f) c = c.map((v, k) => lerp(v, f.col[k] * 0.62 + 0.04, 0.72));  // de loin, le champ a la couleur de ses fleurs
+    if (f) { c = c.map((v, k) => lerp(v, f.col[k] * 0.62 + 0.04, 0.72)); ov.set([...f.col, 1], o4); ovk[j * N + i] = 1; }  // de loin, le champ a la couleur de ses fleurs
     const sh = 0.92 + n * 0.16;
     col.set(c.map((v) => clamp(v * sh, 0, 1)), (j * N + i) * 3);
   }
+  w.overlay = ov;
+  w.overlayKind = ovk;
   return col;
 }
 
