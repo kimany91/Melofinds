@@ -66,7 +66,10 @@ def shift_lines(lines, delta, dur):
         e = ms((ln.get("e") if ln.get("e") is not None else ln["s"] + 1) - delta)
         if e <= 0.05 or s >= dur - 0.05:
             continue
-        out.append({**ln, "s": max(0.0, s), "e": min(dur, e)})
+        o = {**ln, "s": max(0.0, s), "e": min(dur, e)}
+        if s < 0 and isinstance(ln.get("wo"), list):  # ligne coupée au début : ses mots gardent leur vrai moment
+            o["wo"] = [ms(max(0.0, x + s)) for x in ln["wo"]]
+        out.append(o)
     return out
 
 

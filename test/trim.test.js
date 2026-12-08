@@ -47,3 +47,8 @@ test('extrait : même calcul que Melofinds PC', () => {
   for (const c of fx.clamp) assert.deepEqual(trimClamp(...c.in), c.out, JSON.stringify(c.in));
   for (const c of fx.fmt) assert.equal(trimFmt(c[0]), c[1]);
 });
+
+test('extrait déplacé : une ligne coupée au début garde le vrai moment de ses mots (texte géant)', () => {
+  const [l] = trimShiftLines([{ t: 'a b c', s: 1, e: 3, wo: [0, 0.5, 1.2] }], 1.4, 10);
+  assert.deepEqual([l.s, l.wo], [0, [0, 0.1, 0.8]]);  // mots à 1,5 s et 2,2 s → 0,1 s et 0,8 s du nouvel extrait
+});

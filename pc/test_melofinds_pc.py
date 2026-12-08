@@ -3272,6 +3272,17 @@ class TexteGeant(unittest.TestCase):
         self.assertIn("J'M'ARRÊTERAIS", ass)
         self.assertIn("J'M'ARRÊTERAIS LÀ", PM.make_ass([{"t": "j' m'arrêterais là", "s": 0, "e": 2}], "impact", fx="aucune"))
 
+    def test_back_pas_entendue_apres_la_phrase(self):
+        sung = [("je", 1.0), ("fais", 1.25), ("des", 1.5), ("sons", 1.75), ("jusqu'au", 2.1), ("matin", 2.6), ("elle", 5.0), ("veut", 5.3),
+                ("que", 5.6), ("je", 5.8), ("reste", 6.0), ("tous", 7.5), ("les", 7.8), ("soirs", 8.0)]
+        heard = [{"w": w, "s": s, "e": s + 0.22, "g": 0} for w, s in sung]
+        r = self.PM.place_text(heard, "Je fais des sons jusqu'au matin (au matin)\nElle veut que je reste (ouais)\nTous les soirs", 10)
+        ws = r[0] if isinstance(r, tuple) else r["words"]
+        at = {w["w"]: w["s"] for w in ws}
+        self.assertEqual(at["(au"], 3.32)  # même moment que sur le téléphone (avant : collée à « matin »)
+        self.assertEqual(at["(ouais)"], 6.54)
+        self.assertEqual((at["Elle"], at["Tous"]), (5.0, 7.5))
+
     def test_reglages_inconnus_ignores(self):
         self.assertEqual(self.PM.clean_kin({"layout": "x", "ink": "rose", "accent": "<b>", "adapt": 1}),
                          {"layout": "classique", "ink": "blanc", "accent": "aucune", "adapt": True})

@@ -57,7 +57,10 @@ export function trimShiftLines(lines, delta, dur) {
     const s = trimMs(l.s - delta);
     const e = trimMs((l.e ?? l.s + 1) - delta);
     if (e <= 0.05 || s >= dur - 0.05) continue;
-    out.push({ ...l, s: Math.max(0, s), e: Math.min(dur, e) });
+    const o = { ...l, s: Math.max(0, s), e: Math.min(dur, e) };
+    // ligne coupée au début de l'extrait : ses mots (texte géant) gardent leur vrai moment
+    if (s < 0 && Array.isArray(l.wo)) o.wo = l.wo.map((x) => trimMs(Math.max(0, x + s)));
+    out.push(o);
   }
   return out;
 }

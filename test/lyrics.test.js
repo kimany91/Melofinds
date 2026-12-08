@@ -140,3 +140,13 @@ test('Whisper téléphone : mots datés en paquet remis à un rythme qu\'on peut
   assert.ok(q[2].s - q[1].s >= 0.08 && q[2].e <= 6.1);
   assert.deepEqual(paceWords([]), []);
 });
+
+test('paroles collées : une back pas entendue arrive après la phrase, pas collée à son dernier mot (même calcul que le PC)', () => {
+  const sung = [['je', 1.0], ['fais', 1.25], ['des', 1.5], ['sons', 1.75], ["jusqu'au", 2.1], ['matin', 2.6], ['elle', 5.0], ['veut', 5.3], ['que', 5.6], ['je', 5.8], ['reste', 6.0], ['tous', 7.5], ['les', 7.8], ['soirs', 8.0]];
+  const heard = sung.map(([w, s]) => ({ w, s, e: s + 0.22, g: 0 }));
+  const r = placeText(heard, "Je fais des sons jusqu'au matin (au matin)\nElle veut que je reste (ouais)\nTous les soirs", 10);
+  const at = (w) => r.words.find((x) => x.w === w).s;
+  assert.equal(at('(au'), 3.32);  // chantée vers 3,4 s (avant : 2,82 s, collée à « matin »)
+  assert.equal(at('(ouais)'), 6.54);  // chantée vers 6,9 s (avant : 6,22 s)
+  assert.ok(at('matin)') < 5 && at('Elle') === 5 && at('Tous') === 7.5);  // le reste ne bouge pas
+});

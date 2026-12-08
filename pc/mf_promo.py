@@ -791,7 +791,18 @@ def align_text(heard, text, voiced=None):
             k += 1
         t0 = out[a - 1]["e"] if a > 0 else out[k]["s"] - 0.25 * (k - a)
         t1 = out[k]["s"] if k < len(out) else t0 + 0.25 * (k - a)
-        spread(out[a:k], t0, t1, voiced)
+        run = out[a:k]
+        if a > 0 and k < len(out) and all(x.get("b") for x in run):
+            # backs pas entendues (plus faibles que ta voix) : chantées APRÈS la phrase, pas collées
+            # à son dernier mot → une petite pause, puis le temps de les dire à ton débit
+            done = [x for x in out if x.get("_ok") and "s" in x]
+            need = sum(_syllables(x["w"]) for x in run) / _rate(done or [x for x in out if "s" in x], voiced)
+            s0 = t0 + min(0.5, 0.25 * (t1 - t0))
+            if s0 + need > t1 - 0.05:
+                s0 = max(t0, t1 - 0.05 - need)
+            spread(run, s0, max(s0 + 0.05 * len(run), min(t1 - 0.05, s0 + need)), None)
+            continue
+        spread(run, t0, t1, voiced)
     # fin d'une ligne mal entendue (ta voix continue après le dernier mot retrouvé) : la ligne est
     # finie avec tes mots, sur le temps chanté qui suit
     if out and hi + 1 < m and T[hi + 1]["g"] == T[hi]["g"]:

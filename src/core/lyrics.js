@@ -304,7 +304,18 @@ export function alignText(heard, text, voiced) {
     while (q < out.length && out[q].s == null) q++;
     const t0 = a > 0 ? out[a - 1].e : out[q].s - 0.25 * (q - a);
     const t1 = q < out.length ? out[q].s : t0 + 0.25 * (q - a);
-    lyricSpread(out.slice(a, q), t0, t1, voiced);
+    const run = out.slice(a, q);
+    if (a > 0 && q < out.length && run.every((x) => x.b)) {
+      // backs pas entendues (plus faibles que ta voix) : chantées APRÈS la phrase, pas collées à son
+      // dernier mot → une petite pause, puis le temps de les dire à ton débit
+      const done = out.filter((x) => x.ok && x.s != null);
+      const need = run.reduce((n, x) => n + lyrSyl(x.w), 0) / lyrRate(done.length ? done : out.filter((x) => x.s != null), voiced);
+      let s0 = t0 + Math.min(0.5, 0.25 * (t1 - t0));
+      if (s0 + need > t1 - 0.05) s0 = Math.max(t0, t1 - 0.05 - need);
+      lyricSpread(run, s0, Math.max(s0 + 0.05 * run.length, Math.min(t1 - 0.05, s0 + need)), null);
+      continue;
+    }
+    lyricSpread(run, t0, t1, voiced);
   }
   const okWords = () => { const o = out.filter((x) => x.ok); return o.length ? o : out; };
   // fin d'une ligne mal entendue (ta voix continue après le dernier mot retrouvé) : la ligne est
