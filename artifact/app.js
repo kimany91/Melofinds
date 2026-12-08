@@ -5769,7 +5769,7 @@ const promo = {
   tags: local.get('promoTags', ['#rap', '#rapfr', '#spotify']), keepTags: local.get('promoKeepTags', true) !== false,
   accounts: local.get('promoAccounts', null), raf: 0, cur: -1,
   text: local.get('promoText', ''), vis: { start: 0, len: null, speed: 1 }, vdur: 0, gen: null, w3d: null, genFeats: null,
-  mode: local.get('promoMode', 'court'), asrModel: local.get('promoAsr', 'precis') === 'leger' ? 'leger' : 'precis', localVisuals: [],
+  mode: local.get('promoMode', 'court'), asrModel: ['leger', 'puissant'].includes(local.get('promoAsr', 'precis')) ? local.get('promoAsr', 'precis') : 'precis', localVisuals: [],
 };
 // Où ça se fait : dans le logiciel → le PC ; ailleurs → ce téléphone (par défaut), ou le PC relié au choix
 const promoPcOk = () => Boolean(pcBridge()) || prRemoteOk();
@@ -5879,8 +5879,12 @@ function renderPromoEngine() {
       ? (prRemoteOk() ? 'Tout se fait ici, sans ton PC. Il sert juste à piocher dans tes projets FL et tes visuels si tu veux.' : 'Tout se fait ici, sans PC. Relie ton PC (onglet File) seulement si tu veux piocher dans tes projets FL.')
       : 'Ton PC écrit les paroles avec son gros modèle (et ta voix séparée du beat) puis crée la vidéo ; tes fichiers de ce téléphone lui sont envoyés.'),
     eng === 'phone' ? h('div', { class: 'pr-row' }, h('span', { class: 'hint' }, 'Écoute des paroles :'),
-      h('div', { class: 'seg' }, Object.entries(ASR_MODELS).map(([k, m]) => h('button', { type: 'button', class: `seg-btn${promo.asrModel === k ? ' active' : ''}`,
-        onclick: () => { promo.asrModel = k; local.set('promoAsr', k); renderPromoEngine(); } }, `${m.label} (${m.size})`)))) : null);
+      h('div', { class: 'seg' }, Object.entries(ASR_MODELS).filter(([, m]) => !m.gpu || asr.gpu?.ok).map(([k, m]) => h('button', { type: 'button', class: `seg-btn${promo.asrModel === k ? ' active' : ''}`,
+        onclick: () => { promo.asrModel = k; local.set('promoAsr', k); renderPromoEngine(); } }, `${m.label} (${m.gpu && !asr.gpu?.f16 ? ASR_GPU_SMALL : m.size})`)))) : null,
+    eng === 'phone' && promo.asrModel === 'puissant' && asr.gpu?.ok ? h('p', { class: 'hint' }, asr.gpu.f16
+      ? 'Puissant : Whisper Turbo (comme le mode « Rapide » du PC) sur la carte graphique de ton téléphone. Bien plus juste et plus rapide sur un gros téléphone récent. 1,6 Go téléchargés une seule fois : en Wi-Fi.'
+      : 'Puissant : Whisper sur la carte graphique de ton téléphone, bien plus rapide. 600 Mo téléchargés une seule fois.') : null);
+  if (eng === 'phone' && !asr.gpu && !asr.gpuProbe) asrGpuProbe().then((g) => { if (!g.ok && promo.asrModel === 'puissant') promo.asrModel = 'precis'; if (document.body.contains(el)) renderPromoEngine(); });
 }
 const prFill = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const pcBridge = () => (typeof window.mfPc === 'object' && window.mfPc ? window.mfPc : null);
@@ -6000,31 +6004,71 @@ const ASR_LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.1/di
 const ASR_MODELS = {
   precis: { id: 'onnx-community/whisper-small_timestamped', label: 'Précis', size: '~250 Mo' },
   leger: { id: 'onnx-community/whisper-base_timestamped', label: 'Léger', size: '~80 Mo' },
+  // gros téléphones récents (S23–S25, Pixel 8+…) : Whisper Turbo (le modèle « Rapide » du PC) sur la
+  // carte graphique (WebGPU). Proposé seulement si ce téléphone en a une utilisable ; sinon repli automatique.
+  puissant: { id: 'onnx-community/whisper-large-v3-turbo_timestamped', label: 'Puissant', size: '~1,6 Go', gpu: true },
 };
+const ASR_GPU_SMALL = '~600 Mo';
 const PHONE_SHIFT = 0.08;
 const PHONE_LEAD = 0.5;  // silence ajouté avant l'extrait : Whisper ne saute plus les premiers mots
 const ASR_WORKER_SRC = `
 let pipe = null, cur = '';
+const bad = new Set();
 self.onmessage = async (e) => {
-  const { id, model, audio, language } = e.data;
+  const { id, plan, audio, language } = e.data;
   try {
     const T = await import('${ASR_LIB}');
     T.env.allowLocalModels = false;
-    if (!pipe || cur !== model) {
-      const progress_callback = (p) => { if (p && p.status === 'progress') self.postMessage({ id, type: 'dl', file: p.file, loaded: p.loaded || 0, total: p.total || 0 }); };
-      let last = null;
-      for (const dtype of [{ encoder_model: 'q8', decoder_model_merged: 'q8' }, 'fp32']) {
-        try { pipe = await T.pipeline('automatic-speech-recognition', model, { dtype, device: 'wasm', progress_callback }); last = null; break; } catch (err) { last = err; }
+    let last = null;
+    // moteurs essayés dans l'ordre (carte graphique, puis processeur) : le premier qui marche
+    for (const [model, device, dtype] of plan) {
+      const key = JSON.stringify([model, device, dtype]);
+      if (bad.has(key)) continue;
+      try {
+        if (!pipe || cur !== key) {
+          if (pipe) { try { await pipe.dispose(); } catch (x) { /* rien */ } pipe = null; cur = ''; }
+          const progress_callback = (p) => { if (p && p.status === 'progress') self.postMessage({ id, type: 'dl', file: p.file, loaded: p.loaded || 0, total: p.total || 0, model }); };
+          pipe = await T.pipeline('automatic-speech-recognition', model, { dtype, device, progress_callback });
+          cur = key;
+        }
+        self.postMessage({ id, type: 'run', device });
+        const out = await pipe(audio, { language, task: 'transcribe', return_timestamps: 'word', ...(audio.length > 16000 * 29.5 ? { chunk_length_s: 29, stride_length_s: 5 } : {}) });
+        self.postMessage({ id, type: 'done', chunks: out.chunks || [], text: out.text || '', engine: model.split('/').pop() + '@' + device });
+        return;
+      } catch (err) {
+        last = err; bad.add(key);
+        if (pipe) { try { await pipe.dispose(); } catch (x) { /* rien */ } }
+        pipe = null; cur = '';
       }
-      if (last) throw last;
-      cur = model;
     }
-    self.postMessage({ id, type: 'run' });
-    const out = await pipe(audio, { language, task: 'transcribe', return_timestamps: 'word', ...(audio.length > 16000 * 29 ? { chunk_length_s: 30, stride_length_s: 5 } : {}) });
-    self.postMessage({ id, type: 'done', chunks: out.chunks || [], text: out.text || '' });
+    throw last || new Error('aucun moteur');
   } catch (err) { self.postMessage({ id, type: 'err', msg: String((err && err.message) || err) }); }
 };`;
-const asr = { worker: null, jobs: new Map() };
+const asr = { worker: null, jobs: new Map(), gpu: null, gpuProbe: null };
+// carte graphique utilisable par le navigateur ? (et calcul en demi-précision, pour Whisper Turbo)
+function asrGpuProbe() {
+  if (!asr.gpuProbe) {
+    asr.gpuProbe = (async () => {
+      try {
+        const ad = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+        return { ok: Boolean(ad), f16: Boolean(ad?.features?.has('shader-f16')) };
+      } catch { return { ok: false, f16: false }; }
+    })().then((g) => { asr.gpu = g; return g; });
+  }
+  return asr.gpuProbe;
+}
+// moteurs à essayer pour ce réglage, dans l'ordre
+function asrPlan(model) {
+  const wasm = (mid) => [[mid, 'wasm', { encoder_model: 'q8', decoder_model_merged: 'q8' }], [mid, 'wasm', 'fp32']];
+  const small = ASR_MODELS.precis.id;
+  if (model !== 'puissant' && model !== 'gpu-small') return wasm((ASR_MODELS[model] || ASR_MODELS.precis).id);
+  const g = asr.gpu || {};
+  return [
+    ...(g.ok && g.f16 && model === 'puissant' ? [[ASR_MODELS.puissant.id, 'webgpu', { encoder_model: 'fp16', decoder_model_merged: 'q4' }]] : []),
+    ...(g.ok ? [[small, 'webgpu', { encoder_model: 'fp32', decoder_model_merged: 'q4' }]] : []),
+    ...wasm(small),
+  ];
+}
 function asrWorker() {
   if (asr.worker) return asr.worker;
   const w = new Worker(URL.createObjectURL(new Blob([ASR_WORKER_SRC], { type: 'text/javascript' })), { type: 'module' });
@@ -6075,11 +6119,12 @@ function asrRun(samples16k, model, step, lead) {
         files[m.file] = [m.loaded, m.total];
         const v = Object.values(files);
         const tot = v.reduce((x, y) => x + y[1], 0);
-        step(`Téléchargement de Whisper (une seule fois, ${ASR_MODELS[model].size})…`, tot ? Math.round((v.reduce((x, y) => x + y[0], 0) / tot) * 100) : null);
-      } else if (m.type === 'run') step('Écoute des paroles sur ce téléphone…', null);
+        const size = m.model === ASR_MODELS.puissant.id ? ASR_MODELS.puissant.size : model === 'puissant' || model === 'gpu-small' ? ASR_GPU_SMALL : (ASR_MODELS[model] || ASR_MODELS.precis).size;
+        step(`Téléchargement de Whisper (une seule fois, ${size}${model === 'puissant' || model === 'gpu-small' ? ', en Wi-Fi de préférence' : ''})…`, tot ? Math.round((v.reduce((x, y) => x + y[0], 0) / tot) * 100) : null);
+      } else if (m.type === 'run') step(m.device === 'webgpu' ? 'Écoute des paroles (carte graphique)…' : 'Écoute des paroles sur ce téléphone…', null);
       else if (m.type === 'done') { asr.jobs.delete(id); resolve(m); } else if (m.type === 'err') { asr.jobs.delete(id); reject(new Error(`Whisper sur ce téléphone : ${m.msg}`.slice(0, 260))); }
     });
-    asrWorker().postMessage({ id, model: (ASR_MODELS[model] || ASR_MODELS.precis).id, audio, language: 'french' }, [audio.buffer]);
+    asrWorker().postMessage({ id, plan: asrPlan(model), audio, language: 'french' }, [audio.buffer]);
   });
 }
 const ASR_MUSIC = /^\W*(musique|music|applaudissements|rires|silence|instrumental)\W*$/i;
@@ -6156,7 +6201,7 @@ async function asrSpan(ext, real, model, step, lead, a, b, first, last) {
   const sub = off === 0 && end >= real ? ext.samples : ext.samples.slice(Math.floor(off * 16000), Math.floor(end * 16000));
   const res = await asrRun(sub, model, step, lead);
   const got = asrWords(res.chunks, lead, end - off, end - off).map((w) => ({ ...w, s: w.s + off, e: w.e + off }));
-  return { words: got.filter((w) => (first || w.s >= a - 0.05) && (last || w.s < b - 0.05)), text: String(res.text || ''), chunks: (res.chunks || []).length };
+  return { words: got.filter((w) => (first || w.s >= a - 0.05) && (last || w.s < b - 0.05)), text: String(res.text || ''), chunks: (res.chunks || []).length, engine: res.engine };
 }
 async function asrWindows(ext, real, model, step, lead, log) {
   const cuts = asrCuts(ext.samples, 0, real);
@@ -6166,7 +6211,7 @@ async function asrWindows(ext, real, model, step, lead, log) {
   for (let k = 0; k < parts; k++) {
     const say = (t, p) => step(parts > 1 && /Écoute/.test(t) ? `Écoute des paroles (partie ${k + 1}/${parts})…` : t, p);
     const r = await asrSpan(ext, real, model, say, lead, cuts[k], cuts[k + 1], k === 0, k === parts - 1);
-    log.push({ lead, partie: [+cuts[k].toFixed(2), +cuts[k + 1].toFixed(2)], mots: r.words.length, texte: r.text.slice(0, 200) });
+    log.push({ lead, partie: [+cuts[k].toFixed(2), +cuts[k + 1].toFixed(2)], moteur: r.engine, mots: r.words.length, texte: r.text.slice(0, 200) });
     raw += ` ${r.text}`;
     if (r.words.length || cuts[k + 1] - cuts[k] <= PHONE_PIECE + 1) { words.push(...r.words); continue; }
     // rien entendu sur toute la fenêtre : en morceaux plus courts (souvent une intro sans voix l'a « décroché »)
@@ -6183,6 +6228,7 @@ async function asrWindows(ext, real, model, step, lead, log) {
 async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'precis', onStep } = {}) {
   const step = onStep || (() => {});
   step('Lecture de ton son…', null);
+  if (model === 'puissant') await asrGpuProbe();
   const ext = await decodeExtract(blob, start, dur);
   const real = ext.samples.length / 16000;  // le son peut finir avant la durée choisie
   if (!(real > 0.3)) throw new Error('Cet extrait est vide : choisis un autre début (ton son est plus court)');
@@ -6196,6 +6242,8 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
     raw = String(res.raw || '').replace(/[♪♫♬*]|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
     words = res.words.filter((w) => w.s < Math.min(dur, real - 0.1));
     if (words.length) break;
+    // Whisper Turbo sur la carte graphique (demi-précision) qui n'entend rien : Whisper small sur la carte graphique
+    if (model === 'puissant' && asr.gpu?.f16) { model = 'gpu-small'; log.push({ repli: 'gpu-small' }); }
   }
   // les passages sautés par Whisper : réécoutés un par un
   const tried = new Set();

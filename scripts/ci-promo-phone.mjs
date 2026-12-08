@@ -63,7 +63,7 @@ execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'anulls
 execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=540x960:rate=30', '-t', '4', '-pix_fmt', 'yuv420p', join(D, 'visuel.mp4')]);
 
 const res = { truth: truth.map((x) => [x.w, +x.s.toFixed(2)]) };
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--autoplay-policy=no-user-gesture-required', '--enable-unsafe-webgpu'] });  // WebGPU simulé (sans demi-précision) : mode « Puissant »
 const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, isMobile: true, hasTouch: true,
   userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36' });
 const page = await ctx.newPage();
@@ -95,7 +95,7 @@ async function run(model) {
   const r = {};
   await page.goto(`http://127.0.0.1:8080/index.html?run=${model}#promo`);  // vraie nouvelle page à chaque essai
   await page.waitForSelector('#prEngine');
-  await page.click(`#prEngine .seg-btn:has-text("${model === 'precis' ? 'Précis' : 'Léger'}")`).catch(() => {});
+  await page.click(`#prEngine .seg-btn:has-text("${{ precis: 'Précis', leger: 'Léger', puissant: 'Puissant' }[model]}")`, { timeout: 10000 }).catch(() => { r.bouton_absent = true; });
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#prSound .pr-row button')]);
   await fc.setFiles(join(D, 'son.wav'));
   await page.waitForFunction(() => /au total/.test(document.querySelector('#prSound')?.textContent || ''), null, { timeout: 30000 });
@@ -108,6 +108,7 @@ async function run(model) {
   const got = r.auto.map((l) => l.t.toLowerCase()).join(' ').replace(/[^\p{L}\p{N}' ]/gu, '').split(/\s+/).filter(Boolean);
   r.mots_justes = got.filter((w) => words.map((x) => x.toLowerCase()).includes(w)).length;
   r.precision_auto = lineErr(r.auto);
+  r.moteurs = await page.evaluate(() => [...new Set((window.__mfAsrLog || []).map((x) => x.moteur).filter(Boolean))]);
   // 2) paroles collées (avec une ligne en trop au début et des retours à la ligne)
   await page.fill('#prText', `Intro (x2)\n${[0, 6, 12, 18, 24].map((i) => words.slice(i, i + 6).join(' ')).filter(Boolean).join('\n')}`);
   t0 = Date.now();
@@ -153,6 +154,7 @@ try {
   writeFileSync(join(D, 'promo-telephone.mp4'), Buffer.from(data.split(',')[1], 'base64'));
   res.video = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height:format=duration', '-of', 'json', join(D, 'promo-telephone.mp4')]).toString();
   try { res.leger = await run('leger'); } catch (e) { res.leger = { err: String(e.message).slice(0, 300) }; }
+  try { res.puissant = await run('puissant'); } catch (e) { res.puissant = { err: String(e.message).slice(0, 300) }; }  // carte graphique : mesuré, pas bloquant
 } catch (e) {
   res.err = String(e.stack || e).slice(0, 1500);
   await page.screenshot({ path: join(D, 'echec.png'), fullPage: true }).catch(() => {});
