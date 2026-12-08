@@ -2618,6 +2618,9 @@ def manager_window(selftest=False, embedtest=None):
           9, MUTED, wrap=520).pack(anchor="w")
 
     def upd():
+        if C.is_busy():  # couper maintenant ferait recommencer ce gros téléchargement plus tard
+            toast("Le moteur de paroles se télécharge encore : mets à jour quand c'est fini.")
+            return
         toast("Recherche d'une mise à jour…")
 
         def work():
