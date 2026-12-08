@@ -1360,7 +1360,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 08/12/2026 à 08:17</p>
+    <p class="build-stamp">Version du 08/12/2026 à 08:28</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -11971,6 +11971,22 @@ function asrWords(chunks, lead, dur, real) {
   }
   return out;
 }
+// Whisper s'arrête parfois en route (rap rapide sur un beat) : un passage de plus de PHONE_GAP s
+// sans aucun mot est réécouté tout seul (fenêtres de 25 s au plus), jusqu'à PHONE_RELISTEN fois
+const PHONE_GAP = 3.5;
+const PHONE_RELISTEN = 6;
+function asrGaps(words, real) {
+  const gaps = [];
+  let at = 0;
+  for (const w of words) { if (w.s - at > PHONE_GAP) gaps.push([Math.max(0, at - 0.2), w.s]); at = Math.max(at, w.e); }
+  if (real - at > PHONE_GAP) gaps.push([Math.max(0, at - 0.2), real]);
+  return gaps.flatMap(([a, b]) => { const out = []; for (let x = a; x < b - 1; x += 24) out.push([x, Math.min(b, x + 25)]); return out; });
+}
+function asrMerge(words, add) {
+  const k = (w) => lyricKey(w.w);
+  const fresh = add.filter((n) => !words.some((w) => k(w) === k(n) && Math.abs(w.s - n.s) < 0.8) && !words.some((w) => n.s < w.e - 0.05 && n.e > w.s + 0.05));
+  return [...words, ...fresh].sort((x, y) => x.s - y.s);
+}
 async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'precis', onStep } = {}) {
   const step = onStep || (() => {});
   step('Lecture de ton son…', null);
@@ -11988,6 +12004,19 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
     words = asrWords(res.chunks, lead, dur, real);
     log.push({ lead, chunks: (res.chunks || []).length, mots: words.length, texte: raw.slice(0, 300) });
     if (words.length) break;
+  }
+  // les passages sautés par Whisper : réécoutés un par un
+  const tried = new Set();
+  for (let n = 0; words.length && n < PHONE_RELISTEN; n++) {
+    const gap = asrGaps(words, real).find(([a]) => !tried.has(Math.round(a * 10)));
+    if (!gap) break;
+    const [a, b] = gap;
+    tried.add(Math.round(a * 10));
+    const sub = ext.samples.slice(Math.floor(a * 16000), Math.floor(b * 16000));
+    const res = await asrRun(sub, model, (t, p) => step(/Écoute/.test(t) ? 'Écoute de la suite des paroles…' : t, p), PHONE_LEAD);
+    const add = asrWords(res.chunks, PHONE_LEAD, b - a, b - a).map((w) => ({ ...w, s: w.s + a, e: w.e + a })).filter((w) => w.s >= a - 0.05 && w.s < b);
+    log.push({ reecoute: [+a.toFixed(2), +b.toFixed(2)], mots: add.length, texte: String(res.text || '').slice(0, 200) });
+    if (add.length >= 3) words = asrMerge(words, add);  // 1 ou 2 mots sur un passage de beat : Whisper qui invente (« Merci. »)
   }
   // Whisper a écrit du texte sans le dater : ce texte est quand même placé sur ta voix
   const mine = Boolean(String(text || '').trim());
