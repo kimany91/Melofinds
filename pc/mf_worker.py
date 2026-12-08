@@ -966,6 +966,8 @@ def _handle(msg, code, d, root, cfg, st, recent, seen, done, left, remote=None):
             found = C.check_update()
             if not found:
                 C.reply(code, {"update": "none", "version": C.VERSION})
+            elif C.is_busy():
+                C.reply(code, {"update": "error", "err": "le PC télécharge le moteur de paroles : réessaie quand c'est fini"})
             else:
                 C.reply(code, {"update": "start", "version": found[0]})
                 st["seen"] = list(seen)[-3000:]
@@ -1163,7 +1165,9 @@ def worker(once=False):
                     last_maint = time.time()
                     C.update_ytdlp()
                     try:
-                        if C.check_update():
+                        if C.is_busy():  # gros téléchargement en cours : la mise à jour attend (nouvel essai dans 1 h)
+                            last_maint = time.time() - 5 * 3600
+                        elif C.check_update():
                             log(C.apply_update())
                     except NET_ERRORS as e:
                         log(f"Vérification de mise à jour impossible : {e}")

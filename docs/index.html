@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-08T12:43:43.830Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-08T13:40:37.113Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1388,7 +1388,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 08/12/2026 à 13:43</p>
+    <p class="build-stamp">Version du 08/12/2026 à 14:40</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -12541,6 +12541,9 @@ function asrPlan(model) {
 }
 function asrWorker() {
   if (asr.worker) return asr.worker;
+  // Whisper (80 Mo à 1,6 Go) gardé pour de bon : sans ça, le navigateur peut l'effacer quand il fait
+  // de la place, et il serait retéléchargé.
+  try { navigator.storage?.persist?.().catch(() => {}); } catch { /* pas disponible */ }
   const w = new Worker(URL.createObjectURL(new Blob([ASR_WORKER_SRC], { type: 'text/javascript' })), { type: 'module' });
   w.onmessage = (e) => { const j = asr.jobs.get(e.data.id); if (j) j(e.data); };
   w.onerror = (e) => { for (const j of asr.jobs.values()) j({ type: 'err', msg: e.message || 'Whisper indisponible' }); };

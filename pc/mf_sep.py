@@ -46,7 +46,8 @@ def ensure_model(progress=None):
     say("Téléchargement du séparateur de voix (une seule fois, ~66 Mo)…", None)
     p.parent.mkdir(parents=True, exist_ok=True)
     part = p.with_suffix(".part")
-    got = C.download_file(MODEL_URL, part, lambda s: say(s, None), "séparateur de voix")
+    with C.busy("séparateur de voix"):
+        got = C.download_file(MODEL_URL, part, lambda s: say(s, None), "séparateur de voix", resume=True)
     if got != MODEL_SHA256:
         part.unlink(missing_ok=True)
         raise SepError("séparateur de voix : empreinte différente, fichier refusé")

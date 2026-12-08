@@ -3503,3 +3503,77 @@ class MondeTroisD(unittest.TestCase):
         import mf_promo_remote as R
         self.assertNotIn("keep.part", R.ALLOWED)
         self.assertNotIn("keep.done", R.ALLOWED)
+
+
+class TelechargementRepris(unittest.TestCase):
+    """Un gros téléchargement coupé (mise à jour, PC éteint) reprend là où il s'est arrêté."""
+
+    def serve(self, data, ranges=True):
+        import http.server, threading
+        seen = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                rg = self.headers.get("Range")
+                seen.append(rg)
+                m = re.fullmatch(r"bytes=(\d+)-", rg or "") if ranges else None
+                start = int(m.group(1)) if m else 0
+                if m and start >= len(data):
+                    self.send_response(416)
+                    self.end_headers()
+                    return
+                body = data[start:]
+                self.send_response(206 if m else 200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_address[1]}/m.bin", seen
+
+    def test_reprise(self):
+        data = os.urandom(300_000)
+        url, seen = self.serve(data)
+        d = Path(tempfile.mkdtemp())
+        part = d / "m.bin.part"
+        part.write_bytes(data[:123_456])  # coupé en route
+        got = mpc.download_file(url, part, resume=True)
+        self.assertEqual(seen, ["bytes=123456-"])
+        self.assertEqual(part.read_bytes(), data)
+        self.assertEqual(got, hashlib.sha256(data).hexdigest())
+        # déjà complet : rien de plus
+        self.assertEqual(mpc.download_file(url, part, resume=True), hashlib.sha256(data).hexdigest())
+        self.assertEqual(part.read_bytes(), data)
+
+    def test_serveur_sans_reprise(self):
+        data = os.urandom(50_000)
+        url, _ = self.serve(data, ranges=False)
+        part = Path(tempfile.mkdtemp()) / "m.part"
+        part.write_bytes(b"x" * 999)
+        self.assertEqual(mpc.download_file(url, part, resume=True), hashlib.sha256(data).hexdigest())
+        self.assertEqual(part.read_bytes(), data)
+
+    def test_sans_reprise_par_defaut(self):
+        data = os.urandom(20_000)
+        url, seen = self.serve(data)
+        f = Path(tempfile.mkdtemp()) / "f.bin"
+        f.write_bytes(b"ancien")
+        mpc.download_file(url, f)
+        self.assertEqual(seen, [None])
+        self.assertEqual(f.read_bytes(), data)
+
+    def test_pas_de_mise_a_jour_pendant_un_gros_telechargement(self):
+        self.assertFalse(mpc.is_busy())
+        with mpc.busy("modèle de paroles"):
+            self.assertTrue(mpc.is_busy())
+        self.assertFalse(mpc.is_busy())
+        mpc.P.busy.write_text("x")
+        old = time.time() - 4 * 3600
+        os.utime(mpc.P.busy, (old, old))  # marque d'un programme coupé : expirée
+        self.assertFalse(mpc.is_busy())
+        mpc.P.busy.unlink()

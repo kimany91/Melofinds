@@ -6072,6 +6072,9 @@ function asrPlan(model) {
 }
 function asrWorker() {
   if (asr.worker) return asr.worker;
+  // Whisper (80 Mo à 1,6 Go) gardé pour de bon : sans ça, le navigateur peut l'effacer quand il fait
+  // de la place, et il serait retéléchargé.
+  try { navigator.storage?.persist?.().catch(() => {}); } catch { /* pas disponible */ }
   const w = new Worker(URL.createObjectURL(new Blob([ASR_WORKER_SRC], { type: 'text/javascript' })), { type: 'module' });
   w.onmessage = (e) => { const j = asr.jobs.get(e.data.id); if (j) j(e.data); };
   w.onerror = (e) => { for (const j of asr.jobs.values()) j({ type: 'err', msg: e.message || 'Whisper indisponible' }); };

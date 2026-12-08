@@ -33,7 +33,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "1.42.0"
+VERSION = "1.43.0"
 REPO = "kimany91/Melofinds"
 RELEASES = f"https://github.com/{REPO}/releases"
 MANIFEST_URL = f"{RELEASES}/latest/download/version.json"
@@ -94,6 +94,7 @@ class Paths:
         self.heartbeat, self.lock, self.pid, self.stop = b / "heartbeat", b / "worker.lock", b / "worker.pid", b / "stop"
         self.tools = b / "tools"
         self.progress = b / "progress.json"  # téléchargement en cours (affiché par le panneau)
+        self.busy = b / "busy"  # gros téléchargement en cours (moteur de paroles…) : pas de mise à jour automatique
         self.kick = b / "kick"  # le panneau a changé un projet : le programme en ligne prévient l'app tout de suite
         self.listen = b / "listen.json"  # prod jouée sur le PC depuis le téléphone (affichée par le panneau)
         self.listen_cmd = b / "listen-cmd.json"  # boutons de la barre d'écoute du panneau
@@ -1199,24 +1200,77 @@ def poll(code, since):
 # ---------------------------------------------------------------------------
 # Outils (yt-dlp, ffmpeg, Deno) : téléchargés et vérifiés par le programme
 
-def download_file(url, dest, progress=None, label=""):
-    req = urllib.request.Request(url, headers={"User-Agent": f"melofinds-pc/{VERSION}"})
+def download_file(url, dest, progress=None, label="", resume=False):
+    """Télécharge url → dest, renvoie l'empreinte SHA-256 du fichier entier.
+    resume=True : un morceau déjà là (téléchargement coupé : mise à jour, PC éteint…) est
+    gardé et la suite est demandée au serveur, au lieu de tout recommencer."""
+    dest = Path(dest)
     h = hashlib.sha256()
-    with urllib.request.urlopen(req, timeout=60) as res, open(dest, "wb") as f:
+    have = 0
+    if resume and dest.is_file():
+        with open(dest, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+                have += len(chunk)
+    headers = {"User-Agent": f"melofinds-pc/{VERSION}"}
+    if have:
+        headers["Range"] = f"bytes={have}-"
+    try:
+        res = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60)
+    except urllib.error.HTTPError as e:
+        if have and e.code == 416:  # déjà tout là
+            return h.hexdigest()
+        raise
+    with res:
+        if have and res.status != 206:  # le serveur ne reprend pas : on recommence
+            h, have = hashlib.sha256(), 0
         total = int(res.headers.get("Content-Length") or 0)
-        got = 0
+        total = total + have if total else 0
+        got = have
         last = 0
-        while True:
-            chunk = res.read(1 << 16)
-            if not chunk:
-                break
-            f.write(chunk)
-            h.update(chunk)
-            got += len(chunk)
-            if progress and time.time() - last > 0.3:
-                last = time.time()
-                progress(f"{label} : {got // 1_000_000} Mo" + (f" / {total // 1_000_000} Mo" if total else ""))
+        with open(dest, "ab" if have else "wb") as f:
+            while True:
+                chunk = res.read(1 << 16)
+                if not chunk:
+                    break
+                f.write(chunk)
+                h.update(chunk)
+                got += len(chunk)
+                if progress and time.time() - last > 0.3:
+                    last = time.time()
+                    progress(f"{label} : {got // 1_000_000} Mo" + (f" / {total // 1_000_000} Mo" if total else ""))
     return h.hexdigest()
+
+
+class busy:
+    """« Ne pas couper » : pendant un gros téléchargement (moteur de paroles, séparateur de voix),
+    la mise à jour automatique attend au lieu d'arrêter le programme au milieu."""
+
+    def __init__(self, what=""):
+        self.what = what
+
+    def __enter__(self):
+        try:
+            P.base.mkdir(parents=True, exist_ok=True)
+            P.busy.write_text(str(self.what), encoding="utf-8")
+        except OSError:
+            pass
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            P.busy.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
+def is_busy(max_age=3 * 3600):
+    """Un gros téléchargement est en cours (marque de moins de 3 h : celle d'un programme coupé expire)."""
+    try:
+        return time.time() - P.busy.stat().st_mtime < max_age
+    except OSError:
+        return False
 
 
 def expected_hash(sums_url, asset):

@@ -282,7 +282,8 @@ def ensure_whisper(progress=None, quality=None):
         digest = str(asset.get("digest"))
         with tempfile.TemporaryDirectory(prefix="melofinds-whisper-", ignore_cleanup_errors=True) as tmp:
             z = Path(tmp) / WHISPER_ASSET
-            got = C.download_file(asset["browser_download_url"], z, say, "whisper.cpp")
+            with C.busy("whisper.cpp"):
+                got = C.download_file(asset["browser_download_url"], z, say, "whisper.cpp")
             if got.lower() != digest.split(":", 1)[1].lower():
                 raise PromoError("whisper.cpp : empreinte différente, fichier refusé")
             with zipfile.ZipFile(z) as zf:
@@ -304,8 +305,9 @@ def ensure_whisper(progress=None, quality=None):
         sha = str(((ent or {}).get("lfs") or {}).get("oid") or "")
         if not re.fullmatch(r"[a-f0-9]{64}", sha):
             raise PromoError("modèle : empreinte officielle introuvable")
-        part = d / (q["file"] + ".part")
-        got = C.download_file(HF + q["file"], part, say, "modèle")
+        part = d / (q["file"] + ".part")  # gardé si le téléchargement est coupé : repris là où il s'est arrêté
+        with C.busy("modèle de paroles"):
+            got = C.download_file(HF + q["file"], part, say, "modèle", resume=True)
         if got != sha:
             part.unlink(missing_ok=True)
             raise PromoError("modèle : empreinte différente, fichier refusé")
