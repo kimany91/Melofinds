@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-08T07:37:42.906Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-08T07:51:58.792Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1380,7 +1380,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 08/12/2026 à 08:37</p>
+    <p class="build-stamp">Version du 08/12/2026 à 08:51</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -4728,7 +4728,9 @@ function fxState(fx, k, d, n, seed) {
 
 
 // ===== src/core/kinetic.js =====
-// Texte « géant » adaptatif (Promo) : mots énormes en vertical (empilés ou un par un), encre blanche
+// Texte « géant » adaptatif (Promo) : la ligne est découpée en « plans » selon le temps de chaque mot
+// (un mot qui dure assez → seul, en pleine largeur ; une phrase rapide qui tient → sur une ligne ;
+// sinon quelques mots empilés), placés différemment d'un plan à l'autre ; encre blanche
 // ou noire + couleur secondaire, et — si « Suit le son » — une réaction sobre aux vrais coups du
 // morceau (mesures genFeatures) : pulsation, décalage net sur les plus gros coups. Rien au hasard. Même calcul que Melofinds PC (pc/mf_kinetic.py) : seule la
 // mesure de largeur des mots vient du navigateur.
@@ -4737,7 +4739,7 @@ const KIN_W = 1080;
 const KIN_H = 1920;
 const KIN_FPS = 30;
 const KIN_MARGIN = 70;
-const KIN_LAYOUTS = { classique: 'Sous-titres', empile: 'Géant empilé', mot: 'Mot par mot' };
+const KIN_LAYOUTS = { classique: 'Sous-titres', empile: 'Géant (plans variés)', mot: 'Mot par mot' };
 const KIN_INKS = { blanc: [255, 255, 255], noir: [12, 12, 12] };
 const KIN_ACCENTS = { aucune: null, rouge: [214, 20, 32], jaune: [255, 214, 0], vert: [60, 220, 90], bleu: [40, 120, 255],
   violet: [160, 70, 255], rose: [255, 60, 160], orange: [255, 120, 0] };
@@ -4880,10 +4882,101 @@ function kinColors(ink, accent, isAccent) {  // [couleur du mot, couleur de la c
   return [col, col === a ? base : a || other];  // l'écho : l'autre couleur, pour qu'on le voie
 }
 
+const KIN_SOLO = 0.45;  // s : un mot dit au moins aussi longtemps a le temps d'être lu seul
+const KIN_FLASH = 0.3;  // s : trop court pour être lu seul → reste avec le mot d'après si ça tient sur une ligne
+const KIN_GROUP = 1.6;  // s : au-delà, on change de plan
+const KIN_LINE_CAP = 110;  // px : hauteur mini des lettres d'une phrase sur une seule ligne
+const KIN_SP = 0.25;  // espace entre deux mots d'une même ligne (em)
+const KIN_SHIFT = [0, -170, 140, -60, 90];  // place du bloc, plan après plan : jamais deux fois pareil
+const KIN_CENTRE = { haut: 620, centre: 960, bas: 1300 };
+
+/** Groupes de mots : les petits mots (« dans », « ma », « j'me »…) vont avec le mot qui les suit. */
+function kinUnits(words) {
+  const out = [];
+  let pend = [];
+  words.forEach((w, j) => { pend.push(j); if (!kinGlue(w)) { out.push(pend); pend = []; } });
+  if (pend.length) out.push(pend);
+  return out;
+}
+
+/** Plans d'une ligne : [{t0, t1, ix (mots), n (groupes)}]. Un groupe dit assez longtemps → seul ;
+ *  les groupes rapides se suivent dans le même plan (3 au plus, 1,6 s au plus) ; un petit mot isolé
+ *  en fin de ligne rejoint le plan d'avant ; des mots rapides suivis d'un mot qui dure (« rallume un
+ *  pet ») restent ensemble si la phrase tient sur une ligne. */
+function kinShots(words, times, end, fits = () => false) {
+  const U = kinUnits(words).map((ix) => ({ ix, t0: times[ix[0]], glue: ix.every((j) => kinGlue(words[j])) }));
+  U.forEach((u, i) => { u.t1 = i + 1 < U.length ? U[i + 1].t0 : end; u.long = u.t1 - u.t0 >= KIN_SOLO; });
+  const shots = [];
+  let cur = null;
+  for (const u of U) {
+    if (cur && (u.glue || (!cur.long && !u.long && cur.n < 3 && u.t0 - cur.t0 < KIN_GROUP))) { cur.ix.push(...u.ix); cur.n += 1; continue; }
+    if (cur && !cur.long && u.long && cur.n < 3 && u.t0 - cur.t0 < KIN_FLASH && fits([...cur.ix, ...u.ix])) { cur.ix.push(...u.ix); cur.n += 1; cur.long = true; cur.line = true; continue; }
+    cur = { t0: u.t0, ix: [...u.ix], n: 1, long: u.long, line: false };
+    shots.push(cur);
+  }
+  return shots.map((q, i) => ({ t0: q.t0, t1: i + 1 < shots.length ? shots[i + 1].t0 : end, ix: q.ix, n: q.n, line: q.line }));
+}
+
+const kinRowW = (widths, ix) => ix.reduce((a, j) => a + widths[j], 0) + KIN_SP * (ix.length - 1);
+const kinLineEm = (widths, ix, cap, scale) => Math.min((KIN_W - 2 * KIN_MARGIN) / Math.max(0.05, kinRowW(widths, ix)), (300 * scale) / cap);
+/** Ces mots tiennent-ils sur une seule ligne, assez grands ? */
+function kinFitsLine(widths, ix, font, scale = 1) {
+  const cap = KIN_CAP[font] || 0.72;
+  scale = Math.max(0.6, Math.min(1.6, Number(scale) || 1));
+  return kinLineEm(widths, ix, cap, scale) * cap >= KIN_LINE_CAP;
+}
+
+const KIN_LOW = /[ÇQ,;gjpqyç]/u;  // lettres qui descendent sous la ligne : plus d'espace en dessous
+const kinDrop = (w, em) => (KIN_LOW.test(w) ? 0.2 * em : 0);
+const kinTop = (yc, h) => Math.max(120, Math.min(Math.max(yc - h / 2, 300), KIN_H - 380 - h));
+const kinAlignX = (al, w) => (al === 'l' ? KIN_MARGIN : al === 'r' ? KIN_W - KIN_MARGIN - w : (KIN_W - w) / 2);
+
+/** Place les mots d'un plan (largeurs en em) → [{x, y, em}] et le genre de plan (solo / ligne / pile). */
+function kinShotLayout(widths, words, font, shot, nth, pos = 'centre', scale = 1) {
+  const cap = KIN_CAP[font] || 0.72;
+  const avail = KIN_W - 2 * KIN_MARGIN;
+  scale = Math.max(0.6, Math.min(1.6, Number(scale) || 1));
+  const yc = (KIN_CENTRE[pos] || KIN_CENTRE.centre) + KIN_SHIFT[nth % KIN_SHIFT.length];
+  const ix = shot.ix;
+  const row = (js, em, x0, y) => { let x = x0; return js.map((j) => { const o = { x: kr(x), y: kr(y), em: kr(em) }; x += (widths[j] + KIN_SP) * em; return o; }); };
+  const rowW = (js) => kinRowW(widths, js);
+  if (shot.n === 1) {  // seul : le mot en pleine largeur (plus grand s'il reste longtemps), ses petits mots au-dessus
+    const m = ix[ix.length - 1];
+    const kick = ix.slice(0, -1);
+    const em = Math.min(avail / Math.max(0.05, widths[m]), ((shot.t1 - shot.t0 >= 0.9 ? 680 : 520) * scale) / cap);
+    const mc = em * cap;
+    const mw = widths[m] * em;
+    const mx = kinAlignX('c', mw);
+    let kem = 0;
+    let kc = 0;
+    if (kick.length) { kem = Math.min(Math.max(70, 0.24 * mc) / cap, avail / Math.max(0.05, rowW(kick))); kc = kem * cap; }
+    const kg = kick.length ? Math.max(14, 0.12 * kc) + Math.max(0, ...kick.map((j) => kinDrop(words[j], kem))) : 0;
+    const top = kinTop(yc, kc + kg + mc);
+    const kx = Math.max(KIN_MARGIN, Math.min(mx, KIN_W - KIN_MARGIN - rowW(kick) * kem));
+    return { kind: 'solo', at: [...row(kick, kem, kx, top + kc), { x: kr(mx), y: kr(top + kc + kg + mc), em: kr(em) }] };
+  }
+  const al = ['c', 'l', 'r'][nth % 3];
+  const lem = kinLineEm(widths, ix, cap, scale);
+  if (shot.line || (lem * cap >= KIN_LINE_CAP && (nth % 2 === 0 || ix.length >= 4))) {  // phrase rapide : sur une ligne
+    const h = lem * cap;
+    return { kind: 'ligne', at: row(ix, lem, kinAlignX(al, rowW(ix) * lem), kinTop(yc, h) + h) };
+  }
+  let ems = ix.map((j) => Math.min(avail / Math.max(0.05, widths[j]), (420 * scale * (kinGlue(words[j]) ? 0.62 : 1)) / cap));
+  let caps = ems.map((e) => e * cap);
+  let gaps = caps.map((c, i) => Math.max(14, 0.1 * c) + kinDrop(words[ix[i]], ems[i]));
+  let tot = caps.reduce((a, b) => a + b, 0) + gaps.slice(0, -1).reduce((a, b) => a + b, 0);
+  const k = tot ? Math.min(1, 1300 / tot) : 1;
+  ems = ems.map((e) => e * k); caps = caps.map((c) => c * k); gaps = gaps.map((g) => g * k);
+  tot *= k;
+  let y = kinTop(yc, tot);
+  return { kind: 'pile', at: ix.map((j, i) => { y += caps[i]; const o = { x: kr(kinAlignX(al, widths[j] * ems[i])), y: kr(y), em: kr(ems[i]) }; y += gaps[i]; return o; }) };
+}
+
 /** Lignes → morceaux à dessiner [{t0, t1, w, x, y, em, col, alt, dx, split, sc, alpha}]. */
 function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre', scale = 1, kase = 'upper', ink = 'blanc', accent = 'aucune', adapt = false, feats = null } = {}) {
   const H = adapt && feats && feats.length ? kinHits(feats) : [];
   const out = [];
+  let nth = 0;
   lines.forEach((x) => {
     const tk = kinTokens(x.t);
     if (!tk.length) return;
@@ -4893,16 +4986,24 @@ function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre', scal
     const times = tk.map((q) => every[q[1]]);
     const acc = KIN_ACCENTS[accent] ? kinAccentWord(raw) : -1;
     const e = Number(x.e);
-    const spans = words.map((_, j) => [j, times[j], layout === 'mot' && j + 1 < words.length ? times[j + 1] : e]);
     const widths = words.map(measure);
-    const lay = kinLayout(widths, words, font, layout, pos, scale);
-    for (const [j, t0, t1] of spans) {
+    const spans = [];
+    if (layout === 'mot') {
+      const lay = kinLayout(widths, words, font, layout, pos, scale);
+      words.forEach((_, j) => spans.push([j, times[j], j + 1 < words.length ? times[j + 1] : e, lay[j]]));
+    } else {
+      for (const shot of kinShots(words, times, e, (ix) => kinFitsLine(widths, ix, font, scale))) {
+        const lay = kinShotLayout(widths, words, font, shot, nth++, pos, scale);
+        shot.ix.forEach((j, i) => spans.push([j, Math.max(times[j], shot.t0), shot.t1, lay.at[i]]));
+      }
+    }
+    for (const [j, t0, t1, at] of spans) {
       if (t1 - t0 < 0.02) continue;
       const k0 = Math.floor(t0 * KIN_FPS + 1e-6);
       const k1 = Math.ceil(t1 * KIN_FPS - 1e-6);
       const onHit = H.some((h) => h[2] >= 1 && Math.abs(h[0] - k0) <= 2);  // mot pile sur un coup fort : couleur secondaire
       const [col, alt] = kinColors(ink, accent, j === acc || onHit);
-      const wpx = widths[j] * lay[j].em;
+      const wpx = widths[j] * at.em;
       let cur = null;
       for (let k = k0; k < Math.max(k0 + 1, k1); k++) {
         const st = kinReact(k, H);
@@ -4911,7 +5012,7 @@ function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre', scal
         const a = Math.max(t0, k / KIN_FPS);
         const b = Math.min(t1, (k + 1) / KIN_FPS);
         if (cur && cur.key === key) { cur.t1 = b; continue; }
-        cur = { key, t0: a, t1: b, w: words[j], x: lay[j].x, y: lay[j].y, em: lay[j].em, col, alt, dx, split: st.split, sc: st.sc, alpha: 1 };
+        cur = { key, t0: a, t1: b, w: words[j], x: at.x, y: at.y, em: at.em, col, alt, dx, split: st.split, sc: st.sc, alpha: 1 };
         out.push(cur);
       }
     }
@@ -12233,6 +12334,83 @@ function recorderMime() {
   }
   return '';
 }
+// Vidéo calculée image par image (fond généré, monde 3D) : chaque image est encodée à son rythme
+// (WebCodecs) au lieu d'être filmée en temps réel → fluide même sur un appareil lent. Sinon : enregistreur.
+const PR_MUX = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.1/build/mp4-muxer.mjs';
+async function prEncoder(W, H, fps) {
+  if (!window.VideoEncoder || !window.AudioEncoder || !window.VideoFrame || !window.AudioData || !window.OfflineAudioContext) return null;
+  try {
+    let vc = null;
+    for (const [codec, kind] of [['avc1.640028', 'avc'], ['avc1.4d0028', 'avc'], ['avc1.42E028', 'avc'], ['vp09.00.40.08', 'vp9']]) {
+      const c = { codec, width: W, height: H, bitrate: 8e6, framerate: fps, ...(kind === 'avc' ? { avc: { format: 'avc' } } : {}) };
+      if ((await VideoEncoder.isConfigSupported(c)).supported) { vc = [c, kind]; break; }
+    }
+    let ac = null;
+    for (const [codec, kind] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) {
+      const c = { codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 };
+      if ((await AudioEncoder.isConfigSupported(c)).supported) { ac = [c, kind]; break; }
+    }
+    if (!vc || !ac) return null;
+    return { M: await import(PR_MUX), vc, ac, fps, W, H };
+  } catch { return null; }
+}
+// l'extrait du son en 48 kHz stéréo, avec le même fondu que l'enregistreur
+async function prAudioSlice(buf, start, dur) {
+  const sr = 48000;
+  const oc = new OfflineAudioContext(2, Math.max(1, Math.ceil(dur * sr)), sr);
+  const src = oc.createBufferSource();
+  src.buffer = buf;
+  const gain = oc.createGain();
+  src.connect(gain).connect(oc.destination);
+  gain.gain.setValueAtTime(0, 0);
+  gain.gain.linearRampToValueAtTime(1, 0.03);
+  gain.gain.setValueAtTime(1, Math.max(0.05, dur - 0.4));
+  gain.gain.linearRampToValueAtTime(0, dur);
+  src.start(0, start, dur);
+  return oc.startRendering();
+}
+async function prEncodeOffline(enc, cv, dur, audio, draw, onPct) {
+  const { M, vc, ac, fps, W, H } = enc;
+  const target = new M.ArrayBufferTarget();
+  const muxer = new M.Muxer({ target, fastStart: 'in-memory', firstTimestampBehavior: 'offset',
+    video: { codec: vc[1], width: W, height: H, frameRate: fps }, audio: { codec: ac[1], numberOfChannels: 2, sampleRate: 48000 } });
+  let err = null;
+  const ve = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: (e) => { err = e; } });
+  const ae = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: (e) => { err = e; } });
+  try {
+    ve.configure(vc[0]);
+    ae.configure(ac[0]);
+    const B = 4800;
+    for (let i = 0; i < audio.length; i += B) {
+      const n = Math.min(B, audio.length - i);
+      const data = new Float32Array(n * 2);
+      for (let c = 0; c < 2; c++) data.set(audio.getChannelData(Math.min(c, audio.numberOfChannels - 1)).subarray(i, i + n), c * n);
+      const ad = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((i * 1e6) / 48000), data });
+      ae.encode(ad);
+      ad.close();
+    }
+    const n = Math.max(1, Math.round(dur * fps));
+    let last = -1;
+    for (let k = 0; k < n; k++) {
+      if (err) throw err;
+      draw(k / fps);
+      const f = new VideoFrame(cv, { timestamp: Math.round((k * 1e6) / fps), duration: Math.round(1e6 / fps) });
+      ve.encode(f, { keyFrame: k % (fps * 2) === 0 });
+      f.close();
+      while (ve.encodeQueueSize > 3 && !err) await new Promise((r) => setTimeout(r, 4));
+      const pct = Math.round((k / n) * 100);
+      if (pct !== last) { last = pct; onPct(pct); await new Promise((r) => setTimeout(r, 0)); }
+    }
+    await ve.flush();
+    await ae.flush();
+    if (err) throw err;
+    muxer.finalize();
+  } finally {
+    try { ve.close(); } catch { /* déjà fermé */ }
+    try { ae.close(); } catch { /* déjà fermé */ }
+  }
+  return new Blob([target.buffer], { type: 'video/mp4' });
+}
 const once = (el, ev) => new Promise((resolve, reject) => { el.addEventListener(ev, resolve, { once: true }); el.addEventListener('error', () => reject(new Error('Visuel illisible sur ce téléphone')), { once: true }); });
 async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title, gen, fx, kin, w3d }, onStep) {
   kin = promoKinClean(kin);
@@ -12274,7 +12452,14 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
   const w3bm = new Map();
   const w3wait = new Set();
   let w3last = null;
-  if (w3d) {
+  let w3live = null;  // encodage image par image : le monde est filmé directement
+  const enc = gen || w3d ? await prEncoder(W, H, w3d ? w3fps : 30) : null;
+  if (w3d && enc) {
+    step('Construction du monde 3D…', null);
+    w3live = await w3VideoScene(w3d, dur);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+  } else if (w3d) {
     step('Construction du monde 3D…', null);
     const s3 = await w3VideoScene(w3d, dur);
     try {
@@ -12314,19 +12499,12 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
     const kf = kin.adapt ? gfeats || genFeatures(await prGenSamples(buf, start, dur), GEN_SR, GEN_FPS, Math.max(1, Math.round(dur * GEN_FPS))) : null;
     kplan = promoKinPlan(g, lines.filter((l) => String(l.t || '').trim()), style, pos, scale, kin, kf);
   }
-  const dest = ac.createMediaStreamDestination();
-  const src = ac.createBufferSource();
-  src.buffer = buf;
-  const gain = ac.createGain();
-  src.connect(gain).connect(dest);
-  const stream = new MediaStream([...cv.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8e6, audioBitsPerSecond: 192e3 });
-  const parts = [];
-  rec.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
-  const stopped = new Promise((resolve) => { rec.onstop = resolve; });
   const clean = lines.filter((l) => String(l.t || '').trim());
   const frame = (t) => {
-    if (w3frames) {
+    if (w3live) {
+      w3live.render(t, gfeats[Math.min(gfeats.length - 1, Math.floor(t * GEN_FPS))]);
+      g.drawImage(w3live.canvas, 0, 0, W, H);
+    } else if (w3frames) {
       const k = Math.min(w3frames.length - 1, Math.max(0, Math.floor(t * w3fps)));
       w3want(k);
       const bm = w3bm.get(k);
@@ -12345,6 +12523,29 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
     const li = l ? clean.indexOf(l) : -1;
     if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink);
   };
+  const fileName = (type) => `${String(title || 'promo').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'promo'} - promo.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
+  if (enc) {
+    try {
+      step('Préparation de ton son…', null);
+      const audio = await prAudioSlice(buf, start, dur);
+      const blob = await prEncodeOffline(enc, cv, dur, audio, frame, (pct) => step(w3live ? 'Tournage du monde 3D (garde l’écran allumé)…' : 'Création de la vidéo (garde l’écran allumé)…', pct));
+      if (!blob.size) throw new Error('Vidéo vide : réessaie');
+      return { blob, url: URL.createObjectURL(blob), name: fileName('video/mp4'), mime: 'video/mp4' };
+    } finally {
+      if (w3live) w3live.dispose();
+      ac.close().catch(() => {});
+    }
+  }
+  const dest = ac.createMediaStreamDestination();
+  const src = ac.createBufferSource();
+  src.buffer = buf;
+  const gain = ac.createGain();
+  src.connect(gain).connect(dest);
+  const stream = new MediaStream([...cv.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8e6, audioBitsPerSecond: 192e3 });
+  const parts = [];
+  rec.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
+  const stopped = new Promise((resolve) => { rec.onstop = resolve; });
   frame(0);
   if (ac.state === 'suspended') await ac.resume();
   if (v) await v.play().catch(() => {});
@@ -12376,8 +12577,7 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
   const type = mime.split(';')[0];
   const blob = new Blob(parts, { type });
   if (!blob.size) throw new Error('Vidéo vide : réessaie en gardant l’écran allumé');
-  const name = `${String(title || 'promo').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'promo'} - promo.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
-  return { blob, url: URL.createObjectURL(blob), name, mime: type };
+  return { blob, url: URL.createObjectURL(blob), name: fileName(type), mime: type };
 }
 
 // Vidéo finie → téléphone (galerie Films/Melofinds dans l'appli, téléchargement sur le site)

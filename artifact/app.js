@@ -6349,6 +6349,83 @@ function recorderMime() {
   }
   return '';
 }
+// Vidéo calculée image par image (fond généré, monde 3D) : chaque image est encodée à son rythme
+// (WebCodecs) au lieu d'être filmée en temps réel → fluide même sur un appareil lent. Sinon : enregistreur.
+const PR_MUX = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.1/build/mp4-muxer.mjs';
+async function prEncoder(W, H, fps) {
+  if (!window.VideoEncoder || !window.AudioEncoder || !window.VideoFrame || !window.AudioData || !window.OfflineAudioContext) return null;
+  try {
+    let vc = null;
+    for (const [codec, kind] of [['avc1.640028', 'avc'], ['avc1.4d0028', 'avc'], ['avc1.42E028', 'avc'], ['vp09.00.40.08', 'vp9']]) {
+      const c = { codec, width: W, height: H, bitrate: 8e6, framerate: fps, ...(kind === 'avc' ? { avc: { format: 'avc' } } : {}) };
+      if ((await VideoEncoder.isConfigSupported(c)).supported) { vc = [c, kind]; break; }
+    }
+    let ac = null;
+    for (const [codec, kind] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) {
+      const c = { codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 };
+      if ((await AudioEncoder.isConfigSupported(c)).supported) { ac = [c, kind]; break; }
+    }
+    if (!vc || !ac) return null;
+    return { M: await import(PR_MUX), vc, ac, fps, W, H };
+  } catch { return null; }
+}
+// l'extrait du son en 48 kHz stéréo, avec le même fondu que l'enregistreur
+async function prAudioSlice(buf, start, dur) {
+  const sr = 48000;
+  const oc = new OfflineAudioContext(2, Math.max(1, Math.ceil(dur * sr)), sr);
+  const src = oc.createBufferSource();
+  src.buffer = buf;
+  const gain = oc.createGain();
+  src.connect(gain).connect(oc.destination);
+  gain.gain.setValueAtTime(0, 0);
+  gain.gain.linearRampToValueAtTime(1, 0.03);
+  gain.gain.setValueAtTime(1, Math.max(0.05, dur - 0.4));
+  gain.gain.linearRampToValueAtTime(0, dur);
+  src.start(0, start, dur);
+  return oc.startRendering();
+}
+async function prEncodeOffline(enc, cv, dur, audio, draw, onPct) {
+  const { M, vc, ac, fps, W, H } = enc;
+  const target = new M.ArrayBufferTarget();
+  const muxer = new M.Muxer({ target, fastStart: 'in-memory', firstTimestampBehavior: 'offset',
+    video: { codec: vc[1], width: W, height: H, frameRate: fps }, audio: { codec: ac[1], numberOfChannels: 2, sampleRate: 48000 } });
+  let err = null;
+  const ve = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: (e) => { err = e; } });
+  const ae = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: (e) => { err = e; } });
+  try {
+    ve.configure(vc[0]);
+    ae.configure(ac[0]);
+    const B = 4800;
+    for (let i = 0; i < audio.length; i += B) {
+      const n = Math.min(B, audio.length - i);
+      const data = new Float32Array(n * 2);
+      for (let c = 0; c < 2; c++) data.set(audio.getChannelData(Math.min(c, audio.numberOfChannels - 1)).subarray(i, i + n), c * n);
+      const ad = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((i * 1e6) / 48000), data });
+      ae.encode(ad);
+      ad.close();
+    }
+    const n = Math.max(1, Math.round(dur * fps));
+    let last = -1;
+    for (let k = 0; k < n; k++) {
+      if (err) throw err;
+      draw(k / fps);
+      const f = new VideoFrame(cv, { timestamp: Math.round((k * 1e6) / fps), duration: Math.round(1e6 / fps) });
+      ve.encode(f, { keyFrame: k % (fps * 2) === 0 });
+      f.close();
+      while (ve.encodeQueueSize > 3 && !err) await new Promise((r) => setTimeout(r, 4));
+      const pct = Math.round((k / n) * 100);
+      if (pct !== last) { last = pct; onPct(pct); await new Promise((r) => setTimeout(r, 0)); }
+    }
+    await ve.flush();
+    await ae.flush();
+    if (err) throw err;
+    muxer.finalize();
+  } finally {
+    try { ve.close(); } catch { /* déjà fermé */ }
+    try { ae.close(); } catch { /* déjà fermé */ }
+  }
+  return new Blob([target.buffer], { type: 'video/mp4' });
+}
 const once = (el, ev) => new Promise((resolve, reject) => { el.addEventListener(ev, resolve, { once: true }); el.addEventListener('error', () => reject(new Error('Visuel illisible sur ce téléphone')), { once: true }); });
 async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title, gen, fx, kin, w3d }, onStep) {
   kin = promoKinClean(kin);
@@ -6390,7 +6467,14 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
   const w3bm = new Map();
   const w3wait = new Set();
   let w3last = null;
-  if (w3d) {
+  let w3live = null;  // encodage image par image : le monde est filmé directement
+  const enc = gen || w3d ? await prEncoder(W, H, w3d ? w3fps : 30) : null;
+  if (w3d && enc) {
+    step('Construction du monde 3D…', null);
+    w3live = await w3VideoScene(w3d, dur);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+  } else if (w3d) {
     step('Construction du monde 3D…', null);
     const s3 = await w3VideoScene(w3d, dur);
     try {
@@ -6430,19 +6514,12 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
     const kf = kin.adapt ? gfeats || genFeatures(await prGenSamples(buf, start, dur), GEN_SR, GEN_FPS, Math.max(1, Math.round(dur * GEN_FPS))) : null;
     kplan = promoKinPlan(g, lines.filter((l) => String(l.t || '').trim()), style, pos, scale, kin, kf);
   }
-  const dest = ac.createMediaStreamDestination();
-  const src = ac.createBufferSource();
-  src.buffer = buf;
-  const gain = ac.createGain();
-  src.connect(gain).connect(dest);
-  const stream = new MediaStream([...cv.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8e6, audioBitsPerSecond: 192e3 });
-  const parts = [];
-  rec.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
-  const stopped = new Promise((resolve) => { rec.onstop = resolve; });
   const clean = lines.filter((l) => String(l.t || '').trim());
   const frame = (t) => {
-    if (w3frames) {
+    if (w3live) {
+      w3live.render(t, gfeats[Math.min(gfeats.length - 1, Math.floor(t * GEN_FPS))]);
+      g.drawImage(w3live.canvas, 0, 0, W, H);
+    } else if (w3frames) {
       const k = Math.min(w3frames.length - 1, Math.max(0, Math.floor(t * w3fps)));
       w3want(k);
       const bm = w3bm.get(k);
@@ -6461,6 +6538,29 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
     const li = l ? clean.indexOf(l) : -1;
     if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink);
   };
+  const fileName = (type) => `${String(title || 'promo').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'promo'} - promo.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
+  if (enc) {
+    try {
+      step('Préparation de ton son…', null);
+      const audio = await prAudioSlice(buf, start, dur);
+      const blob = await prEncodeOffline(enc, cv, dur, audio, frame, (pct) => step(w3live ? 'Tournage du monde 3D (garde l’écran allumé)…' : 'Création de la vidéo (garde l’écran allumé)…', pct));
+      if (!blob.size) throw new Error('Vidéo vide : réessaie');
+      return { blob, url: URL.createObjectURL(blob), name: fileName('video/mp4'), mime: 'video/mp4' };
+    } finally {
+      if (w3live) w3live.dispose();
+      ac.close().catch(() => {});
+    }
+  }
+  const dest = ac.createMediaStreamDestination();
+  const src = ac.createBufferSource();
+  src.buffer = buf;
+  const gain = ac.createGain();
+  src.connect(gain).connect(dest);
+  const stream = new MediaStream([...cv.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8e6, audioBitsPerSecond: 192e3 });
+  const parts = [];
+  rec.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
+  const stopped = new Promise((resolve) => { rec.onstop = resolve; });
   frame(0);
   if (ac.state === 'suspended') await ac.resume();
   if (v) await v.play().catch(() => {});
@@ -6492,8 +6592,7 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
   const type = mime.split(';')[0];
   const blob = new Blob(parts, { type });
   if (!blob.size) throw new Error('Vidéo vide : réessaie en gardant l’écran allumé');
-  const name = `${String(title || 'promo').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'promo'} - promo.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
-  return { blob, url: URL.createObjectURL(blob), name, mime: type };
+  return { blob, url: URL.createObjectURL(blob), name: fileName(type), mime: type };
 }
 
 // Vidéo finie → téléphone (galerie Films/Melofinds dans l'appli, téléchargement sur le site)

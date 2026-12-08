@@ -1,4 +1,6 @@
-// Texte « géant » adaptatif (Promo) : mots énormes en vertical (empilés ou un par un), encre blanche
+// Texte « géant » adaptatif (Promo) : la ligne est découpée en « plans » selon le temps de chaque mot
+// (un mot qui dure assez → seul, en pleine largeur ; une phrase rapide qui tient → sur une ligne ;
+// sinon quelques mots empilés), placés différemment d'un plan à l'autre ; encre blanche
 // ou noire + couleur secondaire, et — si « Suit le son » — une réaction sobre aux vrais coups du
 // morceau (mesures genFeatures) : pulsation, décalage net sur les plus gros coups. Rien au hasard. Même calcul que Melofinds PC (pc/mf_kinetic.py) : seule la
 // mesure de largeur des mots vient du navigateur.
@@ -7,7 +9,7 @@ export const KIN_W = 1080;
 export const KIN_H = 1920;
 export const KIN_FPS = 30;
 const KIN_MARGIN = 70;
-export const KIN_LAYOUTS = { classique: 'Sous-titres', empile: 'Géant empilé', mot: 'Mot par mot' };
+export const KIN_LAYOUTS = { classique: 'Sous-titres', empile: 'Géant (plans variés)', mot: 'Mot par mot' };
 export const KIN_INKS = { blanc: [255, 255, 255], noir: [12, 12, 12] };
 export const KIN_ACCENTS = { aucune: null, rouge: [214, 20, 32], jaune: [255, 214, 0], vert: [60, 220, 90], bleu: [40, 120, 255],
   violet: [160, 70, 255], rose: [255, 60, 160], orange: [255, 120, 0] };
@@ -150,10 +152,101 @@ export function kinColors(ink, accent, isAccent) {  // [couleur du mot, couleur 
   return [col, col === a ? base : a || other];  // l'écho : l'autre couleur, pour qu'on le voie
 }
 
+export const KIN_SOLO = 0.45;  // s : un mot dit au moins aussi longtemps a le temps d'être lu seul
+const KIN_FLASH = 0.3;  // s : trop court pour être lu seul → reste avec le mot d'après si ça tient sur une ligne
+const KIN_GROUP = 1.6;  // s : au-delà, on change de plan
+const KIN_LINE_CAP = 110;  // px : hauteur mini des lettres d'une phrase sur une seule ligne
+const KIN_SP = 0.25;  // espace entre deux mots d'une même ligne (em)
+const KIN_SHIFT = [0, -170, 140, -60, 90];  // place du bloc, plan après plan : jamais deux fois pareil
+const KIN_CENTRE = { haut: 620, centre: 960, bas: 1300 };
+
+/** Groupes de mots : les petits mots (« dans », « ma », « j'me »…) vont avec le mot qui les suit. */
+export function kinUnits(words) {
+  const out = [];
+  let pend = [];
+  words.forEach((w, j) => { pend.push(j); if (!kinGlue(w)) { out.push(pend); pend = []; } });
+  if (pend.length) out.push(pend);
+  return out;
+}
+
+/** Plans d'une ligne : [{t0, t1, ix (mots), n (groupes)}]. Un groupe dit assez longtemps → seul ;
+ *  les groupes rapides se suivent dans le même plan (3 au plus, 1,6 s au plus) ; un petit mot isolé
+ *  en fin de ligne rejoint le plan d'avant ; des mots rapides suivis d'un mot qui dure (« rallume un
+ *  pet ») restent ensemble si la phrase tient sur une ligne. */
+export function kinShots(words, times, end, fits = () => false) {
+  const U = kinUnits(words).map((ix) => ({ ix, t0: times[ix[0]], glue: ix.every((j) => kinGlue(words[j])) }));
+  U.forEach((u, i) => { u.t1 = i + 1 < U.length ? U[i + 1].t0 : end; u.long = u.t1 - u.t0 >= KIN_SOLO; });
+  const shots = [];
+  let cur = null;
+  for (const u of U) {
+    if (cur && (u.glue || (!cur.long && !u.long && cur.n < 3 && u.t0 - cur.t0 < KIN_GROUP))) { cur.ix.push(...u.ix); cur.n += 1; continue; }
+    if (cur && !cur.long && u.long && cur.n < 3 && u.t0 - cur.t0 < KIN_FLASH && fits([...cur.ix, ...u.ix])) { cur.ix.push(...u.ix); cur.n += 1; cur.long = true; cur.line = true; continue; }
+    cur = { t0: u.t0, ix: [...u.ix], n: 1, long: u.long, line: false };
+    shots.push(cur);
+  }
+  return shots.map((q, i) => ({ t0: q.t0, t1: i + 1 < shots.length ? shots[i + 1].t0 : end, ix: q.ix, n: q.n, line: q.line }));
+}
+
+const kinRowW = (widths, ix) => ix.reduce((a, j) => a + widths[j], 0) + KIN_SP * (ix.length - 1);
+const kinLineEm = (widths, ix, cap, scale) => Math.min((KIN_W - 2 * KIN_MARGIN) / Math.max(0.05, kinRowW(widths, ix)), (300 * scale) / cap);
+/** Ces mots tiennent-ils sur une seule ligne, assez grands ? */
+export function kinFitsLine(widths, ix, font, scale = 1) {
+  const cap = KIN_CAP[font] || 0.72;
+  scale = Math.max(0.6, Math.min(1.6, Number(scale) || 1));
+  return kinLineEm(widths, ix, cap, scale) * cap >= KIN_LINE_CAP;
+}
+
+const KIN_LOW = /[ÇQ,;gjpqyç]/u;  // lettres qui descendent sous la ligne : plus d'espace en dessous
+const kinDrop = (w, em) => (KIN_LOW.test(w) ? 0.2 * em : 0);
+const kinTop = (yc, h) => Math.max(120, Math.min(Math.max(yc - h / 2, 300), KIN_H - 380 - h));
+const kinAlignX = (al, w) => (al === 'l' ? KIN_MARGIN : al === 'r' ? KIN_W - KIN_MARGIN - w : (KIN_W - w) / 2);
+
+/** Place les mots d'un plan (largeurs en em) → [{x, y, em}] et le genre de plan (solo / ligne / pile). */
+export function kinShotLayout(widths, words, font, shot, nth, pos = 'centre', scale = 1) {
+  const cap = KIN_CAP[font] || 0.72;
+  const avail = KIN_W - 2 * KIN_MARGIN;
+  scale = Math.max(0.6, Math.min(1.6, Number(scale) || 1));
+  const yc = (KIN_CENTRE[pos] || KIN_CENTRE.centre) + KIN_SHIFT[nth % KIN_SHIFT.length];
+  const ix = shot.ix;
+  const row = (js, em, x0, y) => { let x = x0; return js.map((j) => { const o = { x: kr(x), y: kr(y), em: kr(em) }; x += (widths[j] + KIN_SP) * em; return o; }); };
+  const rowW = (js) => kinRowW(widths, js);
+  if (shot.n === 1) {  // seul : le mot en pleine largeur (plus grand s'il reste longtemps), ses petits mots au-dessus
+    const m = ix[ix.length - 1];
+    const kick = ix.slice(0, -1);
+    const em = Math.min(avail / Math.max(0.05, widths[m]), ((shot.t1 - shot.t0 >= 0.9 ? 680 : 520) * scale) / cap);
+    const mc = em * cap;
+    const mw = widths[m] * em;
+    const mx = kinAlignX('c', mw);
+    let kem = 0;
+    let kc = 0;
+    if (kick.length) { kem = Math.min(Math.max(70, 0.24 * mc) / cap, avail / Math.max(0.05, rowW(kick))); kc = kem * cap; }
+    const kg = kick.length ? Math.max(14, 0.12 * kc) + Math.max(0, ...kick.map((j) => kinDrop(words[j], kem))) : 0;
+    const top = kinTop(yc, kc + kg + mc);
+    const kx = Math.max(KIN_MARGIN, Math.min(mx, KIN_W - KIN_MARGIN - rowW(kick) * kem));
+    return { kind: 'solo', at: [...row(kick, kem, kx, top + kc), { x: kr(mx), y: kr(top + kc + kg + mc), em: kr(em) }] };
+  }
+  const al = ['c', 'l', 'r'][nth % 3];
+  const lem = kinLineEm(widths, ix, cap, scale);
+  if (shot.line || (lem * cap >= KIN_LINE_CAP && (nth % 2 === 0 || ix.length >= 4))) {  // phrase rapide : sur une ligne
+    const h = lem * cap;
+    return { kind: 'ligne', at: row(ix, lem, kinAlignX(al, rowW(ix) * lem), kinTop(yc, h) + h) };
+  }
+  let ems = ix.map((j) => Math.min(avail / Math.max(0.05, widths[j]), (420 * scale * (kinGlue(words[j]) ? 0.62 : 1)) / cap));
+  let caps = ems.map((e) => e * cap);
+  let gaps = caps.map((c, i) => Math.max(14, 0.1 * c) + kinDrop(words[ix[i]], ems[i]));
+  let tot = caps.reduce((a, b) => a + b, 0) + gaps.slice(0, -1).reduce((a, b) => a + b, 0);
+  const k = tot ? Math.min(1, 1300 / tot) : 1;
+  ems = ems.map((e) => e * k); caps = caps.map((c) => c * k); gaps = gaps.map((g) => g * k);
+  tot *= k;
+  let y = kinTop(yc, tot);
+  return { kind: 'pile', at: ix.map((j, i) => { y += caps[i]; const o = { x: kr(kinAlignX(al, widths[j] * ems[i])), y: kr(y), em: kr(ems[i]) }; y += gaps[i]; return o; }) };
+}
+
 /** Lignes → morceaux à dessiner [{t0, t1, w, x, y, em, col, alt, dx, split, sc, alpha}]. */
 export function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre', scale = 1, kase = 'upper', ink = 'blanc', accent = 'aucune', adapt = false, feats = null } = {}) {
   const H = adapt && feats && feats.length ? kinHits(feats) : [];
   const out = [];
+  let nth = 0;
   lines.forEach((x) => {
     const tk = kinTokens(x.t);
     if (!tk.length) return;
@@ -163,16 +256,24 @@ export function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre
     const times = tk.map((q) => every[q[1]]);
     const acc = KIN_ACCENTS[accent] ? kinAccentWord(raw) : -1;
     const e = Number(x.e);
-    const spans = words.map((_, j) => [j, times[j], layout === 'mot' && j + 1 < words.length ? times[j + 1] : e]);
     const widths = words.map(measure);
-    const lay = kinLayout(widths, words, font, layout, pos, scale);
-    for (const [j, t0, t1] of spans) {
+    const spans = [];
+    if (layout === 'mot') {
+      const lay = kinLayout(widths, words, font, layout, pos, scale);
+      words.forEach((_, j) => spans.push([j, times[j], j + 1 < words.length ? times[j + 1] : e, lay[j]]));
+    } else {
+      for (const shot of kinShots(words, times, e, (ix) => kinFitsLine(widths, ix, font, scale))) {
+        const lay = kinShotLayout(widths, words, font, shot, nth++, pos, scale);
+        shot.ix.forEach((j, i) => spans.push([j, Math.max(times[j], shot.t0), shot.t1, lay.at[i]]));
+      }
+    }
+    for (const [j, t0, t1, at] of spans) {
       if (t1 - t0 < 0.02) continue;
       const k0 = Math.floor(t0 * KIN_FPS + 1e-6);
       const k1 = Math.ceil(t1 * KIN_FPS - 1e-6);
       const onHit = H.some((h) => h[2] >= 1 && Math.abs(h[0] - k0) <= 2);  // mot pile sur un coup fort : couleur secondaire
       const [col, alt] = kinColors(ink, accent, j === acc || onHit);
-      const wpx = widths[j] * lay[j].em;
+      const wpx = widths[j] * at.em;
       let cur = null;
       for (let k = k0; k < Math.max(k0 + 1, k1); k++) {
         const st = kinReact(k, H);
@@ -181,7 +282,7 @@ export function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre
         const a = Math.max(t0, k / KIN_FPS);
         const b = Math.min(t1, (k + 1) / KIN_FPS);
         if (cur && cur.key === key) { cur.t1 = b; continue; }
-        cur = { key, t0: a, t1: b, w: words[j], x: lay[j].x, y: lay[j].y, em: lay[j].em, col, alt, dx, split: st.split, sc: st.sc, alpha: 1 };
+        cur = { key, t0: a, t1: b, w: words[j], x: at.x, y: at.y, em: at.em, col, alt, dx, split: st.split, sc: st.sc, alpha: 1 };
         out.push(cur);
       }
     }

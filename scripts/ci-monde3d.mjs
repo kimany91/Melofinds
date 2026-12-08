@@ -60,6 +60,7 @@ try {
   const pr = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json', file]).toString());
   res.duree = Number(pr.format?.duration);
   res.taille = pr.streams.filter((s) => s.codec_type === 'video').map((s) => `${s.width}x${s.height}`)[0];
+  res.son = pr.streams.some((s) => s.codec_type === 'audio');
   res.images = Number(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', file]).toString().trim());
   const a = gray(file, 1.5), b = gray(file, Math.max(2, res.duree - 1.5));
   res.lumiere = Math.round(a.reduce((s, v) => s + v, 0) / a.length);
@@ -70,6 +71,6 @@ try {
 }
 res.erreurs_page = errs.slice(0, 10);
 await browser.close();
-res.ok = Boolean(!res.err && res.duree >= 9.5 && res.duree <= 10.6 && res.taille === '1080x1920' && res.lumiere > 25 && res.mouvement > 4 && res.images >= 150 && !res.erreurs_page.length);
+res.ok = Boolean(!res.err && res.duree >= 9.5 && res.duree <= 10.6 && res.taille === '1080x1920' && res.lumiere > 25 && res.mouvement > 4 && res.images >= 280 && res.son && !res.erreurs_page.length);
 console.log(JSON.stringify(res, null, 1));
 process.exit(res.ok ? 0 : 1);

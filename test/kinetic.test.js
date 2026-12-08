@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { kinPlan, kinGlue, kinWordTimes, kinLayout, kinHits, kinTokens, kinJoinElided } from '../src/core/kinetic.js';
+import { kinPlan, kinGlue, kinWordTimes, kinLayout, kinHits, kinTokens, kinJoinElided, kinShots } from '../src/core/kinetic.js';
 
 const fx = JSON.parse(readFileSync(new URL('./fixtures/kinetic.json', import.meta.url), 'utf8'));
 const meas = (w) => { let s = 0; for (const ch of w) s += ch.codePointAt(0); return Math.round((0.42 * [...w].length + 0.03 * (s % 7)) * 1e4) / 1e4; };
@@ -53,4 +53,31 @@ test("élisions jamais coupées : « j' m'arrêterais » reste un seul mot", () 
   assert.equal(kinJoinElided("j' marrêterais là, c'est ça"), "j'marrêterais là, c'est ça");
   const p = kinPlan([{ t: "J' m'arrêterais pas", s: 0, e: 2 }], 'Anton', meas, { layout: 'empile' });
   assert.deepEqual(p.map((x) => x.w), ["J'M'ARRÊTERAIS", 'PAS']);
+});
+
+test('texte géant : plans selon le temps des mots (seul en pleine largeur, phrase sur une ligne, jamais pareil)', () => {
+  const lines = [
+    { t: 'rallume un pet', s: 0, e: 1, wo: [0, 0.2, 0.4] },  // « rallume » trop court seul → phrase sur une ligne
+    { t: 'vacances', s: 1, e: 2.2 },  // un mot qui dure : seul, en pleine largeur
+    { t: 'pour me consoler', s: 2.2, e: 3.6, wo: [0, 0.4, 0.55] },
+    { t: 'et j\'ai tout donné pour la street', s: 3.6, e: 5.6, wo: [0, 0.15, 0.35, 0.55, 0.9, 1.05, 1.2] },
+  ];
+  const p = kinPlan(lines, 'Anton', meas, { layout: 'empile' });
+  const at = (w) => p.find((q) => q.w === w);
+  const one = ['RALLUME', 'UN', 'PET'].map(at);
+  assert.ok(one.every((q) => q.y === one[0].y && q.em === one[0].em), 'même ligne');
+  assert.ok(one[0].x < one[1].x && one[1].x < one[2].x);
+  const v = at('VACANCES');
+  assert.ok(Math.abs(v.x + meas('VACANCES') * v.em - (1080 - 70)) < 1 && v.em > 250, 'pleine largeur');
+  const me = at('ME');
+  const cons = at('CONSOLER');
+  assert.ok(me.em < cons.em * 0.4 && me.y < cons.y, 'petit mot au-dessus du mot fort');
+  assert.ok(Math.abs(cons.x + meas('CONSOLER') * cons.em - 1010) < 1);
+  const ys = new Set(p.map((q) => Math.round(q.y)));
+  assert.ok(ys.size >= 5, 'des places différentes');
+  for (const q of p) {
+    assert.ok(q.x >= 69 && q.x + meas(q.w) * q.em <= 1011, `${q.w} dans l'écran`);
+    assert.ok(q.y - q.em * 0.86 >= 0 && q.y <= 1920);
+  }
+  assert.deepEqual(kinShots(['ÇA', 'VA'], [0, 0.1], 0.3).map((s) => s.ix), [[0, 1]]);
 });

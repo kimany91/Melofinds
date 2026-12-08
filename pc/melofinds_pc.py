@@ -285,7 +285,7 @@ def promotest(out):
         res["polices"] = {"ok": len(fonts), "sur": len(PM.FONT_FILES)}
         res["ok_polices"] = len(fonts) == len(PM.FONT_FILES)
         res["ok_gen"] = bool(len(shots[0]) == 36 * 64 * 3 and diff > 2 and (res["gen"]["duree"] or 0) >= 5.5)
-        # Texte géant qui suit le son (mots empilés, couleur secondaire, réactions aux beats)
+        # Texte géant qui suit le son (plans variés : mot seul en grand, phrase sur une ligne, mots empilés, couleur secondaire, réactions aux beats)
         kv = PM.render(bg, song, 0, 5, r["lines"], d / "promo-geant.mp4", "impact",
                        kin={"layout": "empile", "ink": "blanc", "accent": "rouge", "adapt": True})
         res["geant"] = {"bytes": kv.stat().st_size, "duree": PM.media_duration(kv)}
