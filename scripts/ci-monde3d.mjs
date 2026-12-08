@@ -20,7 +20,7 @@ const errs = [];
 page.on('pageerror', (e) => errs.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error' && !/fonts|favicon/.test(m.text())) errs.push(m.text().slice(0, 200)); });
 // images de la vidéo en petit (gris) : pour voir si ça bouge et si ce n'est pas noir
-const gray = (file, t) => execFileSync('ffmpeg', ['-loglevel', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', 'scale=18:32,format=gray', '-f', 'rawvideo', '-']);
+const gray = (file, t) => execFileSync('ffmpeg', ['-loglevel', 'error', '-i', file, '-ss', String(t), '-frames:v', '1', '-vf', 'scale=18:32,format=gray', '-f', 'rawvideo', '-']);
 try {
   await page.goto('http://127.0.0.1:8080/index.html#promo');
   await page.waitForSelector('#prEngine');
@@ -60,9 +60,10 @@ try {
   const pr = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json', file]).toString());
   res.duree = Number(pr.format?.duration);
   res.taille = pr.streams.filter((s) => s.codec_type === 'video').map((s) => `${s.width}x${s.height}`)[0];
-  const a = gray(file, 1.5), b = gray(file, 8);
+  res.images = Number(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', file]).toString().trim());
+  const a = gray(file, 1.5), b = gray(file, Math.max(2, res.duree - 1.5));
   res.lumiere = Math.round(a.reduce((s, v) => s + v, 0) / a.length);
-  res.mouvement = Math.round(a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length);
+  res.mouvement = b.length === a.length ? Math.round(a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length) : -1;
 } catch (e) {
   res.err = String(e.stack || e).slice(0, 1500);
   await page.screenshot({ path: join(D, 'echec.png'), fullPage: true }).catch(() => {});
