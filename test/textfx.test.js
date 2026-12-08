@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fxState, fxSeed, PROMO_FX } from '../src/core/textfx.js';
+import { fxState, fxSeed, fxWarp, PROMO_FX, PROMO_WARPS } from '../src/core/textfx.js';
 
 // Calculé par Melofinds PC (pc/mf_textfx.py) : l'aperçu du téléphone doit être image par image la vidéo du PC
 const cases = JSON.parse(readFileSync(new URL('./fixtures/textfx.json', import.meta.url)));
@@ -38,4 +38,25 @@ test('animations sobres : l’effet ne joue qu’à l’apparition, puis le text
     assert.ok(Math.abs(tr.dx) <= 2.5 && Math.abs(tr.rot) <= 0.4);
   }
   assert.ok(fxState('neon', 30, 3, 14, 99).glow === 1 && fxState('neon', 30, 3, 14, 99).alpha === 1);
+});
+
+// Calculé par Melofinds PC (mf_textfx.warp) : les déformations du site = celles de la vidéo du PC
+const warps = JSON.parse(readFileSync(new URL('./fixtures/warp.json', import.meta.url)));
+
+test('déformations du texte : identiques à Melofinds PC, image par image', () => {
+  assert.deepEqual(new Set(warps.map((c) => c.warp)), new Set(Object.keys(PROMO_WARPS)));
+  for (const c of warps) for (const [k, want] of c.frames) assert.deepEqual(fxWarp(c.warp, k, c.seed), want, `${c.warp} image ${k}`);
+});
+
+test('déformations : le texte est vraiment découpé (tranches qui glissent, colonnes étirées en pics)', () => {
+  assert.equal(fxWarp('aucune', 5, 1), null);
+  const tr = fxWarp('tranches', 0, 42);  // salve à l'apparition
+  assert.ok(tr.rows.length >= 2 && tr.rows[0][0] === 0 && tr.rows[tr.rows.length - 1][1] === 1);
+  assert.ok(tr.rows.some((r) => Math.abs(r[2]) >= 18));
+  const pics = fxWarp('pics', 10, 42).cols;
+  assert.equal(pics.length, 48);
+  assert.ok(Math.max(...pics.map((c) => c[2])) > 1.8 && Math.min(...pics.map((c) => c[2])) >= 1);  // de vrais pics, jamais écrasé
+  const a = fxWarp('onde', 0, 42).rows.map((r) => r[2]);
+  const b = fxWarp('onde', 6, 42).rows.map((r) => r[2]);
+  assert.notDeepEqual(a, b);  // l'onde avance
 });

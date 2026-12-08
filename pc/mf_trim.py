@@ -57,20 +57,46 @@ def clamp(start, end, total, which="start"):
     return {"start": s, "end": e, "dur": ms(e - s)}
 
 
-def shift_lines(lines, delta, dur):
+FLASH = 0.5  # s : une ligne affichée moins longtemps passe en coup de vent (illisible)
+
+
+def fit_lines(lines, dur, flash=FLASH):
+    """Paroles datées depuis le début d'un extrait de `dur` s (elles peuvent déborder avant 0 ou après la fin)
+    → ramenées dans l'extrait sans « flash » aux bords : une ligne coupée par le début ou par la fin de
+    l'extrait qui resterait moins de `flash` s à l'écran est retirée. À la fin, la ligne d'avant reste
+    alors jusqu'au bout (au lieu de laisser passer la suivante en un éclair au moment du cut)."""
+    rows = sorted((dict(x) for x in lines or [] if isinstance(x, dict) and x.get("s") is not None), key=lambda x: float(x["s"]))
+    out, plain = [], []
+    for ln in rows:
+        s0 = float(ln["s"])
+        e0 = float(ln["e"]) if ln.get("e") is not None else s0 + 1
+        if e0 <= 0.05 or s0 >= dur - 0.05:
+            continue
+        o = {**ln, "s": ms(max(0.0, s0)), "e": ms(min(dur, e0))}
+        plain.append(o)
+        if o["e"] - o["s"] < flash and (s0 < 0 or e0 >= dur - 0.01):
+            if s0 >= 0 and out and out[-1]["e"] >= s0 - 0.05:
+                out[-1]["e"] = ms(dur)
+            continue
+        out.append(o)
+    return out if out or not plain else plain
+
+
+def shift_lines(lines, delta, dur, fit=False):
     """Les paroles sont datées depuis le début de l'extrait : le début avance de `delta` s → elles reculent
-    d'autant ; celles qui sortent de l'extrait (durée `dur`) sont retirées."""
+    d'autant ; celles qui sortent de l'extrait (durée `dur`) sont retirées. fit : lignes de sous-titres
+    (pas de ligne qui flashe au début ou à la fin, voir fit_lines)."""
     out = []
     for ln in lines or []:
         s = ms(ln["s"] - delta)
         e = ms((ln.get("e") if ln.get("e") is not None else ln["s"] + 1) - delta)
         if e <= 0.05 or s >= dur - 0.05:
             continue
-        o = {**ln, "s": max(0.0, s), "e": min(dur, e)}
+        o = {**ln, "s": s if fit else max(0.0, s), "e": e if fit else min(dur, e)}
         if s < 0 and isinstance(ln.get("wo"), list):  # ligne coupée au début : ses mots gardent leur vrai moment
             o["wo"] = [ms(max(0.0, x + s)) for x in ln["wo"]]
         out.append(o)
-    return out
+    return fit_lines(out, dur) if fit else out
 
 
 def peaks(samples, sr, a, b, bins):

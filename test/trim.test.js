@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { trimFmt, trimParse, trimClamp, trimShiftLines, trimPeaks, TRIM_MAX } from '../src/core/trim.js';
+import { trimFmt, trimParse, trimClamp, trimShiftLines, trimFitLines, trimPeaks, TRIM_MAX } from '../src/core/trim.js';
 
 const fx = JSON.parse(readFileSync(new URL('./fixtures/trim.json', import.meta.url), 'utf8'));
 
@@ -51,4 +51,16 @@ test('extrait : même calcul que Melofinds PC', () => {
 test('extrait déplacé : une ligne coupée au début garde le vrai moment de ses mots (texte géant)', () => {
   const [l] = trimShiftLines([{ t: 'a b c', s: 1, e: 3, wo: [0, 0.5, 1.2] }], 1.4, 10);
   assert.deepEqual([l.s, l.wo], [0, [0, 0.1, 0.8]]);  // mots à 1,5 s et 2,2 s → 0,1 s et 0,8 s du nouvel extrait
+});
+
+test('extrait coupé : la ligne d\'après ne passe jamais en un éclair au cut', () => {
+  const L = [{ t: 'a', s: 0.2, e: 2.3 }, { t: 'b', s: 2.3, e: 3.4 }, { t: 'c', s: 3.4, e: 4.5 }];
+  // fin à 3,6 s : « c » n'aurait que 0,2 s → retirée, « b » reste jusqu'au cut
+  assert.deepEqual(trimShiftLines(L, 0, 3.6, true), [{ t: 'a', s: 0.2, e: 2.3 }, { t: 'b', s: 2.3, e: 3.6 }]);
+  // début avancé : « a » coupée au début, il ne resterait que 0,3 s → retirée aussi
+  assert.deepEqual(trimShiftLines(L, 2.0, 2.4, true), [{ t: 'b', s: 0.3, e: 1.4 }, { t: 'c', s: 1.4, e: 2.4 }]);
+  // assez de temps (0,6 s) : gardée
+  assert.equal(trimFitLines(L, 4.0).length, 3);
+  // extrait minuscule : on garde quand même quelque chose
+  assert.equal(trimFitLines([{ t: 'x', s: 0, e: 3 }], 0.3).length, 1);
 });

@@ -98,3 +98,60 @@ def frames(fx, d, n, seed):
         else:
             out.append([k, k + 1, s])
     return [tuple(x) for x in out]
+
+
+# ---------------------------------------------------------------------------
+# Déformations : le texte lui-même est découpé et déformé (pas un filtre posé dessus).
+# Le bloc de texte est coupé en bandes horizontales (« rows » : chaque bande glisse de dx px) ou en
+# colonnes (« cols » : chaque colonne est étirée en hauteur de ky, autour du point d'accroche du texte). u = position dans le bloc (0 → 1) : chaque appareil
+# place les bandes sur son propre bloc. Change 15 fois / s ; mêmes « hasards » partout.
+WARPS = {"aucune": "Aucune", "tranches": "Tranches", "onde": "Onde", "pics": "Pics", "vague": "Vague"}
+WARP_STEP = 2  # images
+
+
+def _cuts(n):
+    return [i / n for i in range(n + 1)]
+
+
+def warp(kind, k, seed):
+    """Déformation de l'image k (0 = apparition) : None (texte intact) ou
+    {"rows": [[u0, u1, dx]]} ou {"cols": [[u0, u1, ky]], "pin": "mid" | "top"}."""
+    if kind not in WARPS or kind == "aucune":
+        return None
+    j = k // WARP_STEP
+    t = j * WARP_STEP / FPS
+    if kind == "tranches":  # glitch : le texte se déchire en tranches qui glissent, par salves
+        if j >= 3 and rnd(seed, 7000 + j // 2) >= 0.3:
+            return None
+        n = 4 + int(rnd(seed, 7100 + j) * 5)
+        cuts = sorted(rnd(seed, 7200 + j * 16 + i) for i in range(n - 1))
+        cuts = [0.0] + [c for c in cuts] + [1.0]
+        rows = []
+        for i in range(len(cuts) - 1):
+            if cuts[i + 1] - cuts[i] < 0.02:
+                continue
+            r = rnd(seed, 7400 + j * 16 + i)
+            dx = 0.0 if r < 0.4 else (1 if r < 0.7 else -1) * (18 + 80 * rnd(seed, 7600 + j * 16 + i))
+            rows.append([_r(cuts[i]), _r(cuts[i + 1]), _r(dx)])
+        if rows:
+            rows[-1][1] = 1.0
+        return {"rows": rows}
+    if kind == "onde":  # le texte ondule : chaque bande glisse sur une vague qui monte
+        n = 20
+        c = _cuts(n)
+        return {"rows": [[_r(c[i]), _r(c[i + 1]), _r(16 * math.sin(2 * math.pi * (1.3 * (c[i] + c[i + 1]) / 2 - 1.4 * t)))] for i in range(n)]}
+    n = 48
+    c = _cuts(n)
+    mids = [(c[i] + c[i + 1]) / 2 for i in range(n)]
+    if kind == "pics":  # les lettres s'étirent en pics qui jaillissent et filent le long de la ligne
+        p = (0.1 + 0.8 * rnd(seed, 1) + t * 0.75) % 1.0
+        spikes = [(p, 1.2, 0.022)]
+        w = j // 3
+        fade = 1 - (j % 3) / 3 * 0.6
+        for i in range(3):
+            spikes.append((rnd(seed, 900 + w * 8 + i), (0.35 + 0.75 * rnd(seed, 1000 + w * 8 + i)) * fade, 0.012 + 0.02 * rnd(seed, 1100 + w * 8 + i)))
+        ky = [min(2.6, 1 + sum(h * math.exp(-abs(u - q) / wd) for q, h, wd in spikes)) for u in mids]
+        return {"cols": [[_r(c[i]), _r(c[i + 1]), _r(round(ky[i] * 50) / 50)] for i in range(n)], "pin": "mid"}
+    # vague : les lettres grandissent et rétrécissent en vague, comme une onde sonore
+    return {"cols": [[_r(c[i]), _r(c[i + 1]), _r(round((1 + 0.3 * math.sin(2 * math.pi * (1.2 * mids[i] - 1.3 * t))) * 50) / 50)]
+                     for i in range(n)], "pin": "mid"}

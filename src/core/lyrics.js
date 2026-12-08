@@ -3,6 +3,8 @@
 // ligne, durées régulières, jamais un petit mot seul en fin de ligne) ; paroles collées alignées
 // sur les mots entendus (chaque mot de ton texte prend le moment où tu le dis).
 
+import { trimFitLines } from './trim.js';
+
 export const LYRIC_GLUE = new Set(`le la les l' un une des du de d' au aux à a en dans sur sous pour par avec sans chez vers entre et ou mais donc
 ni car que qu' qui quoi dont où je j' tu il elle on nous vous ils elles me m' te t' se s' ne n' mon ma mes ton ta tes son sa ses
 notre nos votre vos leur leurs ce c' cet cette ces y si comme quand plus très trop pas the a an to of and or but in on at for
@@ -68,10 +70,10 @@ function lyrCutScore(a, b) {
 
 // meilleur découpage d'un passage (programmation dynamique) : jamais de ligne qui flashe si on peut
 // l'éviter, coupures sur respirations / ponctuation / backs / mots appuyés, jamais après un petit mot
-function lyrSplit(ph, m) {
+function lyrSplit(ph, m, lastEnd = null) {
   const n = ph.length;
   if (!n) return [];
-  const tail = ph[n - 1].s + Math.max(lyrSay(ph[n - 1]), 0.25) + 0.3;
+  const tail = lastEnd ?? ph[n - 1].s + Math.max(lyrSay(ph[n - 1]), 0.25) + 0.3;
   const ends = ph.map((w, i) => (i + 1 < n ? ph[i + 1].s : tail));
   const cut = [0];
   const gchg = [0];
@@ -118,11 +120,13 @@ function lyrSplit(ph, m) {
 const lyrR2 = (x) => Math.round(x * 100) / 100;
 
 /** Mots datés [{w, s, e, g}] → lignes [{t, s, e}] (pas de trou sauf vrai silence > hold s). */
-export function linesFromWords(words, mode = 'court', hold = 1.2) {
+// end : fin de l'extrait (s) : la dernière ligne s'arrête au cut ; une ligne qui commencerait juste avant
+// le cut (elle flasherait) n'est pas affichée, celle d'avant reste jusqu'au bout
+export function linesFromWords(words, mode = 'court', hold = 1.2, end = null) {
   const m = LYRIC_MODES[mode] || LYRIC_MODES.court;
   const groups = [];
-  for (const ph of lyrBlocks(words.filter((w) => w.w), hold)) groups.push(...lyrSplit(ph, m));
-  return groups.map((g, k) => {
+  for (const ph of lyrBlocks(words.filter((w) => w.w && (end == null || w.s < end)), hold)) groups.push(...lyrSplit(ph, m));
+  const out = groups.map((g, k) => {
     const s = g[0].s;
     const last = g[g.length - 1].s + Math.max(lyrSay(g[g.length - 1]), 0.25);
     const nxt = k + 1 < groups.length ? groups[k + 1][0].s : null;
@@ -130,6 +134,7 @@ export function linesFromWords(words, mode = 'court', hold = 1.2) {
     const t = g.map((x) => x.w).join(' ').replace(/\s+/g, ' ').trim().replace(/[,;:.…]+$/, '');
     return { t, s: lyrR2(s), e: lyrR2(Math.max(e, s + 0.3)), wo: g.map((x) => lyrR2(Math.max(0, x.s - s))) };  // moment de chaque mot (texte géant)
   });
+  return end != null ? trimFitLines(out, end) : out;
 }
 
 // ---------- paroles collées

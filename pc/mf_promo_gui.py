@@ -79,7 +79,8 @@ def build(ctx):
     st = {"projects": None, "q": "", "more": False, "audio": None, "title": "", "label": "", "voice": True, "dur_total": 0.0,
           "vocals": None, "vocals_auto": False, "start": 0.0, "dur": 20, "wave": None, "trim": {"edge": "start", "step": 0.01, "loupe": 4, "loop": False}, "listen": None,
           "lines": [], "words": [], "mode": cfg0.get("promo_mode", "court"), "quality": cfg0.get("promo_quality", PM.QUALITY), "visuals": None, "bg": None, "style": cfg0.get("promo_style", "impact") if cfg0.get("promo_style") in PM.STYLES else "impact",
-          "fx": cfg0.get("promo_fx", "pop") if cfg0.get("promo_fx") in TFX.FX else "pop", "kin": PM.clean_kin(cfg0.get("promo_kin")), "kplan": None,
+          "fx": cfg0.get("promo_fx", "pop") if cfg0.get("promo_fx") in TFX.FX else "pop",
+          "warp": cfg0.get("promo_warp") if cfg0.get("promo_warp") in TFX.WARPS else "aucune", "kin": PM.clean_kin(cfg0.get("promo_kin")), "kplan": None,
           "pos": cfg0.get("promo_pos", "centre"), "scale": float(cfg0.get("promo_scale", 1.0) or 1.0), "busy": None, "result": None,
           "ig_url": None, "accounts": list(cfg0.get("promo_accounts") or PM.ACCOUNTS), "tags": cfg0.get("promo_tags", DEFAULT_TAGS),
           "keep": cfg0.get("promo_keep_tags", True), "frame": None, "playing": False, "cur": -1, "thumbs": {}, "fonts": False,
@@ -560,7 +561,7 @@ def build(ctx):
         frm = frm or {"start": st["start"], "lines": st["lines"], "words": st["words"]}
         delta = r["start"] - frm["start"]
         st["start"], st["dur"] = r["start"], r["dur"]
-        st["lines"] = TR.shift_lines(frm["lines"], delta, r["dur"])
+        st["lines"] = TR.shift_lines(frm["lines"], delta, r["dur"], fit=True)
         st["words"] = TR.shift_lines(frm["words"], delta, r["dur"])
         st["result"] = None
         trim_text()
@@ -977,7 +978,7 @@ def build(ctx):
         words, vocals, start, dur = st["words"], st["vocals"], st["start"], st["dur"]
 
         def cut():
-            lines = PM.lines_from_words(words, mode)
+            lines = PM.lines_from_words(words, mode, end=dur)
             return PM.snap_to_voice(lines, vocals, start, dur) if vocals else lines
         bg(cut, lambda lines: (st.update(lines=norm_lines(lines, st["dur"]), result=None, cur=-1), render_all()))
 
@@ -1329,6 +1330,11 @@ def build(ctx):
         render_style()
         draw_sub()
 
+    def set_warp(k):
+        st.update(warp=k, result=None)
+        save_cfg(promo_warp=k)
+        render_style()
+
     def set_fx(k):
         st.update(fx=k, result=None)
         save_cfg(promo_fx=k)
@@ -1348,16 +1354,17 @@ def build(ctx):
         clear(s_sty)
         label(s_sty, "Police", 9, MUTED).pack(anchor="w")
         for cat in PM.STYLE_CATS:
-            row = tk.Frame(s_sty, bg=PANEL)
-            row.pack(anchor="w", pady=(4, 0), fill="x")
-            label(row, cat, 9, FAINT, bold=True).pack(side="left", padx=(0, 8))
-            row.winfo_children()[-1].configure(width=9, anchor="w")
+            label(s_sty, cat, 9, FAINT, bold=True).pack(anchor="w", pady=(6, 2))
+            grid = tk.Frame(s_sty, bg=PANEL)  # beaucoup de polices par famille : rangées de 4
+            grid.pack(anchor="w")
+            n = 0
             for k, v in PM.STYLES.items():
                 if v["cat"] != cat:
                     continue
-                c = chip(row, v["label"], lambda k=k: set_style(k), on=st["style"] == k)
+                c = chip(grid, v["label"], lambda k=k: set_style(k), on=st["style"] == k)
                 c.configure(font=font_for(14, k))  # chaque police écrite dans sa police
-                c.pack(side="left", padx=(0, 4))
+                c.grid(row=n // 4, column=n % 4, padx=(0, 4), pady=(0, 4), sticky="we")
+                n += 1
         label(s_sty, "Mise en page", 9, MUTED).pack(anchor="w", pady=(10, 0))
         rk = tk.Frame(s_sty, bg=PANEL)
         rk.pack(anchor="w", pady=(4, 0))
@@ -1386,6 +1393,11 @@ def build(ctx):
             fr.pack(anchor="w", pady=(4, 0))
             for n, (k, lab) in enumerate(TFX.FX.items()):
                 chip(fr, lab, lambda k=k: set_fx(k), on=st["fx"] == k).grid(row=n // 5, column=n % 5, padx=(0, 4), pady=(0, 4), sticky="we")
+            label(s_sty, "Déformation du texte (dans la vidéo)", 9, MUTED).pack(anchor="w", pady=(6, 0))
+            fw = tk.Frame(s_sty, bg=PANEL)
+            fw.pack(anchor="w", pady=(4, 0))
+            for n, (k, lab) in enumerate(TFX.WARPS.items()):
+                chip(fw, lab, lambda k=k: set_warp(k), on=st["warp"] == k).grid(row=0, column=n, padx=(0, 4), pady=(0, 4), sticky="we")
         r1 = tk.Frame(s_sty, bg=PANEL)
         r1.pack(anchor="w", pady=(6, 0))
         label(r1, "Place", 9, MUTED).pack(side="left", padx=(0, 8))
@@ -1412,7 +1424,7 @@ def build(ctx):
         stop_play()
         audio, bgv = st["audio"], (PM.visuals_dir() / st["bg"]["file"]) if st["bg"] else None
         gen = dict(st["gen"]) if st["gen"] else None
-        fx = st["fx"]
+        fx, warp = st["fx"], st["warp"]
         kin = dict(st["kin"])
         args = (st["start"], st["dur"], lines, PM.out_name(st["title"] or audio.stem), st["style"], st["pos"], st["scale"])
         vis = dict(st["vis"])
@@ -1428,7 +1440,8 @@ def build(ctx):
                     pass
             render_out()
             ctx.toast("Vidéo prête : dans le dossier Promo de tes projets")
-        bg(lambda: PM.render(bgv, audio, args[0], args[1], args[2], args[3], args[4], args[5], args[6], progress, visual=vis, gen=gen, fx=fx, kin=kin), done,
+        bg(lambda: PM.render(bgv, audio, args[0], args[1], args[2], args[3], args[4], args[5], args[6], progress, visual=vis, gen=gen, fx=fx, kin=kin,
+                            warp=warp), done,
            busy="Création de la vidéo…")
 
     def render_out():
@@ -1490,7 +1503,7 @@ def build(ctx):
         return {"audio": str(st["audio"] or ""), "title": st["title"], "label": st["label"], "voice": st["voice"],
                 "vocals": str(st["vocals"] or "") if st["vocals"] and not st.get("vocals_auto") else "",
                 "start": st["start"], "dur": st["dur"], "lines": st["lines"], "words": st["words"], "text": st["text"],
-                "style": st["style"], "fx": st["fx"], "kin": st["kin"], "pos": st["pos"], "scale": st["scale"],
+                "style": st["style"], "fx": st["fx"], "warp": st["warp"], "kin": st["kin"], "pos": st["pos"], "scale": st["scale"],
                 "mode": st["mode"], "quality": st["quality"], "tags": st["tags"],
                 "bg": st["bg"], "gen": st["gen"], "vis": st["vis"]}
 
@@ -1571,7 +1584,7 @@ def build(ctx):
                 miss.append("le son")
             st.update(audio=None, wave=None, dur_total=0.0, vocals=None, vocals_auto=False)
         st.update(start=d["start"], dur=d["dur"], lines=[dict(x) for x in d["lines"]], words=[dict(x) for x in d["words"]],
-                  text=d["text"], style=d["style"], fx=d["fx"], kin=dict(d["kin"]), pos=d["pos"], scale=d["scale"],
+                  text=d["text"], style=d["style"], fx=d["fx"], warp=d["warp"], kin=dict(d["kin"]), pos=d["pos"], scale=d["scale"],
                   mode=d["mode"], quality=d["quality"], tags=d["tags"] or st["tags"], result=None, cur=-1, kplan=None)
         if d["vocals"] and Path(d["vocals"]).is_file():
             st.update(vocals=Path(d["vocals"]), vocals_auto=False)

@@ -165,3 +165,14 @@ test('paroles collées : une back pas entendue arrive après la phrase, pas coll
   assert.equal(at('(ouais)'), 6.54);  // chantée vers 6,9 s (avant : 6,22 s)
   assert.ok(at('matin)') < 5 && at('Elle') === 5 && at('Tous') === 7.5);  // le reste ne bouge pas
 });
+
+test('fin de l\'extrait : pas de ligne qui flashe au cut, la ligne d\'avant reste jusqu\'au bout', () => {
+  const W = (t, s) => t.split(' ').map((w, i) => ({ w, s: Math.round((s + i * 0.22) * 100) / 100, e: Math.round((s + i * 0.22 + 0.2) * 100) / 100, g: 0 }));
+  const words = [...W('je roule la nuit dans la ville', 0.5), ...W('personne me connait', 2.3), ...W('mais demain ils sauront', 3.4)];
+  const cut = linesFromWords(words, 'court', 1.2, 3.55);
+  assert.deepEqual(cut.map((l) => l.t), ['je roule la nuit', 'dans la ville', 'personne me connait']);
+  assert.equal(cut[cut.length - 1].e, 3.55);
+  const loin = linesFromWords(words, 'court', 1.2, 4.2);
+  assert.equal(loin[loin.length - 1].t, 'mais demain ils sauront');
+  assert.equal(loin[loin.length - 1].e, 4.2);
+});

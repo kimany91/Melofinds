@@ -16,6 +16,7 @@ import binascii
 import difflib
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -57,11 +58,11 @@ ACCOUNTS = ["otisaltaiexp", "godhandusa", "psxsht", "violetnmarlowne"]
 
 W, H = 1080, 1920
 # Styles des sous-titres : polices libres (OFL, Google Fonts), rangées par ambiance
-def _st(label, cat, font, size, outline=6, shadow=2, case="upper", spacing=0, file=None, wght=None):
+def _st(label, cat, font, size, outline=6, shadow=2, case="upper", spacing=0, file=None, wght=None, sys=None):
     # "sys" : nom de la police une fois installée (graisse 800 : nom propre à cette graisse, pour l'incrustation)
     return {"label": label, "cat": cat, "font": font, "size": size, "outline": outline, "shadow": shadow, "case": case,
             "spacing": spacing, "file": file or font.replace(" ", "") + ".ttf", "wght": wght,
-            "sys": f"{font} ExtraBold" if wght == 800 else font}
+            "sys": sys or (f"{font} ExtraBold" if wght == 800 else font)}
 
 
 STYLES = {
@@ -90,10 +91,63 @@ STYLES = {
     "neon": _st("Néon", "Futur", "Monoton", 64, 4, 0),
     "y2k": _st("Y2K", "Futur", "Audiowide", 68, 6, 2),
     "relief": _st("Relief", "Futur", "Bungee Shade", 62, 3, 0),
+    # nouvelles polices (1.46)
+    "stade": _st("Stade", "Rap", "Staatliches", 109, 6, 2),
+    "conde": _st("Condensé", "Rap", "League Gothic", 112, 7, 3),
+    "slab": _st("Slab", "Rap", "Alfa Slab One", 62, 6, 2),
+    "passion": _st("Passion", "Rap", "Passion One", 102, 6, 2),
+    "russe": _st("Russo", "Rap", "Russo One", 69, 6, 2),
+    "titan": _st("Titan", "Rap", "Titan One", 73, 6, 2),
+    "bowlby": _st("Bowlby", "Rap", "Bowlby One SC", 64, 6, 2),
+    "oswald": _st("Oswald", "Rap", "Oswald", 90, 7, 3, wght=700),
+    "teko": _st("Teko", "Rap", "Teko", 97, 6, 2, wght=700),
+    "mono": _st("Mono", "Rap", "Rubik Mono One", 47, 6, 2),
+    "pochoir": _st("Pochoir", "Rap", "Big Shoulders Stencil Display", 100, 6, 2, wght=900, sys="Big Shoulders Stencil Display Black"),
+    "comics": _st("Comics", "Graffiti", "Bangers", 112, 6, 3),
+    "brush": _st("Pinceau", "Graffiti", "Knewave", 79, 6, 2),
+    "feutre": _st("Feutre", "Graffiti", "Rock Salt", 66, 5, 2, case=""),
+    "flaques": _st("Flaques", "Graffiti", "Rubik Puddles", 69, 5, 2),
+    "doigts": _st("Doigts", "Graffiti", "Finger Paint", 69, 6, 2),
+    "tagfin": _st("Tag fin", "Graffiti", "Sedgwick Ave", 100, 6, 2, case=""),
+    "laque": _st("Laque", "Graffiti", "Lacquer", 76, 6, 2),
+    "bit8": _st("8-bit", "Arcade", "Pixelify Sans", 77, 6, 0, wght=700),
+    "maillot": _st("Maillot", "Arcade", "Jersey 10", 112, 6, 0),
+    "tiny": _st("Mini", "Arcade", "Tiny5", 78, 6, 0),
+    "micro": _st("Micro", "Arcade", "Micro 5", 112, 6, 0),
+    "inline": _st("Inline", "Arcade", "Bungee Inline", 65, 6, 2),
+    "glitchpop": _st("Glitch pop", "Glitch", "Rubik Glitch Pop", 69, 5, 2),
+    "use": _st("Usé", "Glitch", "Rubik Distressed", 69, 5, 2),
+    "brule": _st("Brûlé", "Glitch", "Rubik Burned", 69, 5, 2),
+    "laby": _st("Labyrinthe", "Glitch", "Rubik Maze", 69, 5, 2),
+    "microbe": _st("Microbe", "Glitch", "Rubik Microbe", 69, 5, 2),
+    "vinyle": _st("Vinyle", "Glitch", "Rubik Vinyl", 69, 5, 2),
+    "bug": _st("Bug", "Glitch", "Monofett", 81, 6, 2),
+    "germania": _st("Germania", "Gothique", "Germania One", 110, 6, 2, case=""),
+    "medieval": _st("Médiéval", "Gothique", "MedievalSharp", 94, 6, 2, case=""),
+    "jacquard": _st("Jacquard", "Gothique", "Jacquard 24", 112, 6, 2, case=""),
+    "fruktur": _st("Fruktur", "Gothique", "Fruktur", 96, 6, 2, case=""),
+    "zombie": _st("Zombie", "Rock", "Eater", 70, 5, 2),
+    "boucher": _st("Boucher", "Rock", "Butcherman", 86, 5, 2),
+    "western": _st("Western", "Rock", "Rye", 65, 6, 2),
+    "frijole": _st("Frijole", "Rock", "Frijole", 48, 5, 2),
+    "bete": _st("Bête", "Rock", "Rubik Beastly", 69, 5, 2),
+    "epice": _st("Épicé", "Rock", "Spicy Rice", 87, 6, 2),
+    "ranch": _st("Ranch", "Rock", "Ranchers", 97, 6, 2),
+    "zen": _st("Zen", "Futur", "Zen Dots", 52, 6, 2),
+    "mur": _st("Mur", "Futur", "Wallpoet", 58, 6, 2),
+    "michroma": _st("Michroma", "Futur", "Michroma", 51, 6, 2),
+    "islande": _st("Islande", "Futur", "Iceland", 89, 6, 2),
+    "aldrich": _st("Aldrich", "Futur", "Aldrich", 67, 6, 2),
+    "quantico": _st("Quantico", "Futur", "Quantico", 75, 6, 2, wght=700),
+    "chakra": _st("Chakra", "Futur", "Chakra Petch", 73, 6, 2, wght=700),
+    "major": _st("Major", "Futur", "Major Mono Display", 54, 6, 2, case="lower"),
+    "contour": _st("Contour", "Futur", "Bungee Outline", 65, 3, 0),
+    "vitesse": _st("Vitesse", "Futur", "Faster One", 64, 5, 2),
 }
 # taille réelle des lettres : l'incrustation (libass, comme Windows) fait tenir « Fontsize » dans
 # winAscent + winDescent de la police ; em = ce rapport (mesuré) → taille CSS / Tk = size / em
-FONT_EM = {'Anton': 1.733, 'Bebas Neue': 1.3, 'Archivo Black': 1.347, 'Black Ops One': 1.426, 'Permanent Marker': 1.427, 'Rubik Spray Paint': 1.414, 'Sedgwick Ave Display': 3.106, 'Rubik Wet Paint': 1.414, 'Silkscreen': 1.25, 'Press Start 2P': 1.374, 'VT323': 1.28, 'Bungee': 2.574, 'Rubik Glitch': 1.414, 'Rubik Dirt': 1.414, 'UnifrakturMaguntia': 1.035, 'Pirata One': 1.285, 'Grenze Gotisch': 1.491, 'Metal Mania': 1.238, 'New Rocker': 1.229, 'Creepster': 1.169, 'Nosifer': 1.74, 'Orbitron': 1.254, 'Monoton': 1.557, 'Audiowide': 1.275, 'Bungee Shade': 2.574}
+FONT_EM = {'Anton': 1.733, 'Bebas Neue': 1.3, 'Archivo Black': 1.347, 'Black Ops One': 1.426, 'Permanent Marker': 1.427, 'Rubik Spray Paint': 1.414, 'Sedgwick Ave Display': 3.106, 'Rubik Wet Paint': 1.414, 'Silkscreen': 1.25, 'Press Start 2P': 1.374, 'VT323': 1.28, 'Bungee': 2.574, 'Rubik Glitch': 1.414, 'Rubik Dirt': 1.414, 'UnifrakturMaguntia': 1.035, 'Pirata One': 1.285, 'Grenze Gotisch': 1.491, 'Metal Mania': 1.238, 'New Rocker': 1.229, 'Creepster': 1.169, 'Nosifer': 1.74, 'Orbitron': 1.254, 'Monoton': 1.557, 'Audiowide': 1.275, 'Bungee Shade': 2.574,
+          'Staatliches': 1.312, 'League Gothic': 1.302, 'Alfa Slab One': 1.565, 'Passion One': 1.101, 'Russo One': 1.205, 'Titan One': 1.145, 'Bowlby One SC': 1.525, 'Oswald': 1.702, 'Teko': 1.433, 'Rubik Mono One': 1.238, 'Big Shoulders Stencil Display': 1.672, 'Bangers': 1.757, 'Knewave': 1.554, 'Rock Salt': 2.354, 'Rubik Puddles': 1.414, 'Finger Paint': 1.474, 'Sedgwick Ave': 3.106, 'Lacquer': 1.707, 'Pixelify Sans': 1.211, 'Jersey 10': 1.075, 'Tiny5': 2.0, 'Micro 5': 1.097, 'Bungee Inline': 2.574, 'Rubik Glitch Pop': 1.306, 'Rubik Distressed': 1.414, 'Rubik Burned': 1.414, 'Rubik Maze': 1.414, 'Rubik Microbe': 1.414, 'Rubik Vinyl': 1.414, 'Monofett': 1.131, 'Germania One': 1.161, 'MedievalSharp': 1.13, 'Jacquard 24': 1.374, 'Fruktur': 1.604, 'Eater': 1.864, 'Butcherman': 1.935, 'Rye': 1.25, 'Frijole': 1.379, 'Rubik Beastly': 1.414, 'Spicy Rice': 1.379, 'Ranchers': 1.25, 'Zen Dots': 1.26, 'Wallpoet': 1.002, 'Michroma': 1.766, 'Iceland': 0.97, 'Aldrich': 1.2, 'Quantico': 1.43, 'Chakra Petch': 1.814, 'Major Mono Display': 1.375, 'Bungee Outline': 2.574, 'Faster One': 1.371}
 for _v in STYLES.values():  # « size » donné en taille de lettre (px sur 1080) → taille pour l'incrustation
     _v["em"] = FONT_EM.get(_v["font"], 1.3)
     _v["px"], _v["size"] = _v["size"], round(_v["size"] * _v["em"])
@@ -524,13 +578,15 @@ def _split(ph, m, last_end=None):
     return [ph[a:b] for a, b in reversed(cuts)]
 
 
-def lines_from_words(words, mode="court", hold=1.2):
+def lines_from_words(words, mode="court", hold=1.2, end=None):
     """Mots datés → lignes de sous-titres lisibles : chaque ligne reste à l'écran jusqu'à la suivante
     (pas de trou), sauf vrai silence (> hold s : elle part 0,3 s après le dernier mot), et assez
-    longtemps pour être lue (pas d'effet « accéléré »)."""
+    longtemps pour être lue (pas d'effet « accéléré »). end : fin de l'extrait (s) : la dernière ligne
+    s'arrête au cut ; une ligne qui commencerait juste avant le cut (elle flasherait) n'est pas affichée,
+    celle d'avant reste jusqu'au bout."""
     m = MODES.get(mode) or MODES["court"]
     groups = []
-    for ph in _blocks([w for w in words if w.get("w")], hold):
+    for ph in _blocks([w for w in words if w.get("w") and (end is None or w["s"] < end)], hold):
         groups += _split(ph, m)
     out = []
     for k, g in enumerate(groups):
@@ -542,6 +598,9 @@ def lines_from_words(words, mode="court", hold=1.2):
         text = re.sub(r"[,;:.…]+$", "", text)
         out.append({"t": text, "s": round(s, 2), "e": round(max(e, s + 0.3), 2),
                     "wo": [round(max(0.0, x["s"] - s), 2) for x in g]})  # moment de chaque mot (texte géant)
+    if end is not None:
+        import mf_trim as TR
+        out = TR.fit_lines(out, end)
     return out
 
 
@@ -989,9 +1048,9 @@ def clean_lines(lines, dur=None):
     out.sort(key=lambda x: x["s"])
     for i in range(len(out) - 1):
         out[i]["e"] = min(out[i]["e"], out[i + 1]["s"])
-    if dur:
-        for x in out:
-            x["e"] = min(x["e"], dur)
+    if dur:  # extrait coupé : pas de ligne qui passe en un éclair au début ou au cut de la fin
+        import mf_trim as TR
+        out = TR.fit_lines(out, dur)
     return out[:400]
 
 
@@ -1119,7 +1178,7 @@ def transcribe(audio, start=0.0, dur=None, vocals=None, progress=None, lang="fr"
         if how != "mix" and snap:  # voix seule : chaque mot recalé sur l'attaque réelle de la voix
             say("Calage des mots sur ta voix…", None)
             words = snap_words(words, voice, off + pad, dur, env=env)
-    lines = lines_from_words(words, mode)
+    lines = lines_from_words(words, mode, end=dur)
     return {"words": words, "lines": lines, "dur": round(dur, 2), "dtw": dtw, "voice": how, "quality": quality, "aligned": aligned}
 
 
@@ -1242,16 +1301,78 @@ def _ass_alpha(a):
     return f"&H{max(0, min(255, int(round((1 - a) * 255)))):02X}&"
 
 
-def _fx_events(x, st, pos, size, fx, idx):
-    """Une ligne animée → événements ASS (un par état, au rythme des images : 30 / s)."""
+def _text_box(text, st, size, pos, fonts=None):
+    """Bloc de texte d'une ligne classique, autour de son point d'accroche (comme libass le pose) :
+    (gauche, droite, haut, bas) en px, haut / bas relatifs au point d'accroche."""
+    import mf_kinetic as K
+    measure = K.measurer(Path(fonts or fonts_dir()) / FONT_FILES.get(st["font"], ""))
+    em_px = size / st.get("em", 1.3)
+    width = measure(text) * em_px + st["spacing"] * max(0, len(text) - 1)
+    avail = W - 180
+    n = max(1, int(-(-width // avail)))
+    wmax = min(width, avail)
+    h = n * size
+    top = -h / 2 if pos not in ("bas", "haut") else (-h if pos == "bas" else 0.0)
+    return W / 2 - wmax / 2, W / 2 + wmax / 2, top, top + h
+
+
+def _warp_pieces(w, box, px, py, sy, pad):
+    """Morceaux d'une ligne déformée : [(clip, dx, dy, ky)] (clip en px écran ; ky : étirement en hauteur)."""
+    left, right, top, bottom = box
+    out = []
+    if "rows" in w:
+        y0, y1 = py + (top - pad) * sy, py + (bottom + pad) * sy
+        rows = []
+        for u0, u1, dx in w["rows"]:  # bandes voisines qui glissent pareil : un seul morceau
+            if rows and rows[-1][2] == dx:
+                rows[-1][1] = u1
+            else:
+                rows.append([u0, u1, dx])
+        for i, (u0, u1, dx) in enumerate(rows):
+            a = 0 if i == 0 else y0 + u0 * (y1 - y0)
+            b = H if i == len(rows) - 1 else y0 + u1 * (y1 - y0)
+            out.append(((0, a, W, b), dx, 0.0, 1.0))
+        return out
+    x0, x1 = left - pad, right + pad
+    cols = []
+    for u0, u1, ky in w["cols"]:
+        if cols and cols[-1][2] == ky:
+            cols[-1][1] = u1
+        else:
+            cols.append([u0, u1, ky])
+    for i, (u0, u1, ky) in enumerate(cols):
+        a = 0 if i == 0 else x0 + u0 * (x1 - x0)
+        b = W if i == len(cols) - 1 else x0 + u1 * (x1 - x0)
+        out.append(((a, 0, b, H), 0.0, 0.0, ky))
+    return out
+
+
+def _fx_events(x, st, pos, size, fx, idx, warp="aucune", fonts=None):
+    """Une ligne animée → événements ASS (un par état, au rythme des images : 30 / s).
+    warp : déformation du texte lui-même (découpé en tranches / colonnes, voir mf_textfx.warp)."""
     import mf_textfx as T
     text = _ass_text(x["t"], st["case"])
     an, y0 = POS_XY.get(pos) or POS_XY["centre"]
     x0 = W / 2
     d = max(0.05, x["e"] - x["s"])
     letters = list(text)
+    seed = T.seed_of(x["t"], idx)
+    warp = warp if warp in T.WARPS else "aucune"
+    if warp == "aucune":
+        frames = [(k0, k1, s, None) for k0, k1, s in T.frames(fx, d, len(letters), seed)]
+    else:  # la déformation change 15 fois / s : états regroupés tant que rien ne change
+        frames = []
+        total = max(1, int(math.ceil(d * T.FPS - 1e-6)))
+        for k in range(0, total, T.WARP_STEP):
+            s, w = T.state(fx, k, d, len(letters), seed), T.warp(warp, k, seed)
+            if frames and frames[-1][2] == s and frames[-1][3] == w:
+                frames[-1][1] = min(total, k + T.WARP_STEP)
+            else:
+                frames.append([k, min(total, k + T.WARP_STEP), s, w])
+    box = _text_box(text, st, size, pos, fonts) if warp != "aucune" else None
+    pad = st["outline"] * 2 + st["shadow"] + 6
     out = []
-    for k0, k1, s in T.frames(fx, d, len(letters), T.seed_of(x["t"], idx)):
+    for k0, k1, s, w in frames:
         t0, t1 = x["s"] + k0 / T.FPS, min(x["e"], x["s"] + k1 / T.FPS)
         if t1 - t0 < 0.005 or s["alpha"] <= 0:
             continue
@@ -1260,22 +1381,30 @@ def _fx_events(x, st, pos, size, fx, idx):
         else:
             body = text
         px, py = x0 + s["dx"], y0 + s["dy"]
-        base = (rf"\an{an}\pos({px:.1f},{py:.1f})\fscx{s['sx'] * 100:.0f}\fscy{s['sy'] * 100:.0f}"
-                + (rf"\frz{-s['rot']:.2f}" if s["rot"] else "") + (rf"\blur{s['blur']:.1f}" if s["blur"] else ""))
         span = f"{_ass_time(t0)},{_ass_time(t1)},Promo,,0,0,0,,"
+        pieces = _warp_pieces(w, box, px, py, s["sy"], pad) if w else [(None, 0.0, 0.0, 1.0)]
+
+        def ev(layer, ox, oy, extra, sx=s["sx"], sy=s["sy"], rot=True):
+            for clip, dx, dy, ky in pieces:
+                tags = (rf"\an{an}\pos({px + ox + dx:.1f},{py + oy + dy:.1f})\fscx{sx * 100:.0f}\fscy{sy * ky * 100:.0f}"
+                        + (rf"\frz{-s['rot']:.2f}" if rot and s["rot"] else "") + (rf"\blur{s['blur']:.1f}" if rot and s["blur"] else "")
+                        + (rf"\clip({clip[0]:.0f},{clip[1]:.0f},{clip[2]:.0f},{clip[3]:.0f})" if clip else ""))
+                out.append(f"Dialogue: {layer},{span}{{{tags}{extra}}}{body}")
         if s["glow"]:  # néon : lueur douce sous le texte
             c = _ass_col(T.NEON)
-            out.append(f"Dialogue: 0,{span}{{{base}\\bord{st['outline'] * 2}\\blur10\\shad0\\1c{c}\\3c{c}\\alpha{_ass_alpha(0.4 * s['glow'])}}}{body}")
+            ev(0, 0, 0, f"\\bord{st['outline'] * 2}\\blur10\\shad0\\1c{c}\\3c{c}\\alpha{_ass_alpha(0.4 * s['glow'])}")
         if s["ga"]:  # lag : image fantôme
-            out.append(f"Dialogue: 1,{span}{{\\an{an}\\pos({px + s['gx']:.1f},{py + s['gy']:.1f})\\fscx{s['sx'] * 100:.0f}\\fscy{s['sy'] * 100:.0f}"
-                       f"\\alpha{_ass_alpha(s['ga'] * s['alpha'])}}}{body}")
+            ev(1, s["gx"], s["gy"], f"\\alpha{_ass_alpha(s['ga'] * s['alpha'])}", rot=False)
         if s["split"]:  # glitch : copies rouge et cyan décalées
             for dx, col in ((-s["split"], (255, 0, 60)), (s["split"], (0, 240, 255))):
-                out.append(f"Dialogue: 1,{span}{{\\an{an}\\pos({px + dx:.1f},{py:.1f})\\fscx{s['sx'] * 100:.0f}\\fscy{s['sy'] * 100:.0f}"
-                           f"\\bord0\\shad0\\1c{_ass_col(col)}\\alpha{_ass_alpha(0.5 * s['alpha'])}}}{body}")
-        alpha = "" if s["alpha"] >= 1 else rf"\alpha{_ass_alpha(s['alpha'])}"
-        out.append(f"Dialogue: 2,{span}{{{base}{alpha}}}{body}")
+                ev(1, dx, 0, f"\\bord0\\shad0\\1c{_ass_col(col)}\\alpha{_ass_alpha(0.5 * s['alpha'])}", rot=False)
+        ev(2, 0, 0, "" if s["alpha"] >= 1 else rf"\alpha{_ass_alpha(s['alpha'])}")
     return out
+
+
+def _warp_names():
+    import mf_textfx as T
+    return T.WARPS
 
 
 def _fx_names():
@@ -1319,11 +1448,12 @@ def _kin_events(lines, st, pos, scale, kin, feats, fonts):
     return out
 
 
-def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop", kin=None, feats=None, fonts=None):
+def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop", kin=None, feats=None, fonts=None, warp="aucune"):
     import mf_textfx as T
     st = STYLES.get(style) or STYLES["impact"]
     kin = clean_kin(kin)
     fx = fx if fx in T.FX else "pop"
+    warp = warp if warp in T.WARPS else "aucune"
     align, margin = POSITIONS.get(pos) or POSITIONS["centre"]
     size = int(st["size"] * max(0.6, min(1.6, float(scale or 1))))
     head = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0", "ScaledBorderAndShadow: yes", "",
@@ -1340,10 +1470,10 @@ def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop", kin=None,
     import mf_kinetic as K
     lines = [dict(x, t=K.join_elided(x["t"])) for x in lines]  # « j' m'arrêterais » jamais coupé
     for i, x in enumerate(lines):
-        if fx == "aucune":
+        if fx == "aucune" and warp == "aucune":
             ev.append(f"Dialogue: 2,{_ass_time(x['s'])},{_ass_time(x['e'])},Promo,,0,0,0,,{_ass_text(x['t'], st['case'])}")
         else:
-            ev += _fx_events(x, st, pos, size, fx, i)
+            ev += _fx_events(x, st, pos, size, fx, i, warp, fonts)
     return "\n".join(head + ev) + "\n"
 
 
@@ -1420,7 +1550,7 @@ GEN_W, GEN_H = 360, 640  # fond généré : calculé en 360x640 puis agrandi (d�
 
 
 def render(bg, audio, start, dur, lines, out, style="impact", pos="centre", scale=1.0, progress=None, visual=None, gen=None, fx="pop",
-           kin=None):
+           kin=None, warp="aucune"):
     """Vidéo 1080x1920 : visuel (la partie choisie, recadré, en boucle) + extrait du son + paroles incrustées.
     visual : {"start": s dans la vidéo, "len": s utilisées (None : jusqu'à la fin), "speed": vitesse}.
     gen : {"style", "palette"} → fond généré qui bouge avec la musique (mf_gen), à la place de bg.
@@ -1442,7 +1572,7 @@ def render(bg, audio, start, dur, lines, out, style="impact", pos="centre", scal
             import mf_gen as G
             say("Écoute de ta musique…", None)
             feats = G.audio_features(audio, start, dur)
-        (tmp / "paroles.ass").write_text(make_ass(lines, style, pos, scale, fx, kin, feats, fonts), encoding="utf-8")
+        (tmp / "paroles.ass").write_text(make_ass(lines, style, pos, scale, fx, kin, feats, fonts, warp), encoding="utf-8")
         fd = tmp / "fonts"
         fd.mkdir()
         for f in Path(fonts).glob("*.ttf"):
@@ -1565,6 +1695,7 @@ def clean_preset(d):
            "text": str(d.get("text") or "")[:20000],
            "style": d.get("style") if d.get("style") in STYLES else "impact",
            "fx": d.get("fx") if d.get("fx") in TFX.FX else "pop",
+           "warp": d.get("warp") if d.get("warp") in TFX.WARPS else "aucune",
            "kin": clean_kin(d.get("kin")),
            "pos": d.get("pos") if d.get("pos") in POSITIONS else "centre",
            "scale": _num(d.get("scale"), 0.5, 2.0, 1.0),
@@ -2054,7 +2185,7 @@ class Service:
         if cmd == "hello":
             view, self.want_view = self.want_view, None
             return {"version": C.VERSION, "view": view, "ready": ready(), "accounts": ACCOUNTS, "styles": {k: v["label"] for k, v in STYLES.items()},
-                    "fx": dict(_fx_names()), "kin": True,
+                    "fx": dict(_fx_names()), "warps": dict(_warp_names()), "kin": True,
                     "folder": str(promo_dir(cfg))}
         if cmd == "projects":
             return self.projects(cfg)
@@ -2123,7 +2254,8 @@ class Service:
                          out_name(args.get("title") or audio.stem, cfg), str(args.get("style") or "impact"),
                          str(args.get("pos") or "centre"), float(args.get("scale") or 1), progress,
                          visual={k: args["visual"].get(k) for k in ("start", "len", "speed")} if isinstance(args.get("visual"), dict) else None,
-                         gen=_gen_arg(args.get("gen")), fx=str(args.get("fx") or "pop"), kin=clean_kin(args.get("kin")))
+                         gen=_gen_arg(args.get("gen")), fx=str(args.get("fx") or "pop"), kin=clean_kin(args.get("kin")),
+                         warp=str(args.get("warp") or "aucune"))
             return {**self.media(out), "path": str(out)}
         if cmd == "keep.part":  # vidéo faite dans la page du logiciel (monde 3D) : un morceau
             return self.keep_part(args)

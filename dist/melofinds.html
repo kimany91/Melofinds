@@ -3,7 +3,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Audiowide&family=Bebas+Neue&family=Black+Ops+One&family=Bungee&family=Bungee+Shade&family=Creepster&family=Grenze+Gotisch:wght@800&family=Metal+Mania&family=Monoton&family=New+Rocker&family=Nosifer&family=Orbitron:wght@800&family=Permanent+Marker&family=Pirata+One&family=Press+Start+2P&family=Rubik+Dirt&family=Rubik+Glitch&family=Rubik+Spray+Paint&family=Rubik+Wet+Paint&family=Sedgwick+Ave+Display&family=Silkscreen:wght@700&family=UnifrakturMaguntia&family=VT323&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aldrich&family=Alfa+Slab+One&family=Anton&family=Archivo+Black&family=Audiowide&family=Bangers&family=Bebas+Neue&family=Big+Shoulders+Stencil+Display:wght@900&family=Black+Ops+One&family=Bowlby+One+SC&family=Bungee&family=Bungee+Inline&family=Bungee+Outline&family=Bungee+Shade&family=Butcherman&family=Chakra+Petch:wght@700&family=Creepster&family=Eater&family=Faster+One&family=Finger+Paint&family=Frijole&family=Fruktur&family=Germania+One&family=Grenze+Gotisch:wght@800&family=Iceland&family=Jacquard+24&family=Jersey+10&family=Knewave&family=Lacquer&family=League+Gothic&family=Major+Mono+Display&family=MedievalSharp&family=Metal+Mania&family=Michroma&family=Micro+5&family=Monofett&family=Monoton&family=New+Rocker&family=Nosifer&family=Orbitron:wght@800&family=Oswald:wght@700&family=Passion+One&family=Permanent+Marker&family=Pirata+One&family=Pixelify+Sans:wght@700&family=Press+Start+2P&family=Quantico:wght@700&family=Ranchers&family=Rock+Salt&family=Rubik+Beastly&family=Rubik+Burned&family=Rubik+Dirt&family=Rubik+Distressed&family=Rubik+Glitch&family=Rubik+Glitch+Pop&family=Rubik+Maze&family=Rubik+Microbe&family=Rubik+Mono+One&family=Rubik+Puddles&family=Rubik+Spray+Paint&family=Rubik+Vinyl&family=Rubik+Wet+Paint&family=Russo+One&family=Rye&family=Sedgwick+Ave&family=Sedgwick+Ave+Display&family=Silkscreen:wght@700&family=Spicy+Rice&family=Staatliches&family=Teko:wght@700&family=Tiny5&family=Titan+One&family=UnifrakturMaguntia&family=VT323&family=Wallpoet&family=Zen+Dots&display=swap">
 <style>
 /* Melofinds : une barre de recherche, une rangée de filtres, une grille de prods.
    Les détails s'ouvrent dans un panneau latéral (feuille du bas sur mobile).
@@ -1378,7 +1378,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 08/12/2026 à 21:17</p>
+    <p class="build-stamp">Version du 08/12/2026 à 23:03</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -4106,6 +4106,7 @@ function prodTags({ title = '', description = '', bpm = null } = {}) {
 // ligne, durées régulières, jamais un petit mot seul en fin de ligne) ; paroles collées alignées
 // sur les mots entendus (chaque mot de ton texte prend le moment où tu le dis).
 
+
 const LYRIC_GLUE = new Set(`le la les l' un une des du de d' au aux à a en dans sur sous pour par avec sans chez vers entre et ou mais donc
 ni car que qu' qui quoi dont où je j' tu il elle on nous vous ils elles me m' te t' se s' ne n' mon ma mes ton ta tes son sa ses
 notre nos votre vos leur leurs ce c' cet cette ces y si comme quand plus très trop pas the a an to of and or but in on at for
@@ -4171,10 +4172,10 @@ function lyrCutScore(a, b) {
 
 // meilleur découpage d'un passage (programmation dynamique) : jamais de ligne qui flashe si on peut
 // l'éviter, coupures sur respirations / ponctuation / backs / mots appuyés, jamais après un petit mot
-function lyrSplit(ph, m) {
+function lyrSplit(ph, m, lastEnd = null) {
   const n = ph.length;
   if (!n) return [];
-  const tail = ph[n - 1].s + Math.max(lyrSay(ph[n - 1]), 0.25) + 0.3;
+  const tail = lastEnd ?? ph[n - 1].s + Math.max(lyrSay(ph[n - 1]), 0.25) + 0.3;
   const ends = ph.map((w, i) => (i + 1 < n ? ph[i + 1].s : tail));
   const cut = [0];
   const gchg = [0];
@@ -4221,11 +4222,13 @@ function lyrSplit(ph, m) {
 const lyrR2 = (x) => Math.round(x * 100) / 100;
 
 /** Mots datés [{w, s, e, g}] → lignes [{t, s, e}] (pas de trou sauf vrai silence > hold s). */
-function linesFromWords(words, mode = 'court', hold = 1.2) {
+// end : fin de l'extrait (s) : la dernière ligne s'arrête au cut ; une ligne qui commencerait juste avant
+// le cut (elle flasherait) n'est pas affichée, celle d'avant reste jusqu'au bout
+function linesFromWords(words, mode = 'court', hold = 1.2, end = null) {
   const m = LYRIC_MODES[mode] || LYRIC_MODES.court;
   const groups = [];
-  for (const ph of lyrBlocks(words.filter((w) => w.w), hold)) groups.push(...lyrSplit(ph, m));
-  return groups.map((g, k) => {
+  for (const ph of lyrBlocks(words.filter((w) => w.w && (end == null || w.s < end)), hold)) groups.push(...lyrSplit(ph, m));
+  const out = groups.map((g, k) => {
     const s = g[0].s;
     const last = g[g.length - 1].s + Math.max(lyrSay(g[g.length - 1]), 0.25);
     const nxt = k + 1 < groups.length ? groups[k + 1][0].s : null;
@@ -4233,6 +4236,7 @@ function linesFromWords(words, mode = 'court', hold = 1.2) {
     const t = g.map((x) => x.w).join(' ').replace(/\s+/g, ' ').trim().replace(/[,;:.…]+$/, '');
     return { t, s: lyrR2(s), e: lyrR2(Math.max(e, s + 0.3)), wo: g.map((x) => lyrR2(Math.max(0, x.s - s))) };  // moment de chaque mot (texte géant)
   });
+  return end != null ? trimFitLines(out, end) : out;
 }
 
 // ---------- paroles collées
@@ -4824,6 +4828,52 @@ function fxState(fx, k, d, n, seed) {
   return s;
 }
 
+// ---------------------------------------------------------------------------
+// Déformations : le texte lui-même est découpé et déformé (pas un filtre posé dessus). Même calcul que
+// Melofinds PC (mf_textfx.warp) : bandes horizontales qui glissent (rows : [u0, u1, dx]) ou colonnes
+// étirées en hauteur (cols : [u0, u1, ky], autour du point d'accroche du texte). u = position dans le bloc de texte (0 → 1). Change 15 fois / s.
+const PROMO_WARPS = { aucune: 'Aucune', tranches: 'Tranches', onde: 'Onde', pics: 'Pics', vague: 'Vague' };
+const WARP_STEP = 2;
+const warpCuts = (n) => Array.from({ length: n + 1 }, (_, i) => i / n);
+const warpQ = (x) => Math.round(x * 50) / 50;
+
+function fxWarp(kind, k, seed) {
+  if (!PROMO_WARPS[kind] || kind === 'aucune') return null;
+  const j = Math.floor(k / WARP_STEP);
+  const t = (j * WARP_STEP) / FX_FPS;
+  if (kind === 'tranches') {  // glitch : le texte se déchire en tranches qui glissent, par salves
+    if (j >= 3 && fxRnd(seed, 7000 + Math.floor(j / 2)) >= 0.3) return null;
+    const n = 4 + Math.floor(fxRnd(seed, 7100 + j) * 5);
+    const cuts = [0, ...Array.from({ length: n - 1 }, (_, i) => fxRnd(seed, 7200 + j * 16 + i)).sort((a, b) => a - b), 1];
+    const rows = [];
+    for (let i = 0; i < cuts.length - 1; i++) {
+      if (cuts[i + 1] - cuts[i] < 0.02) continue;
+      const r = fxRnd(seed, 7400 + j * 16 + i);
+      const dx = r < 0.4 ? 0 : (r < 0.7 ? 1 : -1) * (18 + 80 * fxRnd(seed, 7600 + j * 16 + i));
+      rows.push([fxR(cuts[i]), fxR(cuts[i + 1]), fxR(dx)]);
+    }
+    if (rows.length) rows[rows.length - 1][1] = 1;
+    return { rows };
+  }
+  if (kind === 'onde') {  // le texte ondule : chaque bande glisse sur une vague qui monte
+    const c = warpCuts(20);
+    return { rows: c.slice(0, -1).map((a, i) => [fxR(a), fxR(c[i + 1]), fxR(16 * Math.sin(2 * Math.PI * (1.3 * ((a + c[i + 1]) / 2) - 1.4 * t)))]) };
+  }
+  const n = 48;
+  const c = warpCuts(n);
+  const mids = c.slice(0, -1).map((a, i) => (a + c[i + 1]) / 2);
+  if (kind === 'pics') {  // les lettres s'étirent en pics qui jaillissent et filent le long de la ligne
+    const p = (0.1 + 0.8 * fxRnd(seed, 1) + t * 0.75) % 1;
+    const spikes = [[p, 1.2, 0.022]];
+    const w = Math.floor(j / 3);
+    const fade = 1 - ((j % 3) / 3) * 0.6;
+    for (let i = 0; i < 3; i++) spikes.push([fxRnd(seed, 900 + w * 8 + i), (0.35 + 0.75 * fxRnd(seed, 1000 + w * 8 + i)) * fade, 0.012 + 0.02 * fxRnd(seed, 1100 + w * 8 + i)]);
+    return { cols: mids.map((u, i) => [fxR(c[i]), fxR(c[i + 1]), fxR(warpQ(Math.min(2.6, 1 + spikes.reduce((s, [q, h, wd]) => s + h * Math.exp(-Math.abs(u - q) / wd), 0))))]), pin: 'mid' };
+  }
+  // vague : les lettres grandissent et rétrécissent en vague, comme une onde sonore
+  return { cols: mids.map((u, i) => [fxR(c[i]), fxR(c[i + 1]), fxR(warpQ(1 + 0.3 * Math.sin(2 * Math.PI * (1.2 * u - 1.3 * t))))]), pin: 'mid' };
+}
+
 
 // ===== src/core/kinetic.js =====
 // Texte « géant » adaptatif (Promo) : la ligne est découpée en « plans » selon le temps de chaque mot
@@ -4846,9 +4896,11 @@ const KIN_CAP = { Anton: 0.86, 'Bebas Neue': 0.7, 'Archivo Black': 0.688, 'Black
   'Press Start 2P': 1.0, VT323: 0.56, Bungee: 0.72, 'Rubik Glitch': 0.7, 'Rubik Dirt': 0.708,
   UnifrakturMaguntia: 0.775, 'Pirata One': 0.771, 'Grenze Gotisch': 0.623, 'Metal Mania': 0.723,
   'New Rocker': 0.74, Creepster: 0.748, Nosifer: 0.671, Orbitron: 0.72, Monoton: 0.809,
-  Audiowide: 0.701, 'Bungee Shade': 0.73 };
+  Audiowide: 0.701, 'Bungee Shade': 0.73,
+  'Staatliches': 0.696, 'League Gothic': 0.735, 'Alfa Slab One': 0.778, 'Passion One': 0.621, 'Russo One': 0.7, 'Titan One': 0.71, 'Bowlby One SC': 0.742, 'Oswald': 0.81, 'Teko': 0.642, 'Rubik Mono One': 0.7, 'Big Shoulders Stencil Display': 0.8, 'Bangers': 0.74, 'Knewave': 0.786, 'Rock Salt': 1.041, 'Rubik Puddles': 0.76, 'Finger Paint': 0.742, 'Sedgwick Ave': 0.858, 'Lacquer': 0.653, 'Pixelify Sans': 0.638, 'Jersey 10': 0.536, 'Tiny5': 0.625, 'Micro 5': 0.455, 'Bungee Inline': 0.72, 'Rubik Glitch Pop': 0.707, 'Rubik Distressed': 0.734, 'Rubik Burned': 0.711, 'Rubik Maze': 0.696, 'Rubik Microbe': 0.696, 'Rubik Vinyl': 0.736, 'Monofett': 0.669, 'Germania One': 0.712, 'MedievalSharp': 0.738, 'Jacquard 24': 0.581, 'Fruktur': 0.747, 'Eater': 0.834, 'Butcherman': 0.737, 'Rye': 0.757, 'Frijole': 0.754, 'Rubik Beastly': 0.79, 'Spicy Rice': 0.723, 'Ranchers': 0.818, 'Zen Dots': 0.715, 'Wallpoet': 0.575, 'Michroma': 0.75, 'Iceland': 0.49, 'Aldrich': 0.7, 'Quantico': 0.7, 'Chakra Petch': 0.7, 'Major Mono Display': 0.696, 'Bungee Outline': 0.73, 'Faster One': 0.625 };
 // bas des lettres sous la ligne (winDescent / taille) : point d'accroche identique à la vidéo du PC
-const KIN_DESC = { Anton: 0.329, 'Bebas Neue': 0.35, 'Archivo Black': 0.312, 'Black Ops One': 0.336, 'Permanent Marker': 0.317, 'Rubik Spray Paint': 0.374, 'Sedgwick Ave Display': 0.551, 'Rubik Wet Paint': 0.374, Silkscreen: 0.25, 'Press Start 2P': 0.374, VT323: 0.24, Bungee: 0.927, 'Rubik Glitch': 0.374, 'Rubik Dirt': 0.374, UnifrakturMaguntia: 0.25, 'Pirata One': 0.279, 'Grenze Gotisch': 0.38, 'Metal Mania': 0.296, 'New Rocker': 0.283, Creepster: 0.218, Nosifer: 0.648, Orbitron: 0.243, Monoton: 0.401, Audiowide: 0.285, 'Bungee Shade': 0.927 };
+const KIN_DESC = { Anton: 0.329, 'Bebas Neue': 0.35, 'Archivo Black': 0.312, 'Black Ops One': 0.336, 'Permanent Marker': 0.317, 'Rubik Spray Paint': 0.374, 'Sedgwick Ave Display': 0.551, 'Rubik Wet Paint': 0.374, Silkscreen: 0.25, 'Press Start 2P': 0.374, VT323: 0.24, Bungee: 0.927, 'Rubik Glitch': 0.374, 'Rubik Dirt': 0.374, UnifrakturMaguntia: 0.25, 'Pirata One': 0.279, 'Grenze Gotisch': 0.38, 'Metal Mania': 0.296, 'New Rocker': 0.283, Creepster: 0.218, Nosifer: 0.648, Orbitron: 0.243, Monoton: 0.401, Audiowide: 0.285, 'Bungee Shade': 0.927,
+  'Staatliches': 0.306, 'League Gothic': 0.25, 'Alfa Slab One': 0.327, 'Passion One': 0.266, 'Russo One': 0.279, 'Titan One': 0.175, 'Bowlby One SC': 0.428, 'Oswald': 0.377, 'Teko': 0.475, 'Rubik Mono One': 0.306, 'Big Shoulders Stencil Display': 0.365, 'Bangers': 0.356, 'Knewave': 0.385, 'Rock Salt': 0.77, 'Rubik Puddles': 0.374, 'Finger Paint': 0.377, 'Sedgwick Ave': 0.551, 'Lacquer': 0.557, 'Pixelify Sans': 0.289, 'Jersey 10': 0.268, 'Tiny5': 0.5, 'Micro 5': 0.279, 'Bungee Inline': 0.927, 'Rubik Glitch Pop': 0.36, 'Rubik Distressed': 0.374, 'Rubik Burned': 0.374, 'Rubik Maze': 0.374, 'Rubik Microbe': 0.374, 'Rubik Vinyl': 0.374, 'Monofett': 0.154, 'Germania One': 0.25, 'MedievalSharp': 0.265, 'Jacquard 24': 0.581, 'Fruktur': 0.272, 'Eater': 0.449, 'Butcherman': 0.666, 'Rye': 0.264, 'Frijole': 0.329, 'Rubik Beastly': 0.374, 'Spicy Rice': 0.358, 'Ranchers': 0.205, 'Zen Dots': 0.3, 'Wallpoet': 0.196, 'Michroma': 0.281, 'Iceland': 0.22, 'Aldrich': 0.286, 'Quantico': 0.367, 'Chakra Petch': 0.566, 'Major Mono Display': 0.223, 'Bungee Outline': 0.927, 'Faster One': 0.372 };
 const KIN_GLUE = new Set(`le la les l' un une des du de d' au aux à a en dans sur sous pour par avec sans chez et ou mais donc ni car que
 qu' qui je j' tu il elle on nous vous ils elles me m' te t' se s' ne n' mon ma mes ton ta tes son sa ses ce c' y si`.split(/\s+/));
 
@@ -5192,20 +5244,46 @@ function trimClamp(start, end, total, which = 'start') {
   return { start: s, end: e, dur: trimMs(e - s) };
 }
 
+const TRIM_FLASH = 0.5;  // s : une ligne affichée moins longtemps passe en coup de vent (illisible)
+
+// Paroles datées depuis le début d'un extrait de `dur` s (elles peuvent déborder avant 0 ou après la fin)
+// → ramenées dans l'extrait sans « flash » aux bords : une ligne coupée par le début ou par la fin de
+// l'extrait qui resterait moins de `flash` s à l'écran est retirée. À la fin, la ligne d'avant reste
+// alors jusqu'au bout (au lieu de laisser passer la suivante en un éclair au moment du cut).
+function trimFitLines(lines, dur, flash = TRIM_FLASH) {
+  const rows = (lines || []).filter((x) => x && x.s != null).map((x) => ({ ...x })).sort((x, y) => x.s - y.s);
+  const out = [];
+  const plain = [];
+  for (const l of rows) {
+    const s0 = Number(l.s);
+    const e0 = l.e != null ? Number(l.e) : s0 + 1;
+    if (e0 <= 0.05 || s0 >= dur - 0.05) continue;
+    const o = { ...l, s: trimMs(Math.max(0, s0)), e: trimMs(Math.min(dur, e0)) };
+    plain.push(o);
+    if (o.e - o.s < flash && (s0 < 0 || e0 >= dur - 0.01)) {
+      if (s0 >= 0 && out.length && out[out.length - 1].e >= s0 - 0.05) out[out.length - 1].e = trimMs(dur);
+      continue;
+    }
+    out.push(o);
+  }
+  return out.length || !plain.length ? out : plain;
+}
+
 // Les paroles sont datées depuis le début de l'extrait : le début avance de `delta` s → elles reculent
-// d'autant ; celles qui sortent de l'extrait (durée `dur`) sont retirées.
-function trimShiftLines(lines, delta, dur) {
+// d'autant ; celles qui sortent de l'extrait (durée `dur`) sont retirées. fit : lignes de sous-titres
+// (pas de ligne qui flashe au début ou à la fin, voir trimFitLines).
+function trimShiftLines(lines, delta, dur, fit = false) {
   const out = [];
   for (const l of lines || []) {
     const s = trimMs(l.s - delta);
     const e = trimMs((l.e ?? l.s + 1) - delta);
     if (e <= 0.05 || s >= dur - 0.05) continue;
-    const o = { ...l, s: Math.max(0, s), e: Math.min(dur, e) };
+    const o = { ...l, s: fit ? s : Math.max(0, s), e: fit ? e : Math.min(dur, e) };
     // ligne coupée au début de l'extrait : ses mots (texte géant) gardent leur vrai moment
     if (s < 0 && Array.isArray(l.wo)) o.wo = l.wo.map((x) => trimMs(Math.max(0, x + s)));
     out.push(o);
   }
-  return out;
+  return fit ? trimFitLines(out, dur) : out;
 }
 
 // Forme d'onde : `bins` hauteurs (0..1, crête de chaque tranche) entre a et b secondes
@@ -12440,7 +12518,7 @@ function promoKinClean(k) {
 }
 const promo = {
   hello: null, projects: null, visuals: null, audio: null, vocals: null, start: 0, dur: 20, lines: [], bg: null,
-  style: local.get('promoStyle', 'impact'), fx: local.get('promoFx', 'pop'), kin: promoKinClean(local.get('promoKin', null)), pos: local.get('promoPos', 'centre'), scale: Number(local.get('promoScale', 1)) || 1,
+  style: local.get('promoStyle', 'impact'), fx: local.get('promoFx', 'pop'), warp: local.get('promoWarp', 'aucune'), kin: promoKinClean(local.get('promoKin', null)), pos: local.get('promoPos', 'centre'), scale: Number(local.get('promoScale', 1)) || 1,
   job: null, result: null, igUrl: null, desc: null,
   tags: local.get('promoTags', ['#rap', '#rapfr', '#spotify']), keepTags: local.get('promoKeepTags', true) !== false,
   accounts: local.get('promoAccounts', null), raf: 0, cur: -1,
@@ -13004,7 +13082,7 @@ async function transcribeOnPhoneRun(blob, start, dur, { mode = 'court', text = '
     aligned = mine ? r.info : null;
     words = r.words;
   }
-  return { words, lines: linesFromWords(words, mode), aligned };
+  return { words, lines: linesFromWords(words, mode, 1.2, Math.min(dur, real)), aligned };
 }
 
 // --- la vidéo, dessinée sur ce téléphone
@@ -13036,6 +13114,58 @@ const PROMO_STYLES = {
   neon: { label: 'Néon', cat: 'Futur', font: 'Monoton', weight: 400, px: 64, outline: 4, shadow: 0, kase: 'upper', spacing: 0 },
   y2k: { label: 'Y2K', cat: 'Futur', font: 'Audiowide', weight: 400, px: 68, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
   relief: { label: 'Relief', cat: 'Futur', font: 'Bungee Shade', weight: 400, px: 62, outline: 3, shadow: 0, kase: 'upper', spacing: 0 },
+  // nouvelles polices (même liste que Melofinds PC)
+  stade: { label: 'Stade', cat: 'Rap', font: 'Staatliches', weight: 400, px: 109, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  conde: { label: 'Condensé', cat: 'Rap', font: 'League Gothic', weight: 400, px: 112, outline: 7, shadow: 3, kase: 'upper', spacing: 0 },
+  slab: { label: 'Slab', cat: 'Rap', font: 'Alfa Slab One', weight: 400, px: 62, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  passion: { label: 'Passion', cat: 'Rap', font: 'Passion One', weight: 400, px: 102, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  russe: { label: 'Russo', cat: 'Rap', font: 'Russo One', weight: 400, px: 69, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  titan: { label: 'Titan', cat: 'Rap', font: 'Titan One', weight: 400, px: 73, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  bowlby: { label: 'Bowlby', cat: 'Rap', font: 'Bowlby One SC', weight: 400, px: 64, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  oswald: { label: 'Oswald', cat: 'Rap', font: 'Oswald', weight: 700, px: 90, outline: 7, shadow: 3, kase: 'upper', spacing: 0 },
+  teko: { label: 'Teko', cat: 'Rap', font: 'Teko', weight: 700, px: 97, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  mono: { label: 'Mono', cat: 'Rap', font: 'Rubik Mono One', weight: 400, px: 47, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  pochoir: { label: 'Pochoir', cat: 'Rap', font: 'Big Shoulders Stencil Display', weight: 900, px: 100, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  comics: { label: 'Comics', cat: 'Graffiti', font: 'Bangers', weight: 400, px: 112, outline: 6, shadow: 3, kase: 'upper', spacing: 0 },
+  brush: { label: 'Pinceau', cat: 'Graffiti', font: 'Knewave', weight: 400, px: 79, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  feutre: { label: 'Feutre', cat: 'Graffiti', font: 'Rock Salt', weight: 400, px: 66, outline: 5, shadow: 2, kase: '', spacing: 0 },
+  flaques: { label: 'Flaques', cat: 'Graffiti', font: 'Rubik Puddles', weight: 400, px: 69, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  doigts: { label: 'Doigts', cat: 'Graffiti', font: 'Finger Paint', weight: 400, px: 69, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  tagfin: { label: 'Tag fin', cat: 'Graffiti', font: 'Sedgwick Ave', weight: 400, px: 100, outline: 6, shadow: 2, kase: '', spacing: 0 },
+  laque: { label: 'Laque', cat: 'Graffiti', font: 'Lacquer', weight: 400, px: 76, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  bit8: { label: '8-bit', cat: 'Arcade', font: 'Pixelify Sans', weight: 700, px: 77, outline: 6, shadow: 0, kase: 'upper', spacing: 0 },
+  maillot: { label: 'Maillot', cat: 'Arcade', font: 'Jersey 10', weight: 400, px: 112, outline: 6, shadow: 0, kase: 'upper', spacing: 0 },
+  tiny: { label: 'Mini', cat: 'Arcade', font: 'Tiny5', weight: 400, px: 78, outline: 6, shadow: 0, kase: 'upper', spacing: 0 },
+  micro: { label: 'Micro', cat: 'Arcade', font: 'Micro 5', weight: 400, px: 112, outline: 6, shadow: 0, kase: 'upper', spacing: 0 },
+  inline: { label: 'Inline', cat: 'Arcade', font: 'Bungee Inline', weight: 400, px: 65, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  glitchpop: { label: 'Glitch pop', cat: 'Glitch', font: 'Rubik Glitch Pop', weight: 400, px: 69, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  use: { label: 'Usé', cat: 'Glitch', font: 'Rubik Distressed', weight: 400, px: 69, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  brule: { label: 'Brûlé', cat: 'Glitch', font: 'Rubik Burned', weight: 400, px: 69, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  laby: { label: 'Labyrinthe', cat: 'Glitch', font: 'Rubik Maze', weight: 400, px: 69, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  microbe: { label: 'Microbe', cat: 'Glitch', font: 'Rubik Microbe', weight: 400, px: 69, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  vinyle: { label: 'Vinyle', cat: 'Glitch', font: 'Rubik Vinyl', weight: 400, px: 69, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  bug: { label: 'Bug', cat: 'Glitch', font: 'Monofett', weight: 400, px: 81, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  germania: { label: 'Germania', cat: 'Gothique', font: 'Germania One', weight: 400, px: 110, outline: 6, shadow: 2, kase: '', spacing: 0 },
+  medieval: { label: 'Médiéval', cat: 'Gothique', font: 'MedievalSharp', weight: 400, px: 94, outline: 6, shadow: 2, kase: '', spacing: 0 },
+  jacquard: { label: 'Jacquard', cat: 'Gothique', font: 'Jacquard 24', weight: 400, px: 112, outline: 6, shadow: 2, kase: '', spacing: 0 },
+  fruktur: { label: 'Fruktur', cat: 'Gothique', font: 'Fruktur', weight: 400, px: 96, outline: 6, shadow: 2, kase: '', spacing: 0 },
+  zombie: { label: 'Zombie', cat: 'Rock', font: 'Eater', weight: 400, px: 70, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  boucher: { label: 'Boucher', cat: 'Rock', font: 'Butcherman', weight: 400, px: 86, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  western: { label: 'Western', cat: 'Rock', font: 'Rye', weight: 400, px: 65, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  frijole: { label: 'Frijole', cat: 'Rock', font: 'Frijole', weight: 400, px: 48, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  bete: { label: 'Bête', cat: 'Rock', font: 'Rubik Beastly', weight: 400, px: 69, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
+  epice: { label: 'Épicé', cat: 'Rock', font: 'Spicy Rice', weight: 400, px: 87, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  ranch: { label: 'Ranch', cat: 'Rock', font: 'Ranchers', weight: 400, px: 97, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  zen: { label: 'Zen', cat: 'Futur', font: 'Zen Dots', weight: 400, px: 52, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  mur: { label: 'Mur', cat: 'Futur', font: 'Wallpoet', weight: 400, px: 58, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  michroma: { label: 'Michroma', cat: 'Futur', font: 'Michroma', weight: 400, px: 51, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  islande: { label: 'Islande', cat: 'Futur', font: 'Iceland', weight: 400, px: 89, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  aldrich: { label: 'Aldrich', cat: 'Futur', font: 'Aldrich', weight: 400, px: 67, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  quantico: { label: 'Quantico', cat: 'Futur', font: 'Quantico', weight: 700, px: 75, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  chakra: { label: 'Chakra', cat: 'Futur', font: 'Chakra Petch', weight: 700, px: 73, outline: 6, shadow: 2, kase: 'upper', spacing: 0 },
+  major: { label: 'Major', cat: 'Futur', font: 'Major Mono Display', weight: 400, px: 54, outline: 6, shadow: 2, kase: 'lower', spacing: 0 },
+  contour: { label: 'Contour', cat: 'Futur', font: 'Bungee Outline', weight: 400, px: 65, outline: 3, shadow: 0, kase: 'upper', spacing: 0 },
+  vitesse: { label: 'Vitesse', cat: 'Futur', font: 'Faster One', weight: 400, px: 64, outline: 5, shadow: 2, kase: 'upper', spacing: 0 },
 };
 const PROMO_CATS = ['Rap', 'Graffiti', 'Arcade', 'Glitch', 'Gothique', 'Rock', 'Futur'];
 const promoStyleOf = (k) => PROMO_STYLES[k] || PROMO_STYLES.impact;
@@ -13064,7 +13194,41 @@ function promoWrap(g, text, maxW) {
   return lines;
 }
 // Une ligne de paroles dessinée comme dans la vidéo ; fx = état de l'animation (textfx.js) ou null
-function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink) {
+// Déformation (fxWarp) : le texte est dessiné à part, puis recollé en tranches qui glissent ou en
+// colonnes étirées (même découpage que la vidéo du PC)
+let promoWarpCv = null;
+function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink, warp) {
+  if (!warp) { drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink); return; }
+  if (!promoWarpCv || promoWarpCv.width !== W || promoWarpCv.height !== H) {
+    promoWarpCv = document.createElement('canvas');
+    promoWarpCv.width = W;
+    promoWarpCv.height = H;
+  }
+  const o = promoWarpCv.getContext('2d');
+  o.clearRect(0, 0, W, H);
+  const box = drawPromoSubOn(o, W, H, text, style, pos, scale, fx, ink);
+  if (!box) return;
+  const { left, right, top, bottom, ay, sy, pad } = box;
+  const merge = (list, k) => list.reduce((acc, p) => { const last = acc[acc.length - 1]; if (last && last[2] === p[2]) last[1] = p[1]; else acc.push([...p]); return acc; }, []).map((p, i, a) => [i === 0 ? 0 : null, i === a.length - 1 ? k : null, ...p]);
+  if (warp.rows) {
+    const y0 = ay + (top - pad) * sy;
+    const y1 = ay + (bottom + pad) * sy;
+    for (const [lo, hi, u0, u1, dx] of merge(warp.rows, H)) {
+      const a = Math.max(0, lo ?? y0 + u0 * (y1 - y0));
+      const b = Math.min(H, hi ?? y0 + u1 * (y1 - y0));
+      if (b > a) g.drawImage(promoWarpCv, 0, a, W, b - a, dx, a, W, b - a);
+    }
+  } else if (warp.cols) {
+    const x0 = left - pad;
+    const x1 = right + pad;
+    for (const [lo, hi, u0, u1, ky] of merge(warp.cols, W)) {
+      const a = Math.max(0, lo ?? x0 + u0 * (x1 - x0));
+      const b = Math.min(W, hi ?? x0 + u1 * (x1 - x0));
+      if (b > a) g.drawImage(promoWarpCv, a, 0, b - a, H, a, ay * (1 - ky), b - a, H * ky);  // étirée autour du point d'accroche
+    }
+  }
+}
+function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink) {
   const fill = ink === 'noir' ? '#0c0c0c' : '#fff';
   const line = ink === 'noir' ? '#fff' : '#000';
   const st = promoStyleOf(style);
@@ -13120,6 +13284,8 @@ function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink) {
     g.fillStyle = fill; g.fillText(s, x, y);
   });
   g.restore();
+  const wmax = Math.max(...runs.map((r) => r.w));
+  return { left: W / 2 - wmax / 2, right: W / 2 + wmax / 2, top, bottom: top + block, ay: ay + f.dy, sy: f.sy, pad: st.outline * 2 + st.shadow + 6 };
 }
 // Texte géant : plan (mots, places, couleurs, réactions au son) calculé une fois, puis chaque image
 // dessine les mots visibles à l'instant t (même rendu que la vidéo du PC)
@@ -13164,7 +13330,15 @@ function drawPromoKin(g, plan, style, t) {
 const promoGiant = () => promo.kin.layout !== 'classique';
 // État de l'animation de la ligne i, t secondes après son début (comme la vidéo : 30 images / s)
 if (!PROMO_FX[promo.fx]) promo.fx = 'pop';
+if (!PROMO_WARPS[promo.warp]) promo.warp = 'aucune';
 if (!PROMO_STYLES[promo.style]) promo.style = 'impact';
+const PROMO_WARP_HINT = { tranches: 'Le texte se déchire en tranches qui glissent, par salves', onde: 'Le texte ondule comme sur l’eau',
+  pics: 'Les lettres s’étirent en pics qui jaillissent', vague: 'Les lettres grandissent et rétrécissent en vague' };
+// déformation du texte (tranches, onde, pics, vague) de la ligne i, t s après son début
+function promoWarpAt(warp, lines, i, t) {
+  if (!warp || warp === 'aucune' || i < 0 || !lines[i]) return null;
+  return fxWarp(warp, Math.max(0, Math.floor(t * FX_FPS + 1e-6)), fxSeed(kinJoinElided(lines[i].t), i));
+}
 function promoFxAt(fx, lines, i, t) {
   if (!fx || fx === 'aucune' || i < 0 || !lines[i]) return null;
   const l = lines[i];
@@ -13264,7 +13438,7 @@ async function prEncodeOffline(enc, cv, dur, audio, draw, onPct) {
   return new Blob([target.buffer], { type: 'video/mp4' });
 }
 const once = (el, ev) => new Promise((resolve, reject) => { el.addEventListener(ev, resolve, { once: true }); el.addEventListener('error', () => reject(new Error('Visuel illisible sur ce téléphone')), { once: true }); });
-async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title, gen, fx, kin, w3d }, onStep) {
+async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, pos, scale, title, gen, fx, warp, kin, w3d }, onStep) {
   kin = promoKinClean(kin);
   const step = onStep || (() => {});
   const mime = recorderMime();
@@ -13373,7 +13547,7 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
     if (giant) { drawPromoKin(g, kplan, style, t); return; }
     const l = clean.find((x) => t >= x.s && t < x.e);
     const li = l ? clean.indexOf(l) : -1;
-    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink);
+    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink, promoWarpAt(warp, clean, li, t - l.s));
   };
   const fileName = (type) => `${String(title || 'promo').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'promo'} - promo.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
   if (enc) {
@@ -13602,7 +13776,7 @@ function promoSnap() {
   return {
     audio: a ? { kind: a.blob ? 'tel' : (a.token ? 'pc' : ''), title: a.title || '', label: a.label || '', voice: a.voice !== false, dur: a.dur || null, color: a.color || null } : null,
     start: promo.start, dur: promo.dur, lines: copy(promo.lines) || [], text: promo.text || '', desc: promo.desc,
-    style: promo.style, fx: promo.fx, kin: copy(promo.kin), pos: promo.pos, scale: promo.scale, mode: promo.mode, tags: copy(promo.tags),
+    style: promo.style, fx: promo.fx, warp: promo.warp, kin: copy(promo.kin), pos: promo.pos, scale: promo.scale, mode: promo.mode, tags: copy(promo.tags),
     bg: bg ? { file: bg.file || '', name: bg.name || '', user: bg.user || '', local: Boolean(bg.local) } : null,
     vis: copy(promo.vis), gen: copy(promo.gen), w3d: copy(promo.w3d),
   };
@@ -13655,6 +13829,7 @@ async function promoPresetApply(rec) {
   promo.text = String(d.text || '');
   if (PROMO_STYLES[d.style]) promo.style = d.style;
   if (PROMO_FX[d.fx]) promo.fx = d.fx;
+  promo.warp = PROMO_WARPS[d.warp] ? d.warp : 'aucune';
   promo.kin = promoKinClean(d.kin);
   if (['centre', 'bas', 'haut'].includes(d.pos)) promo.pos = d.pos;
   promo.scale = Number(d.scale) || 1;
@@ -13877,7 +14052,7 @@ function promoTrimSet(start, end, which, from) {
   const base = from || { start: promo.start, lines: promo.lines };
   promo.start = r.start;
   promo.dur = r.dur;
-  promo.lines = trimShiftLines(base.lines, r.start - base.start, r.dur);
+  promo.lines = trimShiftLines(base.lines, r.start - base.start, r.dur, true);  // pas de ligne qui flashe au cut
   promo.result = null;
   promoTrimText();
   promoTrimDraw();
@@ -14389,6 +14564,14 @@ function renderPromoStyle() {
         const a = $('#prAudio');  // montre l'animation tout de suite
         if (a && a.paused && promo.audio && promo.lines.length) promoPlay(promo.lines[Math.max(0, promo.cur)].s);
       } }, lab))),
+    promoGiant() ? null : h('p', { class: 'pr-lbl' }, 'Déformation du texte'),
+    promoGiant() ? null : h('div', { class: 'seg pr-fx' }, Object.entries(PROMO_WARPS).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${promo.warp === k ? ' active' : ''}`,
+      title: PROMO_WARP_HINT[k] || '',
+      onclick: () => {
+        promo.warp = k; local.set('promoWarp', k); changed();
+        const a = $('#prAudio');  // montre la déformation tout de suite
+        if (a && a.paused && promo.audio && promo.lines.length) promoPlay(promo.lines[Math.max(0, promo.cur)].s);
+      } }, lab))),
     h('div', { class: 'pr-row' }, seg({ haut: 'Haut', centre: 'Milieu', bas: 'Bas' }, promo.pos, (k) => { promo.pos = k; local.set('promoPos', k); })),
     h('label', { class: 'pr-scale' }, 'Taille', h('input', { type: 'range', min: 0.7, max: 1.4, step: 0.05, value: promo.scale, oninput: (e) => {
       promo.scale = Number(e.target.value); local.set('promoScale', promo.scale); promo.result = null; renderPromoPreview();
@@ -14457,7 +14640,7 @@ function promoSubDraw(i, t, playing) {
     const plan = promoKinPreviewPlan(g, playing);
     // à l'arrêt : la ligne entière (tous ses mots), pour voir la mise en page
     drawPromoKin(g, plan, promo.style, playing ? t : l.e - 0.04);
-  } else drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null, promo.kin.ink);
+  } else drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null, promo.kin.ink, playing ? promoWarpAt(promo.warp, promo.lines, k, t - l.s) : null);
   g.restore();
 }
 // plan du texte géant pour l'aperçu (recalculé quand les paroles, le style ou le son changent)
@@ -14481,7 +14664,7 @@ function promoTick(once) {
   if (a && !a.paused) promoTrimDraw();
   const i = promo.lines.findIndex((l) => t >= l.s && t < l.e);
   const playing = a && !a.paused;
-  if (i !== promo.cur || once || (playing && i >= 0 && (promo.fx !== 'aucune' || promoGiant()))) { promo.cur = i; promoSubDraw(i, t, playing); }
+  if (i !== promo.cur || once || (playing && i >= 0 && (promo.fx !== 'aucune' || promo.warp !== 'aucune' || promoGiant()))) { promo.cur = i; promoSubDraw(i, t, playing); }
   promoGenDraw();
   promoW3dDraw();
   const tm = $('#prTime');
@@ -14519,7 +14702,7 @@ function renderPromoExport() {
     h('div', { class: 'pr-row' },
       h('button', { type: 'button', class: 'primary', 'data-busy': '1', disabled: !ok || Boolean(promo.job), onclick: async () => {
         try {
-          const lines = promo.lines.filter((l) => l.t.trim()).map((l) => ({ t: l.t.trim(), s: l.s, e: l.e, ...(Array.isArray(l.wo) ? { wo: l.wo } : {}) }));
+          const lines = trimFitLines(promo.lines.filter((l) => l.t.trim()).map((l) => ({ t: l.t.trim(), s: l.s, e: l.e, ...(Array.isArray(l.wo) ? { wo: l.wo } : {}) })), promo.dur);
           if (promoEngine() === 'phone' || promo.w3d) {  // dessinée et enregistrée ici (le monde 3D se filme toujours dans le navigateur)
             const a = promo.audio;
             const v = promo.bg;
@@ -14529,7 +14712,7 @@ function renderPromoExport() {
               const audioBlob = await promoAudioFull(a);
               const bgUrl = gen || w3d ? null : v.local || (await prFetch('media', { token: v.token, kind: 'video' }, `vfull:${v.token}`, 'Le visuel arrive sur ce téléphone…')).url;
               promoStep(pcBridge() ? 'Création de la vidéo…' : 'Création de la vidéo sur ce téléphone…', 0);
-              return renderOnPhone({ audioBlob, start: promo.start, dur: promo.dur, lines, bgUrl, vis: { ...promo.vis }, style: promo.style, pos: promo.pos, scale: promo.scale, title: a.title, gen, fx: promo.fx, kin: { ...promo.kin }, w3d }, promoStep);
+              return renderOnPhone({ audioBlob, start: promo.start, dur: promo.dur, lines, bgUrl, vis: { ...promo.vis }, style: promo.style, pos: promo.pos, scale: promo.scale, title: a.title, gen, fx: promo.fx, warp: promo.warp, kin: { ...promo.kin }, w3d }, promoStep);
             });
             if (pcBridge()) {  // dans le logiciel : gardée dans le dossier Promo du PC
               promo.result = await promoKeepOnPc(media, a.title);
@@ -14546,7 +14729,7 @@ function renderPromoExport() {
           const gen = promo.gen ? { ...promo.gen } : null;
           const bgTok = gen ? undefined : await prOnPc(promo.bg, 'video');
           promo.result = await prCall('render', { audio, bg: bgTok, gen: gen || undefined, start: promo.start, dur: promo.dur, lines,
-            style: promo.style, fx: promo.fx, kin: { ...promo.kin }, pos: promo.pos, scale: promo.scale, title: promo.audio.title, visual: gen ? undefined : { ...promo.vis } }, 'Création de la vidéo…');
+            style: promo.style, fx: promo.fx, warp: promo.warp, kin: { ...promo.kin }, pos: promo.pos, scale: promo.scale, title: promo.audio.title, visual: gen ? undefined : { ...promo.vis } }, 'Création de la vidéo…');
           renderPromoExport();
           toast(pcBridge() ? 'Vidéo prête : dans le dossier Promo de tes projets' : 'Vidéo prête sur ton PC : récupère-la sur ce téléphone');
         } catch (e) { prErr(e); }

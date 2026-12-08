@@ -3267,6 +3267,21 @@ class ExtraitPrecis(unittest.TestCase):
         self.assertEqual(TR.shift_lines(ls, 1, 8), [{"t": "a", "s": 0, "e": 0.5}, {"t": "b", "s": 0.5, "e": 3}])
         self.assertEqual(TR.shift_lines(ls, -0.5, 10), [{"t": "a", "s": 0.7, "e": 2}, {"t": "b", "s": 2, "e": 4.5}])
 
+    def test_pas_de_ligne_qui_flashe_au_cut(self):
+        import mf_promo as PM
+        import mf_trim as TR
+        ls = [{"t": "a", "s": 0.2, "e": 2.3}, {"t": "b", "s": 2.3, "e": 3.4}, {"t": "c", "s": 3.4, "e": 4.5}]
+        # fin à 3,6 s : « c » n'aurait que 0,2 s → retirée, « b » reste jusqu'au cut
+        self.assertEqual(TR.shift_lines(ls, 0, 3.6, fit=True), [{"t": "a", "s": 0.2, "e": 2.3}, {"t": "b", "s": 2.3, "e": 3.6}])
+        self.assertEqual(TR.shift_lines(ls, 2.0, 2.4, fit=True), [{"t": "b", "s": 0.3, "e": 1.4}, {"t": "c", "s": 1.4, "e": 2.4}])
+        self.assertEqual(len(TR.fit_lines(ls, 4.0)), 3)
+        self.assertEqual(PM.clean_lines(ls, 3.6), [{"t": "a", "s": 0.2, "e": 2.3}, {"t": "b", "s": 2.3, "e": 3.6}])  # au rendu aussi
+        W = lambda t, s0: [{"w": w, "s": round(s0 + i * .22, 2), "e": round(s0 + i * .22 + .2, 2), "g": 0} for i, w in enumerate(t.split())]
+        words = W("je roule la nuit dans la ville", .5) + W("personne me connait", 2.3) + W("mais demain ils sauront", 3.4)
+        cut = PM.lines_from_words(words, "court", end=3.55)
+        self.assertEqual([x["t"] for x in cut], ["je roule la nuit", "dans la ville", "personne me connait"])
+        self.assertEqual(cut[-1]["e"], 3.55)
+
     def test_forme_d_onde(self):
         import array
         import mf_trim as TR
@@ -3295,6 +3310,45 @@ class TexteGeant(unittest.TestCase):
                 self.assertEqual(list(q["col"]), r["col"])
                 for k in ("t0", "t1", "x", "y", "em", "dx", "split", "sc", "alpha"):
                     self.assertAlmostEqual(q[k], r[k], places=2)
+
+    def test_deformations_comme_le_site(self):
+        import mf_textfx as T
+        fx = json.loads((Path(__file__).resolve().parent.parent / "test" / "fixtures" / "warp.json").read_text(encoding="utf-8"))
+        self.assertEqual({c["warp"] for c in fx}, set(T.WARPS))
+        for c in fx:
+            for k, want in c["frames"]:
+                self.assertEqual(json.loads(json.dumps(T.warp(c["warp"], k, c["seed"]))), want, (c["warp"], k))
+
+    def test_deformations_dans_la_video(self):
+        PM = self.PM
+        L = [{"t": "Je roule la nuit", "s": 0, "e": 2}]
+        plain = PM.make_ass(L, style="impact", fx="aucune")
+        self.assertNotIn("\\clip", plain)
+        for w in ("tranches", "onde", "pics", "vague"):
+            a = PM.make_ass(L, style="impact", fx="pop", warp=w)
+            self.assertIn("\\clip(", a, w)  # le texte est découpé en morceaux
+            ev = [x for x in a.splitlines() if x.startswith("Dialogue")]
+            self.assertGreater(len(ev), 3, w)
+            if w == "pics":
+                self.assertTrue(re.search(r"\\fscy(1[5-9]\d|2\d\d)", a), w)  # vraies lettres étirées en pics
+            if w == "vague":
+                self.assertTrue(re.search(r"\\fscy12\d", a) and re.search(r"\\fscy[7-8]\d\\", a), w)  # grandit et rétrécit
+        self.assertEqual(PM.clean_preset({"warp": "pics"})["warp"], "pics")
+        self.assertEqual(PM.clean_preset({"warp": "../x"})["warp"], "aucune")
+
+    def test_toutes_les_polices_mesurees(self):
+        PM, K = self.PM, self.K
+        self.assertGreaterEqual(len(PM.STYLES), 70)
+        for k, v in PM.STYLES.items():
+            self.assertIn(v["cat"], PM.STYLE_CATS, k)
+            self.assertIn(v["font"], PM.FONT_EM, k)
+            self.assertIn(v["font"], K.FONT_CAP, k)
+            self.assertIn(v["font"], K.FONT_DESC, k)
+            self.assertTrue(v["file"].endswith(".ttf") and "/" not in v["file"], k)
+        for cat in PM.STYLE_CATS:
+            self.assertGreaterEqual(sum(v["cat"] == cat for v in PM.STYLES.values()), 6, cat)
+        self.assertEqual(len(set(PM.FONT_FILES.values())), len(PM.FONT_FILES))
+        self.assertIn("Rubik+Glitch+Pop", PM.FONTS_CSS)
 
     def test_aucun_plan_qui_flashe(self):
         K = self.K
