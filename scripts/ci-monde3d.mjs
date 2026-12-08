@@ -70,6 +70,6 @@ try {
 }
 res.erreurs_page = errs.slice(0, 10);
 await browser.close();
-res.ok = Boolean(!res.err && res.duree >= 9.5 && res.duree <= 10.6 && res.taille === '1080x1920' && res.lumiere > 25 && res.mouvement > 4 && !res.erreurs_page.length);
+res.ok = Boolean(!res.err && res.duree >= 9.5 && res.duree <= 10.6 && res.taille === '1080x1920' && res.lumiere > 25 && res.mouvement > 4 && res.images >= 150 && !res.erreurs_page.length);
 console.log(JSON.stringify(res, null, 1));
 process.exit(res.ok ? 0 : 1);

@@ -857,7 +857,7 @@ function w3Build() {
 
 // ----- la vidéo : le monde filmé image par image (pour le téléphone, et pour le PC qui la garde)
 async function w3VideoScene(cfg, dur) {
-  const big = !matchMedia('(pointer: coarse)').matches && !isNative();
+  const big = !matchMedia('(pointer: coarse)').matches && !isNative() && dur <= 60;  // long extrait : images plus légères
   const cv = document.createElement('canvas');
   cv.width = big ? 1080 : 720; cv.height = big ? 1920 : 1280;
   const s = await new W3Scene(cv, { samples: big ? 4 : 2, shadowSize: big ? 2048 : 1024 }).init();
