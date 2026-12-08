@@ -161,6 +161,6 @@ res.erreurs_page = errs.slice(0, 10);
 await browser.close();
 const L = res.precis || {};
 const vdur = Number((String(res.video || '').match(/"duration": "([\d.]+)"/) || [])[1]);
-res.ok = Boolean((res.difficile?.mots_justes || 0) >= words.length * 0.5 && L.auto?.length && L.colle_mots_ok && L.precision_colle?.moy != null && L.precision_colle.moy <= 0.12 && L.mots_justes >= words.length * 0.7 && vdur >= 9);
+res.ok = Boolean((res.difficile?.mots_justes || 0) >= words.length * 0.5 && L.auto?.length && L.colle_mots_ok && L.precision_colle?.moy != null && L.precision_colle.moy <= 0.12 && L.mots_justes >= words.length * 0.7 && vdur >= span - 0.3 && vdur <= span + 0.5);  // l'extrait s'arrête à la fin du son
 console.log(JSON.stringify(res, null, 1));
 process.exit(res.ok ? 0 : 1);
