@@ -299,9 +299,10 @@ document.addEventListener('click', (e) => {
 
 // Ce que sait faire l'APK installée (les anciennes versions n'ont pas tout)
 const nativeYt = { desc: false, scan: false, tba: false, used: false, playlist: false, phone: false, checked: false };
+let nativeReady = Promise.resolve();
 if (isNative()) {
   document.documentElement.classList.add('apk');
-  (async () => {
+  nativeReady = (async () => {
     try {
       const f = (await mfn().info())?.features || [];
       nativeYt.desc = f.includes('ytDesc');
@@ -1369,6 +1370,7 @@ const adFreeDirectOk = () => (isNative() && nativeYt.ytAudio) || Boolean(pcBridg
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('trop lent')), ms))]);
 async function adFreeDirect(vid) {
   if (adFreeDirectBad.has(vid)) return null;
+  if (isNative() && !nativeYt.checked) await withTimeout(nativeReady, 8000).catch(() => {});
   try {
     if (isNative() && nativeYt.ytAudio) return (await withTimeout(mfn().ytAudio({ id: vid }), 15000))?.url || null;
     if (pcBridge()) return (await withTimeout(pcBridge().call('ytaudio', { id: vid }), 45000))?.url || null;
@@ -1393,7 +1395,7 @@ function adFreeSrc(vid) {
 }
 // Préparer le son d'une prod avant le clic (survol, appui, prod suivante) : elle démarre sans attendre
 function adFreePrefetch(vid) {
-  if (!vid || !adFreeOn() || !adFreeDirectOk() || adFreeDirectBad.has(vid)) return;
+  if (!vid || !adFreeOn() || adFreeDirectBad.has(vid) || (!adFreeDirectOk() && !(isNative() && !nativeYt.checked))) return;
   const c = adFreeCache.get(vid);
   if (c && Date.now() - c.at < 3600e3) return;
   adFreeSrc(vid).catch(() => {});
@@ -1448,6 +1450,21 @@ function adFreeWholeOf(vid) {
     }
   }
   return adFreeWhole.get(vid);
+}
+// Sans pub : jamais de lecteur YouTube en douce. Si le son ne se trouve pas, on le dit, et c'est toi
+// qui choisis d'écouter cette prod avec le lecteur YouTube (et ses pubs).
+const adFreeAllow = new Set();
+function adFreeRefused(id) {
+  playerBlocked(adFreeDirectOk() ? 'Son introuvable sans pub pour cette prod (réessaie dans un moment).'
+    : isNative() ? 'Mets l’appli à jour pour écouter sans pub.' : 'Écoute sans pub indisponible dans le navigateur pour l’instant : l’appli et le logiciel PC, eux, lisent sans pub.', true);
+  toast('Pas de son sans pub pour cette prod', { label: 'Écouter avec pubs', run: () => {
+    adFreeAllow.add(id);
+    if (player.vid !== id) return;
+    player.status = 'loading';
+    player.ready = false;
+    createYtFrame(id, true);
+    renderMini();
+  } });
 }
 function adFreeFrame(vid) {
   const a = new Audio();
@@ -1536,6 +1553,7 @@ function adFreeFrame(vid) {
     adFreeCache.delete(id);
     const want = Boolean(player.item) && !player.userPaused;
     player.ready = false;
+    if (adFreeOn() && !adFreeAllow.has(id)) { adFreeRefused(id); return; }
     createYtFrame(id, want);
   };
   fake.contentWindow = {
@@ -1559,7 +1577,7 @@ function adFreeFrame(vid) {
 }
 
 function createFrame(vid, autoplay) {
-  if (adFreeOn() && (adFreeDirectOk() || Date.now() - (local.get('adFreeDown', 0) || 0) > 20 * 60e3)) {
+  if (adFreeOn() && !adFreeAllow.has(vid)) {
     destroyFrame();
     const f = adFreeFrame(vid);
     player.frame = f;
@@ -1616,6 +1634,7 @@ function playItem(item) {
   if (player.item && player.vid === vid && player.frame && player.status !== 'blocked') { togglePlay(); return; }
   clearLater();
   Object.assign(player, { item, vid, status: 'loading', message: '', time: 0, dur: 0 });
+  if (player.frame && !player.frame.adFree && adFreeOn() && !adFreeAllow.has(vid)) { destroyFrame(); player.ready = false; }
   if (!player.frame) createFrame(vid, true);
   else if (player.ready) startVideo();
   // sinon : le lecteur finit de charger, onPlayerReady lancera la vidéo
