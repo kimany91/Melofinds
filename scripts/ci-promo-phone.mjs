@@ -154,7 +154,12 @@ try {
   writeFileSync(join(D, 'promo-telephone.mp4'), Buffer.from(data.split(',')[1], 'base64'));
   res.video = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height:format=duration', '-of', 'json', join(D, 'promo-telephone.mp4')]).toString();
   try { res.leger = await run('leger'); } catch (e) { res.leger = { err: String(e.message).slice(0, 300) }; }
-  try { res.puissant = await run('puissant'); } catch (e) { res.puissant = { err: String(e.message).slice(0, 300) }; }  // carte graphique : mesuré, pas bloquant
+  // carte graphique (WebGPU simulé sur le processeur : très lent ici) : mesuré, pas bloquant ;
+  // l'étape affichée est relevée toutes les 20 s pour voir où ça en est
+  const trace = setInterval(() => { page.evaluate(() => `${Math.round(performance.now() / 1000)}s ${document.querySelector('#prJob')?.textContent || ''}`.slice(0, 160)).then((t) => (res.puissant_etapes ||= []).push(t)).catch(() => {}); }, 20000);
+  try { res.puissant = await run('puissant'); } catch (e) { res.puissant = { err: String(e.message).slice(0, 300) }; }
+  clearInterval(trace);
+  res.puissant_log = await page.evaluate(() => window.__mfAsrLog || null).catch(() => null);
 } catch (e) {
   res.err = String(e.stack || e).slice(0, 1500);
   await page.screenshot({ path: join(D, 'echec.png'), fullPage: true }).catch(() => {});
