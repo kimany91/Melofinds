@@ -6110,7 +6110,7 @@ function asrWords(chunks, lead, dur, real) {
 // Whisper s'arrête parfois en route (rap rapide sur un beat) : un passage de plus de PHONE_GAP s
 // sans aucun mot est réécouté tout seul (morceaux de 12 s au plus), jusqu'à PHONE_RELISTEN fois
 const PHONE_GAP = 3.5;
-const PHONE_RELISTEN = 8;
+const PHONE_RELISTEN = 10;
 function asrGaps(words, real) {
   const gaps = [];
   let at = 0;
@@ -6200,13 +6200,15 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
   // les passages sautés par Whisper : réécoutés un par un
   const tried = new Set();
   for (let n = 0; words.length && n < PHONE_RELISTEN; n++) {
-    const gap = asrGaps(words, real).find(([a]) => !tried.has(Math.round(a * 10)));
+    // chaque trou : écouté tel quel, puis (s'il reste muet) 2 s plus loin sans silence devant — Whisper
+    // « décroche » parfois sur le beat qui précède la voix
+    const gap = asrGaps(words, real).flatMap(([a, b]) => [[a, b, PHONE_LEAD], [a + 2, b, 0]]).find(([a, b]) => b - a > 3 && !tried.has(Math.round(a * 10)));
     if (!gap) break;
-    const [a, b] = gap;
+    const [a, b, lead] = gap;
     tried.add(Math.round(a * 10));
     const sub = ext.samples.slice(Math.floor(a * 16000), Math.floor(b * 16000));
-    const res = await asrRun(sub, model, (t, p) => step(/Écoute/.test(t) ? 'Écoute de la suite des paroles…' : t, p), PHONE_LEAD);
-    const add = asrWords(res.chunks, PHONE_LEAD, b - a, b - a).map((w) => ({ ...w, s: w.s + a, e: w.e + a })).filter((w) => w.s >= a - 0.05 && w.s < b);
+    const res = await asrRun(sub, model, (t, p) => step(/Écoute/.test(t) ? 'Écoute de la suite des paroles…' : t, p), lead);
+    const add = asrWords(res.chunks, lead, b - a, b - a).map((w) => ({ ...w, s: w.s + a, e: w.e + a })).filter((w) => w.s >= a - 0.05 && w.s < b);
     log.push({ reecoute: [+a.toFixed(2), +b.toFixed(2)], mots: add.length, texte: String(res.text || '').slice(0, 200) });
     if (add.length >= 3) words = asrMerge(words, add);  // 1 ou 2 mots sur un passage de beat : Whisper qui invente (« Merci. »)
   }
