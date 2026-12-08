@@ -194,9 +194,11 @@ jobs:
           $r.online = $online
           $u = Get-ChildItem "$dir\unins*.exe" | Select-Object -First 1
           Run-Wait $u.FullName @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') | Out-Null
-          for ($i = 0; $i -lt 90 -and (Test-Path "$dir\MelofindsPC.exe"); $i++) { Start-Sleep -Milliseconds 500 }
-          Start-Sleep -Seconds 2
-          $r.removed = -not (Test-Path "$dir\MelofindsPC.exe") -and -not (Test-Path "$dir\tools") -and -not (Test-Path "$dir\config.json")
+          # le désinstalleur se relance depuis un dossier temporaire et efface en arrière-plan : on attend qu'il ait fini
+          $left = { @("MelofindsPC.exe", "tools", "config.json") | Where-Object { Test-Path (Join-Path $dir $_) } }
+          for ($i = 0; $i -lt 120 -and (& $left).Count; $i++) { Start-Sleep -Milliseconds 500 }
+          $r.removed = (& $left).Count -eq 0
+          if (-not $r.removed) { Write-Host "Restent après désinstallation : $((& $left) -join ', ')"; Get-ChildItem $dir -Recurse -ErrorAction SilentlyContinue | Select-Object -First 30 | ForEach-Object { Write-Host "  $($_.FullName)" } }
           $r.desktop_lnk_removed = -not (Test-Path $desk)
           $r.autostart_removed = $null -eq (Get-ItemProperty -Path $run -Name MelofindsPC -ErrorAction SilentlyContinue)
           $r.prods_kept = Test-Path $prods

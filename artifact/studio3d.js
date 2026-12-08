@@ -1496,7 +1496,8 @@ async function w3Scene() {
     w3.wait = (async () => {
       const cv = document.createElement('canvas');
       cv.width = W3_PW; cv.height = W3_PH;
-      const s = await new W3Scene(cv, { samples: 4, shadowSize: 1024 }).init();
+      const phone = matchMedia('(pointer: coarse)').matches || isNative();  // aperçu léger : la mémoire du téléphone reste pour Whisper et la vidéo
+      const s = await new W3Scene(cv, { samples: phone ? 0 : 4, shadowSize: phone ? 512 : 1024 }).init();
       w3.scene = s;
       return s;
     })().catch((e) => { w3.wait = null; throw e; });

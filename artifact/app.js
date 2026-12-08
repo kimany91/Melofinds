@@ -5781,7 +5781,7 @@ const promo = {
     if (down && Date.now() - (cut.t || 0) < 2 * 3600e3) {
       promo.asrModel = down;
       local.set('promoAsr', down);
-      setTimeout(() => toast(`Ton téléphone a manqué de mémoire pendant l’écoute des paroles : le modèle « ${ASR_MODELS[down].label} » (plus léger) sera utilisé. Tu peux le changer dans Promo.`), 1500);
+      setTimeout(() => toast(`Ton téléphone a manqué de mémoire ${cut.after ? 'juste après' : 'pendant'} l’écoute des paroles : le modèle « ${ASR_MODELS[down].label} », moins gourmand, sera utilisé. Rechoisis ton son : ${cut.after ? 'tes paroles sont gardées' : 'relance l’écoute'}.`), 1500);
     } else if (Date.now() - (cut.t || 0) < 2 * 3600e3) {
       setTimeout(() => toast('Ton téléphone a manqué de mémoire pendant l’écoute des paroles : ferme les autres applis, choisis un extrait plus court, ou fais-le sur ton PC.'), 1500);
     }
@@ -6851,7 +6851,19 @@ function setPromoAudio(a) {
     prFetch('preview', { token: a.token }, `pv:${a.token}`, 'Ton son arrive sur ce téléphone…')
       .then((m) => { if (promo.audio === a) { au.src = m.url; promoWaveLoad(a); } }).catch(prErr);
   }
+  // le même son qu'avant une fermeture de l'appli : ses paroles déjà trouvées reviennent
+  const sv = local.get('promoLinesSave', null);
+  if (sv && sv.key === promoLinesKey(a) && Array.isArray(sv.lines) && sv.lines.length && Date.now() - (sv.t || 0) < 7 * 86400e3) {
+    promo.start = sv.start; promo.dur = sv.dur;
+    promo.lines = sv.lines.map((l) => ({ ...l }));
+    normLines();
+    setTimeout(() => toast('Paroles retrouvées pour ce son'), 300);
+  }
   renderPromoAll();
+}
+function promoLinesKey(a) { return `${a?.title || a?.name || ''}|${a?.blob?.size || a?.size || ''}|${a?.token || ''}`; }
+function promoLinesKeep() {
+  if (promo.audio && promo.lines.length) local.set('promoLinesSave', { key: promoLinesKey(promo.audio), lines: promo.lines, start: promo.start, dur: promo.dur, t: Date.now() });
 }
 // Choisir un fichier : dans le logiciel, la fenêtre du PC ; ailleurs, un fichier de ce téléphone envoyé au PC
 function chooseLocalFile(accept) {
@@ -7184,6 +7196,7 @@ function normLines() {
     if (n && (promo.lines[i].e > n.s || n.s - promo.lines[i].e <= 1.2)) promo.lines[i].e = n.s;  // pas de trou
     if (!n) promo.lines[i].e = Math.min(promo.dur, Math.max(promo.lines[i].e, promo.lines[i].s + 0.3));
   }
+  promoLinesKeep();  // tes retouches aussi
 }
 async function promoTranscribe() {
   if (!promo.audio) return;
@@ -7205,7 +7218,13 @@ async function promoTranscribe() {
     }
     promo.lines = (r.lines || []).map((l) => ({ ...l }));
     normLines();
+    promoLinesKeep();
     promo.result = null;
+    if (promoEngine() === 'phone') {
+      local.set('asrBusy', { model: promo.asrModel, t: Date.now(), after: true });
+      await new Promise((ok) => { setTimeout(ok, 1200); });
+      setTimeout(() => local.set('asrBusy', null), 6000);  // l'aperçu est passé sans souci
+    }
     if (!promo.lines.length) toast(promoEngine() === 'phone' ? 'Whisper n’a entendu aucune parole sur cet extrait : choisis le passage où tu rappes, ou colle tes paroles (elles seront placées sur ton son)'
       : 'Aucune parole entendue sur cet extrait : choisis un autre début, ou ajoute la voix seule');
     else if (text && r.aligned) toast(r.aligned.mode === 'reparti' ? 'Tes paroles sont placées à peu près sur ta voix (Whisper entend mal ce passage) : écoute et recale une ligne avec − / + si besoin'
@@ -7225,7 +7244,7 @@ function renderPromoLyrics() {
     h('input', { class: 'pr-t', value: fmtSec(l.s), 'aria-label': 'Début', onchange: (e) => { const v = parseSec(e.target.value); if (v != null && v < promo.dur) { l.s = v; normLines(); renderPromoLyrics(); } else e.target.value = fmtSec(l.s); } }),
     h('button', { type: 'button', class: 'pr-nudge', title: 'Plus tôt (0,1 s)', onclick: () => { l.s = Math.max(0, l.s - 0.1); normLines(); renderPromoLyrics(); } }, '−'),
     h('button', { type: 'button', class: 'pr-nudge', title: 'Plus tard (0,1 s)', onclick: () => { l.s = Math.min(promo.dur - 0.1, l.s + 0.1); normLines(); renderPromoLyrics(); } }, '+'),
-    h('input', { class: 'pr-txt', value: l.t, 'aria-label': 'Paroles', oninput: (e) => { l.t = e.target.value; promo.result = null; } }),
+    h('input', { class: 'pr-txt', value: l.t, 'aria-label': 'Paroles', oninput: (e) => { l.t = e.target.value; promo.result = null; promoLinesKeep(); } }),
     h('button', { type: 'button', class: 'pr-nudge', title: 'Écouter depuis cette ligne', onclick: () => promoPlay(l.s) }, icon('play')),
     h('button', { type: 'button', class: 'pr-nudge', title: 'Supprimer', onclick: () => { promo.lines.splice(i, 1); normLines(); renderPromoLyrics(); } }, icon('x'))));
   prFill(el, 

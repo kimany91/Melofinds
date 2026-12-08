@@ -1,6 +1,7 @@
 package io.github.kimany91.melofinds;
 
 import android.os.Bundle;
+import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 
@@ -21,6 +22,15 @@ public class MainActivity extends BridgeActivity {
                 @Override
                 @android.annotation.TargetApi(26)
                 public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                    // La page morte ne doit plus servir (Android l'exige) : retirée et détruite tout
+                    // de suite, puis l'écran est recréé avec une page neuve.
+                    try {
+                        ViewGroup parent = (ViewGroup) view.getParent();
+                        if (parent != null) parent.removeView(view);
+                        view.destroy();
+                    } catch (RuntimeException ignored) {
+                        // déjà détruite
+                    }
                     runOnUiThread(() -> {
                         if (!isFinishing() && !isDestroyed()) recreate();
                     });
