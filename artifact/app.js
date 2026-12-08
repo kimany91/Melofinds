@@ -5773,6 +5773,9 @@ const promo = {
 };
 // Whisper coupé en route (le téléphone a manqué de mémoire et a fermé la page) : la prochaine
 // écoute prend le modèle plus léger, et on le dit.
+// page fermée normalement (rechargée, quittée) : ce n'est pas un manque de mémoire. Une page tuée
+// par le téléphone, elle, ne passe pas par là : sa marque reste.
+addEventListener('pagehide', () => local.set('asrBusy', null));
 {
   const cut = local.get('asrBusy', null);
   if (cut) {
@@ -6857,7 +6860,7 @@ function setPromoAudio(a) {
     promo.start = sv.start; promo.dur = sv.dur;
     promo.lines = sv.lines.map((l) => ({ ...l }));
     normLines();
-    setTimeout(() => toast('Paroles retrouvées pour ce son'), 300);
+    toast('Paroles retrouvées pour ce son');
   }
   renderPromoAll();
 }
@@ -7205,8 +7208,15 @@ async function promoTranscribe() {
     let r;
     if (promoEngine() === 'phone') {
       const a = promo.audio;
-      r = await promoRunLocal('Lecture de ton son…', async () => transcribeOnPhone(await promoAudioBlob(a), promo.start, promo.dur,
-        { mode: promo.mode, text, model: promo.asrModel, onStep: promoStep }));
+      r = await promoRunLocal('Lecture de ton son…', async () => {
+        const out = await transcribeOnPhone(await promoAudioBlob(a), promo.start, promo.dur,
+          { mode: promo.mode, text, model: promo.asrModel, onStep: promoStep });
+        // marque « juste après » + une pause : la mémoire de Whisper est rendue avant l'aperçu (monde 3D…)
+        local.set('asrBusy', { model: promo.asrModel, t: Date.now(), after: true });
+        promoStep('Paroles trouvées, préparation de l’aperçu…', null);
+        await new Promise((ok) => { setTimeout(ok, 1200); });
+        return out;
+      });
     } else {
       if (!promo.hello) promo.hello = await prCall('hello');
       const rd = promo.hello?.ready || {};
@@ -7220,11 +7230,7 @@ async function promoTranscribe() {
     normLines();
     promoLinesKeep();
     promo.result = null;
-    if (promoEngine() === 'phone') {
-      local.set('asrBusy', { model: promo.asrModel, t: Date.now(), after: true });
-      await new Promise((ok) => { setTimeout(ok, 1200); });
-      setTimeout(() => local.set('asrBusy', null), 6000);  // l'aperçu est passé sans souci
-    }
+    if (promoEngine() === 'phone') setTimeout(() => local.set('asrBusy', null), 6000);  // l'aperçu est passé sans souci
     if (!promo.lines.length) toast(promoEngine() === 'phone' ? 'Whisper n’a entendu aucune parole sur cet extrait : choisis le passage où tu rappes, ou colle tes paroles (elles seront placées sur ton son)'
       : 'Aucune parole entendue sur cet extrait : choisis un autre début, ou ajoute la voix seule');
     else if (text && r.aligned) toast(r.aligned.mode === 'reparti' ? 'Tes paroles sont placées à peu près sur ta voix (Whisper entend mal ce passage) : écoute et recale une ligne avec − / + si besoin'
