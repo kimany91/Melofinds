@@ -166,6 +166,12 @@ def build(ctx):
         b.bind("<Button-1>", lambda e: cmd())
         return b
 
+    # ---------- presets : Enregistrer / Enregistrer sous / Ouvrir (tout le réglage de ta Promo)
+    pre_card = card(left, padx=16, pady=10)
+    pre_card.pack(fill="x", pady=(0, 10), padx=(0, 6))
+    s_pre = tk.Frame(pre_card, bg=PANEL)
+    s_pre.pack(fill="x")
+
     s_sound = step(1, "Ton son")
     s_lyr = step(2, "Les paroles")
     s_vis = step(3, "Le visuel")
@@ -529,7 +535,7 @@ def build(ctx):
         bg(lambda: PM.wave_samples(path), got_wave)
 
         def stem(found):  # ta piste voix exportée dans le projet : utilisée toute seule
-            if found and st["audio"] == Path(path):
+            if found and st["audio"] == Path(path) and not st["vocals"]:
                 st.update(vocals=found, vocals_auto=True)
                 render_sound()
         bg(lambda: PM.find_vocal_stem(path), stem)
@@ -1117,14 +1123,29 @@ def build(ctx):
         label(r2, "Couleurs", 9, MUTED).pack(side="left", padx=(0, 8))
         for k, name in G.PALETTE_NAMES.items():
             chip(r2, name, lambda k=k: choose_gen(g.get("style") or "aurore", k), on=bool(g) and cur_pal == k).pack(side="left", padx=(0, 4))
-        if getattr(ctx, "open_studio3d", None):  # le monde 3D se crée et se filme dans le studio du site (WebGL)
+        if getattr(ctx, "open_studio3d", None):  # le studio 3D s'ouvre ici, dans Promo, sur ton projet en cours
             b3 = tk.Frame(s_vis, bg=PANEL2, padx=10, pady=8)
             b3.pack(fill="x", pady=(0, 8))
             label(b3, "Monde 3D : un clip filmé dans ton monde", 10, FG, bold=True, wrap=280).pack(anchor="w")
-            label(b3, "Plaine, montagnes, fleuve, arbres, fleurs, château, chaînes… La caméra calcule son plan-séquence "
-                      "et tu étalonnes tout. La vidéo finie arrive dans ton dossier Promo.", 8, FAINT,
+            label(b3, "Plage, forêt enchantée, city la nuit, volcan… Le studio s'ouvre ici sur ton son. Quand tu valides, "
+                      "le monde est filmé sur ton extrait et devient le visuel de ta vidéo : tes paroles sont posées dessus.", 8, FAINT,
                   wrap=280).pack(anchor="w", pady=(2, 6))
-            Btn(b3, "Ouvrir le studio 3D", ctx.open_studio3d).pack(anchor="w")
+            Btn(b3, "Ouvrir le studio 3D", open_studio3d).pack(anchor="w")
+
+    def open_studio3d():
+        if not st["audio"]:
+            ctx.toast("Choisis d'abord ton son (étape 1) : le monde est filmé dessus")
+            return
+        if st["playing"]:
+            stop_play()
+        ctx.open_studio3d({"audio": str(st["audio"]), "start": float(st["start"]), "dur": float(st["dur"]),
+                           "title": st["title"] or Path(st["audio"]).stem, "dur_total": float(st["dur_total"] or 0)})
+
+    def w3d_done(v):  # le monde filmé arrive : il devient ton visuel
+        st["visuals"] = PM.visuals()
+        choose_visual(next((x for x in st["visuals"] if x.get("file") == v.get("file")), v))
+        ctx.toast("Monde 3D filmé sur ton son : c'est ton visuel")
+    ctx.w3d_done = w3d_done
 
     def choose_visual(v):
         if st["playing"]:
@@ -1463,7 +1484,176 @@ def build(ctx):
             ctx.toast("Description copiée")
         Btn(s_desc, "Copier la description", copy, kind="primary", padx=14, pady=6).pack(anchor="w", pady=(8, 0))
 
+    # ---------- presets
+    def snapshot():
+        """Tout ce que tu as réglé : son, extrait, paroles placées, visuel, style, texte, #."""
+        return {"audio": str(st["audio"] or ""), "title": st["title"], "label": st["label"], "voice": st["voice"],
+                "vocals": str(st["vocals"] or "") if st["vocals"] and not st.get("vocals_auto") else "",
+                "start": st["start"], "dur": st["dur"], "lines": st["lines"], "words": st["words"], "text": st["text"],
+                "style": st["style"], "fx": st["fx"], "kin": st["kin"], "pos": st["pos"], "scale": st["scale"],
+                "mode": st["mode"], "quality": st["quality"], "tags": st["tags"],
+                "bg": st["bg"], "gen": st["gen"], "vis": st["vis"]}
+
+    def render_presets():
+        clear(s_pre)
+        cur = st.get("preset")
+        row = tk.Frame(s_pre, bg=PANEL)
+        row.pack(fill="x")
+        label(row, "PRESET", 8, FAINT, bold=True).pack(side="left")
+        label(row, cur["name"] if cur else "aucun (nouveau)", 10, FG if cur else MUTED, bold=bool(cur)).pack(side="left", padx=(8, 0))
+        btns = tk.Frame(s_pre, bg=PANEL)
+        btns.pack(fill="x", pady=(6, 0))
+        Btn(btns, "Ouvrir…", open_presets, padx=10, pady=3).pack(side="left")
+        Btn(btns, "Enregistrer", lambda: save_preset(False), kind="primary", padx=10, pady=3).pack(side="left", padx=6)
+        Btn(btns, "Enregistrer sous…", lambda: save_preset(True), padx=10, pady=3).pack(side="left")
+        if cur:
+            Btn(btns, "Nouveau", lambda: (st.update(preset=None), render_presets()), kind="subtle", padx=8, pady=3).pack(side="right")
+
+    def ask_name(title, initial, done):
+        dlg = tk.Toplevel(root, bg=PANEL)
+        dlg.title(title)
+        dlg.transient(root)
+        dlg.resizable(False, False)
+        f = tk.Frame(dlg, bg=PANEL, padx=22, pady=18)
+        f.pack(fill="both", expand=True)
+        label(f, title, 12, bold=True).pack(anchor="w")
+        label(f, "Le nom de ton preset", 9, MUTED).pack(anchor="w", pady=(8, 4))
+        v = tk.StringVar(value=initial)
+        e = ctx.entry(f, v, width=36)
+        e.pack(fill="x", ipady=4)
+        e.select_range(0, "end")
+        e.focus_set()
+        r = tk.Frame(f, bg=PANEL)
+        r.pack(fill="x", pady=(14, 0))
+
+        def ok(_e=None):
+            name = v.get().strip()
+            if not name:
+                e.focus_set()
+                return
+            dlg.destroy()
+            done(name)
+        Btn(r, "Enregistrer", ok, kind="primary", padx=14, pady=5).pack(side="right")
+        Btn(r, "Annuler", dlg.destroy, kind="subtle", padx=10, pady=5).pack(side="right", padx=6)
+        e.bind("<Return>", ok)
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        dlg.update_idletasks()
+        dlg.geometry(f"+{root.winfo_rootx() + 240}+{root.winfo_rooty() + 110}")
+        dlg.grab_set()
+        st["dlg"] = dlg
+        return dlg
+
+    def save_preset(as_new):
+        cur = st.get("preset")
+        data = snapshot()
+
+        def write(name, pid):
+            def done(p):
+                st["preset"] = {"id": p["id"], "name": p["name"]}
+                render_presets()
+                ctx.toast(f"Preset « {p['name']} » enregistré" if pid else f"Nouveau preset « {p['name']} » enregistré")
+            bg(lambda: PM.preset_save(name, data, pid), done, lambda e: ctx.toast(f"Preset non enregistré : {e}"))
+        if cur and not as_new:
+            write(cur["name"], cur["id"])
+            return
+        base = (cur["name"] + " v2") if cur else (st["title"] or (Path(st["audio"]).stem if st["audio"] else "Ma promo"))
+        ask_name("Enregistrer sous" if cur else "Enregistrer le preset", base[:60], lambda name: write(name, None))
+
+    def apply_preset(p):
+        d = p["data"]
+        stop_play()
+        miss = []
+        a = Path(d["audio"]) if d["audio"] else None
+        if a and a.is_file():
+            set_audio(a, d["title"] or a.stem, d["label"], d["voice"])
+        else:
+            if a:
+                miss.append("le son")
+            st.update(audio=None, wave=None, dur_total=0.0, vocals=None, vocals_auto=False)
+        st.update(start=d["start"], dur=d["dur"], lines=[dict(x) for x in d["lines"]], words=[dict(x) for x in d["words"]],
+                  text=d["text"], style=d["style"], fx=d["fx"], kin=dict(d["kin"]), pos=d["pos"], scale=d["scale"],
+                  mode=d["mode"], quality=d["quality"], tags=d["tags"] or st["tags"], result=None, cur=-1, kplan=None)
+        if d["vocals"] and Path(d["vocals"]).is_file():
+            st.update(vocals=Path(d["vocals"]), vocals_auto=False)
+        if d["bg"]:
+            st["visuals"] = PM.visuals()
+            v = next((x for x in st["visuals"] if x.get("file") == d["bg"]["file"]), None)
+            if v:
+                choose_visual(v)
+                st["vis"] = dict(d["vis"])
+                load_frame()
+            else:
+                miss.append("le visuel")
+        elif d["gen"]:
+            st.update(gen=dict(d["gen"]), bg=None)
+            load_frame()
+        st["preset"] = {"id": p["id"], "name": p["name"]}
+        render_all()
+        render_visuals()
+        render_presets()
+        draw_sub()
+        ctx.toast(f"Preset « {p['name']} » ouvert" + (f" ({' et '.join(miss)} introuvable)" if miss else ""))
+
+    def open_presets():
+        items = PM.presets()
+        dlg = tk.Toplevel(root, bg=PANEL)
+        dlg.title("Ouvrir un preset")
+        dlg.transient(root)
+        dlg.resizable(False, False)
+        f = tk.Frame(dlg, bg=PANEL, padx=22, pady=18)
+        f.pack(fill="both", expand=True)
+        label(f, "Tes presets", 12, bold=True).pack(anchor="w")
+        label(f, "Le son, l'extrait, les paroles à leur place, le fond, la police, le style et les # reviennent tels quels.", 9, MUTED,
+              wrap=420).pack(anchor="w", pady=(4, 10))
+        lst = tk.Frame(f, bg=PANEL)
+        lst.pack(fill="x")
+
+        def fill():
+            clear(lst)
+            now = PM.presets()
+            if not now:
+                label(lst, "Aucun preset pour l'instant : règle ta Promo puis « Enregistrer ».", 9, MUTED, wrap=420).pack(anchor="w")
+            for p in now[:60]:
+                row = tk.Frame(lst, bg=PANEL2, padx=10, pady=6)
+                row.pack(fill="x", pady=2)
+                d = p["data"]
+                txt = tk.Frame(row, bg=PANEL2)
+                txt.pack(side="left", fill="x", expand=True)
+                tk.Label(txt, text=p["name"], bg=PANEL2, fg=FG, font=(FONT, 10, "bold"), anchor="w").pack(anchor="w")
+                meta = " · ".join(x for x in (d["title"][:30], f"{len(d['lines'])} ligne" + ("s" if len(d["lines"]) > 1 else "") if d["lines"] else "",
+                                              PM.STYLES[d["style"]]["label"] if d["style"] in PM.STYLES else "",
+                                              time.strftime("%d/%m %H:%M", time.localtime(p["at"])) if p["at"] else "") if x)
+                tk.Label(txt, text=meta, bg=PANEL2, fg=FAINT, font=(FONT, 8), anchor="w").pack(anchor="w")
+                Btn(row, "Supprimer", lambda p=p: delete(p), kind="subtle", padx=6, pady=2).pack(side="right")
+                Btn(row, "Renommer", lambda p=p: ask_name("Renommer", p["name"], lambda n, p=p: rename(p, n)),
+                    kind="subtle", padx=6, pady=2).pack(side="right")
+                Btn(row, "Ouvrir", lambda p=p: (dlg.destroy(), apply_preset(p)), kind="primary", padx=10, pady=2).pack(side="right", padx=4)
+
+        def rename(p, n):
+            q = PM.preset_rename(p["id"], n)
+            if st.get("preset") and st["preset"]["id"] == p["id"]:
+                st["preset"]["name"] = q["name"]
+                render_presets()
+            fill()
+
+        def delete(p):
+            if not ctx.messagebox.askyesno("Supprimer", f"Supprimer le preset « {p['name']} » ?", parent=dlg):
+                return
+            PM.preset_delete(p["id"])
+            if st.get("preset") and st["preset"]["id"] == p["id"]:
+                st["preset"] = None
+                render_presets()
+            fill()
+        fill()
+        Btn(f, "Fermer", dlg.destroy, kind="subtle", padx=10, pady=5).pack(anchor="e", pady=(12, 0))
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        dlg.update_idletasks()
+        dlg.geometry(f"+{root.winfo_rootx() + 220}+{root.winfo_rooty() + 90}")
+        st["dlg"] = dlg
+        return items
+
     def render_all():
+        render_presets()
         render_sound()
         render_lyrics()
         render_style()
@@ -1487,6 +1677,7 @@ def build(ctx):
     # (tests / captures : actions de la page)
     st["api"] = {"set_audio": set_audio, "render_all": render_all, "load_frame": load_frame, "draw_preview": draw_preview,
                  "render_visuals": render_visuals, "norm": lambda: norm_lines(st["lines"], st["dur"]),
-                 "choose_visual": choose_visual, "start_video": start_video, "stop_video": stop_video, "show_frame": show_video_frame}
+                 "choose_visual": choose_visual, "start_video": start_video, "snapshot": snapshot, "save_preset": save_preset,
+                 "apply_preset": apply_preset, "open_presets": open_presets, "stop_video": stop_video, "show_frame": show_video_frame}
     ctx.root._promo = st
     return st

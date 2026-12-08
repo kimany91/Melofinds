@@ -402,13 +402,15 @@ class Panel:
         par le pont), et le pont est recréé s'il n'est plus là."""
         if not self.alive():
             return False
-        view = view if view in ("search", "promo", "promo3d") else "search"
+        view = view if view in ("search", "promo", "promo3d", "promo3d-pc") else "search"
 
         def go():
             if self.service and not (self.bridge and self.bridge.alive):
                 self._bridge()
             try:
-                if view == "promo3d":  # le studio 3D (Promo du site)
+                if view == "promo3d-pc":  # le studio 3D pour la Promo du logiciel (ton projet en cours)
+                    self._eval("(window.mfW3OpenPc ? (mfW3OpenPc(), 1) : (location.hash = 'promo', 0))")
+                elif view == "promo3d":  # le studio 3D (Promo du site)
                     self._eval("(window.mfW3Open ? (mfW3Open(), 1) : (location.hash = 'promo', 0))")
                 else:
                     self._eval(f"(window.mfShowView ? (mfShowView('{view}'), 1) : (location.hash = '{view}', 0))")
@@ -418,6 +420,19 @@ class Panel:
         return True
 
     # --- depuis Tk
+    def move_to(self, host_hwnd, size):
+        """La fenêtre du site change de cadre (page Rechercher ↔ studio 3D dans Promo)."""
+        if not (WINDOWS and self.alive()):
+            return False
+        try:
+            _U.SetParent(self.hwnd, host_hwnd)
+            self.resize(*size)
+            _U.ShowWindow(self.hwnd, 5)  # SW_SHOW
+            return True
+        except Exception as e:
+            log(f"changement de cadre impossible : {e}")
+            return False
+
     def resize(self, w, h):
         self.size = (int(w), int(h))
         if WINDOWS and self.hwnd:

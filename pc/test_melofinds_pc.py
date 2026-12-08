@@ -1932,6 +1932,40 @@ class Promo(unittest.TestCase):
         self.assertEqual(lines[1]["e"], 2.5)  # vrai silence avant « c » : gardé
         self.assertEqual(PG.description("LESGUI", "#rap rapfr", "psxsht"), "LESGUI\n\n#rap #rapfr\n\nvisuel : @psxsht")
 
+    def test_presets_enregistrer_et_enregistrer_sous(self):
+        PM = self.PM
+        data = {"audio": str(self.d / "LESGUI 1.2.wav"), "title": "LESGUI", "label": "v1.2", "voice": True, "start": 12.5, "dur": 20,
+                "lines": [{"t": "elle veut que j'la capte", "s": 1.2, "e": 3.4, "wo": [0, 0.3, 0.6]}, {"t": "hors", "s": 30, "e": 40}],
+                "words": [{"w": "elle", "s": 1.2, "e": 1.4, "g": 0}], "text": "elle veut", "style": "impact", "fx": "pop",
+                "kin": {"layout": "nimporte", "ink": "noir"}, "pos": "bas", "scale": 1.3, "mode": "court", "quality": "rapide",
+                "tags": "#rap", "bg": {"file": "godhandusa - AbC.mp4", "user": "godhandusa"}, "gen": None,
+                "vis": {"start": 2.5, "len": 4, "speed": 1.5}}
+        a = PM.preset_save("Clip LESGUI", data)
+        self.assertRegex(a["id"], r"^[0-9a-f]{12}$")
+        got = PM.presets()[0]["data"]
+        self.assertEqual((got["start"], got["dur"], got["pos"], got["scale"], got["bg"]["file"], got["vis"]["speed"]), (12.5, 20, "bas", 1.3, "godhandusa - AbC.mp4", 1.5))
+        self.assertEqual(got["lines"][0], {"t": "elle veut que j'la capte", "s": 1.2, "e": 3.4, "wo": [0, 0.3, 0.6]})  # le texte reste à sa place
+        self.assertEqual(got["lines"][1]["s"], 20)  # jamais hors de l'extrait
+        self.assertEqual(got["kin"]["layout"], "classique")  # valeur inconnue : défaut
+        self.assertEqual(got["words"], [{"w": "elle", "s": 1.2, "e": 1.4, "g": 0}])
+        # Enregistrer : met à jour le même preset
+        b = PM.preset_save("Clip LESGUI", dict(data, pos="haut"), a["id"])
+        self.assertEqual(b["id"], a["id"])
+        self.assertEqual(len(PM.presets()), 1)
+        self.assertEqual(PM.presets()[0]["data"]["pos"], "haut")
+        # Enregistrer sous : une nouvelle version, l'ancienne reste ; même nom → (2)
+        c = PM.preset_save("Clip LESGUI", dict(data, style="impact", gen={"style": "tunnel", "palette": "feu"}, bg=None))
+        self.assertNotEqual(c["id"], a["id"])
+        self.assertEqual(c["name"], "Clip LESGUI (2)")
+        self.assertEqual([p["name"] for p in PM.presets()], ["Clip LESGUI (2)", "Clip LESGUI"])
+        self.assertEqual(PM.presets()[0]["data"]["gen"], {"style": "tunnel", "palette": "feu"})
+        self.assertEqual(PM.preset_rename(a["id"], "  Clip   final ")["name"], "Clip final")
+        PM.preset_delete(c["id"])
+        self.assertEqual([p["name"] for p in PM.presets()], ["Clip final"])
+        # fichier touché à la main : rien de dangereux ne passe
+        bad = PM.clean_preset({"audio": "C:/x/virus.exe", "bg": {"file": "../config.json"}, "scale": "nan", "lines": "x"})
+        self.assertEqual((bad["audio"], bad["bg"], bad["scale"], bad["lines"]), ("", None, 1.0, []))
+
     def test_piste_voix_trouvee_dans_le_projet(self):
         PM = self.PM
         d = self.d / "Projets" / "LESGUI"
@@ -3488,6 +3522,33 @@ class MondeTroisD(unittest.TestCase):
             self.svc.keep_done({"uid": "c" * 16, "of": of, "title": "x"}, self.cfg)
         self.assertFalse(self.PM.videos_dir(self.cfg).exists() and any(self.PM.videos_dir(self.cfg).iterdir()))
 
+    def test_studio_dans_promo_le_monde_devient_un_visuel(self):
+        webm = b"\x1a\x45\xdf\xa3" + bytes(range(80))
+        of = self.send("f" * 16, webm)
+        v = self.svc.keep_done({"uid": "f" * 16, "of": of, "title": "Monde 3D - Plage"}, self.cfg, as_visual=True)
+        self.assertTrue(v["file"].startswith("Monde 3D - Plage") and v["file"].endswith(".webm"))
+        self.assertEqual((self.PM.visuals_dir(self.cfg) / v["file"]).read_bytes(), webm)
+        self.assertEqual(self.PM.visuals(self.cfg)[0]["file"], v["file"])
+        self.assertFalse(self.PM.videos_dir(self.cfg).exists() and any(self.PM.videos_dir(self.cfg).iterdir()))
+        of = self.send("9" * 16, b"MZ\x90\x00 programme" * 3)  # jamais autre chose qu'une vraie vidéo
+        with self.assertRaises(self.PM.PromoError):
+            self.svc.keep_done({"uid": "9" * 16, "of": of, "title": "x"}, self.cfg, as_visual=True)
+
+    def test_studio_recoit_ton_projet_en_cours(self):
+        son = self.root / "ma prod.wav"
+        son.write_bytes(b"RIFF....WAVE")
+        self.assertEqual(self.svc.call("w3d.ctx", {}, None), {"start": 0.0, "dur": 20.0})
+        self.svc.w3d_ctx = {"audio": str(son), "start": 12.5, "dur": 18, "title": "Ma prod", "dur_total": 180}
+        r = self.svc.call("w3d.ctx", {}, None)
+        self.assertEqual((r["start"], r["dur"], r["audio"]["title"], r["audio"]["dur"]), (12.5, 18.0, "Ma prod", 180.0))
+        self.assertEqual(self.svc.path_of(r["audio"]["token"]), son)
+        self.svc.w3d_ctx = {"audio": str(self.root / "pas un son.exe")}  # jamais un autre fichier
+        self.assertNotIn("audio", self.svc.call("w3d.ctx", {}, None))
+        back = []
+        self.svc.on_w3d_back = lambda: back.append(1)
+        self.assertTrue(self.svc.call("w3d.back", {}, None))
+        self.assertEqual(back, [1])
+
     def test_refuse_les_envois_bizarres(self):
         for bad in ({"uid": "../../etc", "i": 0, "of": 1, "b64": "AA=="}, {"uid": "d" * 16, "i": 3, "of": 2, "b64": "AA=="},
                     {"uid": "d" * 16, "i": 0, "of": 999, "b64": "AA=="}, {"uid": "d" * 16, "i": 0, "of": 1, "b64": "pas du base64 !"}):
@@ -3577,3 +3638,40 @@ class TelechargementRepris(unittest.TestCase):
         os.utime(mpc.P.busy, (old, old))  # marque d'un programme coupé : expirée
         self.assertFalse(mpc.is_busy())
         mpc.P.busy.unlink()
+
+
+class EcouteSansPub(unittest.TestCase):
+    """Écoute dans le logiciel : le lien du son vient de yt-dlp (pas du lecteur YouTube et ses pubs)."""
+
+    def setUp(self):
+        import mf_promo as PM
+        self.PM = PM
+        PM._YT_AUDIO.clear()
+
+    def test_lien_du_son_par_ytdlp(self):
+        import subprocess
+        seen = []
+
+        def fake(args, timeout):
+            seen.append(args)
+            return subprocess.CompletedProcess(args, 0, b"https://rr1---sn.googlevideo.com/videoplayback?itag=140&x=1\n", b"")
+        with mock.patch.object(mpc, "tool_path", lambda n: "yt-dlp.exe"), mock.patch.object(mpc, "run_tool", fake):
+            svc = self.PM.Service()
+            r = svc.call("ytaudio", {"id": "dQw4w9WgXcQ"}, None)
+            self.assertTrue(r["url"].startswith("https://rr1---sn.googlevideo.com/"))
+            svc.call("ytaudio", {"id": "dQw4w9WgXcQ"}, None)  # gardé : yt-dlp n'est pas relancé
+        self.assertEqual(len(seen), 1)
+        self.assertIn("-g", seen[0])
+        self.assertEqual(seen[0][-1], "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+
+    def test_refuse_autre_chose_qu_une_video(self):
+        for bad in ("", "../../x", "dQw4w9WgXcQ; rm", "a" * 40):
+            with self.assertRaises(self.PM.PromoError):
+                self.PM.yt_audio_url(bad)
+
+    def test_echec_clair(self):
+        import subprocess
+        with mock.patch.object(mpc, "tool_path", lambda n: "yt-dlp.exe"), \
+                mock.patch.object(mpc, "run_tool", lambda a, t: subprocess.CompletedProcess(a, 1, b"", b"ERROR: Sign in")):
+            with self.assertRaises(self.PM.PromoError):
+                self.PM.yt_audio_url("dQw4w9WgXcQ")

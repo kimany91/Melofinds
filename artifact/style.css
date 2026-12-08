@@ -1079,6 +1079,14 @@ body.mobile .chan-txt b { font-size: 17px; }
 .chip.pr-novoice { opacity: .6; border-style: dashed; }
 .pr-warn { color: var(--warn); }
 .pr-row > .pc-input { flex: 1 1 220px; padding: 9px 12px; font-size: 14px; }
+.pr-preset-card { gap: 10px; padding: 12px 16px; }
+.pr-preset-k { font: 700 11px var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.pr-preset-head b { font-size: 15px; overflow-wrap: anywhere; }
+.pr-presets { display: grid; gap: 6px; max-height: 360px; overflow-y: auto; }
+.pr-preset { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.pr-preset.on { border-color: var(--accent); }
+.pr-preset-t { display: grid; gap: 2px; min-width: 0; }
+.pr-preset-t b { overflow-wrap: anywhere; }
 .pr-dot { width: 10px; height: 10px; border-radius: 3px; background: var(--accent); }
 .pr-sel { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .pr-sel b { font-size: 15px; }
@@ -1174,7 +1182,7 @@ body.mobile .chan-txt b { font-size: 17px; }
 @keyframes prIndet { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @media (max-width: 860px) { .pr-cols { grid-template-columns: 1fr; } .pr-side { position: static; max-width: 320px; } }
 
-.pc-diag { margin: 0; max-height: 46vh; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); font: 500 11.5px/1.45 var(--f-mono, monospace); white-space: pre-wrap; word-break: break-word; }
+.pc-diag { margin: 0; max-height: 46vh; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); font: 500 11.5px/1.45 var(--f-mono); white-space: pre-wrap; word-break: break-word; }
 /* Texte géant : encre, couleur secondaire, « suit le son » */
 .pr-kin { display: flex; flex-wrap: wrap; gap: 4px 22px; }
 .pr-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
@@ -1242,3 +1250,5 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
   .w3-top { padding: 8px 12px; }
   .w3-map { width: 60px; height: 60px; right: 6px; bottom: 6px; }
 }
+
+.w3-pcjob { margin-left: auto; padding: 4px 10px; border-radius: 999px; background: rgba(127,127,127,.16); font-size: 12px; white-space: nowrap; }

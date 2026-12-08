@@ -313,6 +313,7 @@ if (isNative()) {
       nativeYt.wifi = f.includes('wifiPc');
       nativeYt.wifiUp = f.includes('wifiUp');
       nativeYt.saveMedia = f.includes('saveMedia');
+      nativeYt.ytAudio = f.includes('ytAudio');
       if (nativeYt.phone) phoneSetup();
       if (nativeYt.wifi) wifiStart();
     } catch { /* ancienne version de l'APK */ }
@@ -1359,10 +1360,25 @@ function destroyFrame() {
 // (mêmes commandes, mêmes états) : tout le reste du site marche pareil. Si Piped ne répond
 // pas ou que le son ne se lit pas, on repasse tout seul sur le lecteur YouTube intégré.
 const adFreeOn = () => local.get('adFree', true) !== false;
-const adFreeCache = new Map(); // vid → { url, at }
+const adFreeCache = new Map(); // vid → { url, at, direct }
+const adFreeDirectBad = new Set();  // vid dont le lien direct ne s'est pas lu : Piped pour celui-là
+// Sources sans pub les plus sûres : l'APK (NewPipe, sur le téléphone) et le logiciel PC (yt-dlp).
+// Piped (serveurs publics, souvent en panne) ne vient qu'après.
+const adFreeDirectOk = () => (isNative() && nativeYt.ytAudio) || Boolean(pcBridge());
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('trop lent')), ms))]);
+async function adFreeDirect(vid) {
+  if (adFreeDirectBad.has(vid)) return null;
+  try {
+    if (isNative() && nativeYt.ytAudio) return (await withTimeout(mfn().ytAudio({ id: vid }), 15000))?.url || null;
+    if (pcBridge()) return (await withTimeout(pcBridge().call('ytaudio', { id: vid }), 45000))?.url || null;
+  } catch { /* source suivante */ }
+  return null;
+}
 async function adFreeSrc(vid) {
   const c = adFreeCache.get(vid);
-  if (c && Date.now() - c.at < 2 * 3600e3) return c.url;
+  if (c && Date.now() - c.at < (c.direct ? 3600e3 : 2 * 3600e3)) return c.url;
+  const direct = await adFreeDirect(vid);
+  if (direct && /^https:\/\//.test(direct)) { adFreeCache.set(vid, { url: direct, at: Date.now(), direct: true }); return direct; }
   const bad = local.get('adFreeDown', 0) || 0;
   if (Date.now() - bad < 20 * 60e3) throw new Error('piped indisponible');
   const t0 = Date.now();
@@ -1391,7 +1407,17 @@ function adFreeFrame(vid) {
   ['playing', 'pause', 'waiting', 'timeupdate', 'loadedmetadata', 'seeked'].forEach((ev) => a.addEventListener(ev, () => { if (ev === 'playing') ended = false; info(); }));
   a.addEventListener('ended', () => { ended = true; info(); });
   // son illisible (lien expiré, serveur Piped en panne) : lecteur YouTube à la place
-  a.addEventListener('error', () => { if (live() && a.getAttribute('src')) fallBack(fake.vid); });
+  a.addEventListener('error', () => {
+    if (!live() || !a.getAttribute('src')) return;
+    const c = adFreeCache.get(fake.vid);
+    if (c?.direct) {  // lien direct illisible : on essaie Piped avant le lecteur YouTube
+      adFreeDirectBad.add(fake.vid);
+      adFreeCache.delete(fake.vid);
+      load(fake.vid, Boolean(player.item) && !player.userPaused);
+      return;
+    }
+    fallBack(fake.vid);
+  });
   const load = async (id, play) => {
     fake.vid = id;
     ended = false;
@@ -1407,7 +1433,7 @@ function adFreeFrame(vid) {
     }
   };
   const fallBack = (id) => {
-    if (!adFreeCache.has(id)) local.set('adFreeDown', Date.now());
+    if (!adFreeCache.has(id) && !adFreeDirectOk()) local.set('adFreeDown', Date.now());
     adFreeCache.delete(id);
     const want = Boolean(player.item) && !player.userPaused;
     player.ready = false;
@@ -1434,7 +1460,7 @@ function adFreeFrame(vid) {
 }
 
 function createFrame(vid, autoplay) {
-  if (adFreeOn() && Date.now() - (local.get('adFreeDown', 0) || 0) > 20 * 60e3) {
+  if (adFreeOn() && (adFreeDirectOk() || Date.now() - (local.get('adFreeDown', 0) || 0) > 20 * 60e3)) {
     destroyFrame();
     const f = adFreeFrame(vid);
     player.frame = f;
@@ -6787,7 +6813,7 @@ function promoInit() {
   }).catch(() => {});
 }
 window.addEventListener('mfpc-ready', promoInit);
-function promoOpenView(v) { if (v === 'promo3d') { showView('promo'); setTimeout(() => w3Open(), 300); } else showView(v); }
+function promoOpenView(v) { if (v === 'promo3d-pc') { window.mfW3OpenPc?.(); return; } if (v === 'promo3d') { showView('promo'); setTimeout(() => w3Open(), 300); } else showView(v); }
 
 function renderPromo() {
   const root = $('#promoRoot');
@@ -6800,6 +6826,7 @@ function renderPromo() {
   prFill(root, 
     h('div', { class: 'pr-cols' },
       h('div', { class: 'pr-steps' },
+        h('div', { class: 'pr-card pr-preset-card', id: 'prPreset' }),
         h('div', { class: 'pr-card', id: 'prEngine' }),
         h('div', { class: 'pr-card', id: 'prSound' }), h('div', { class: 'pr-card', id: 'prLyrics' }),
         h('div', { class: 'pr-card', id: 'prVisual' }), h('div', { class: 'pr-card', id: 'prStyle' }),
@@ -6826,7 +6853,7 @@ function renderPromo() {
     prCall('visuals').then((v) => { promo.visuals = v || []; renderPromoVisual(); }).catch(() => { promo.visuals = []; renderPromoVisual(); });
   } else { promo.projects = []; promo.visuals = []; }
 }
-function renderPromoAll() { renderPromoEngine(); renderPromoSound(); renderPromoLyrics(); renderPromoVisual(); renderPromoStyle(); renderPromoExport(); renderPromoDesc(); renderPromoPreview(); }
+function renderPromoAll() { renderPromoPreset(); renderPromoEngine(); renderPromoSound(); renderPromoLyrics(); renderPromoVisual(); renderPromoStyle(); renderPromoExport(); renderPromoDesc(); renderPromoPreview(); }
 
 function renderPromoJob() {
   const el = $('#prJob');
@@ -6838,7 +6865,7 @@ function renderPromoJob() {
 function prErr(e) { toast(String(e?.message || e || 'Erreur').slice(0, 220)); }
 
 // ----- 1. Le son
-function setPromoAudio(a) {
+function setPromoAudio(a, opt = {}) {
   promo.audio = a;
   promo.lines = [];
   promo.result = null;
@@ -6856,13 +6883,220 @@ function setPromoAudio(a) {
   }
   // le même son qu'avant une fermeture de l'appli : ses paroles déjà trouvées reviennent
   const sv = local.get('promoLinesSave', null);
-  if (sv && sv.key === promoLinesKey(a) && Array.isArray(sv.lines) && sv.lines.length && Date.now() - (sv.t || 0) < 7 * 86400e3) {
+  if (!opt.preset && sv && sv.key === promoLinesKey(a) && Array.isArray(sv.lines) && sv.lines.length && Date.now() - (sv.t || 0) < 7 * 86400e3) {
     promo.start = sv.start; promo.dur = sv.dur;
     promo.lines = sv.lines.map((l) => ({ ...l }));
     normLines();
     toast('Paroles retrouvées pour ce son');
   }
   renderPromoAll();
+}
+// ----- Presets : tout ce que tu as réglé (son, extrait, paroles placées, fond, police, style, #) sous un nom.
+// « Enregistrer » met à jour le preset ouvert, « Enregistrer sous » en crée un nouveau (comme sur Windows).
+// Gardés sur ce téléphone (IndexedDB), avec ton son et ton visuel de ce téléphone.
+const PRESET_BLOB_MAX = 300e6;
+const prePre = { cur: null, ui: null, items: null, busy: false };
+const presetStore = {
+  db: null, mem: [],
+  open() {
+    if (this.db !== null) return this.db;
+    this.db = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open('melofinds-presets', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('presets', { keyPath: 'id' });
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch { resolve(null); }
+    });
+    return this.db;
+  },
+  async tx(mode, fn) {
+    const db = await this.open();
+    if (!db) return fn(null);
+    return new Promise((resolve, reject) => {
+      const t = db.transaction('presets', mode);
+      const out = fn(t.objectStore('presets'));
+      t.oncomplete = () => resolve(out?.result ?? out);
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error || new Error('abandon'));
+    });
+  },
+  async all() {
+    let rows = null;
+    try { rows = await this.tx('readonly', (st) => (st ? st.getAll() : null)); } catch { /* mémoire */ }
+    return (Array.isArray(rows) ? rows : this.mem).filter((r) => r && r.id && r.name).sort((a, b) => b.at - a.at);
+  },
+  async put(r) {
+    const db = await this.open();
+    if (!db) { this.mem = [r, ...this.mem.filter((x) => x.id !== r.id)]; return 'mem'; }
+    await this.tx('readwrite', (st) => st.put(r));
+    return 'db';
+  },
+  async del(id) {
+    this.mem = this.mem.filter((r) => r.id !== id);
+    try { await this.tx('readwrite', (st) => st?.delete(id)); } catch { /* déjà absent */ }
+  },
+};
+function presetName(name, items, skip) {
+  const base = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Preset';
+  const taken = new Set(items.filter((p) => p.id !== skip).map((p) => p.name.toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  let n = 2;
+  while (taken.has(`${base.slice(0, 54)} (${n})`.toLowerCase())) n++;
+  return `${base.slice(0, 54)} (${n})`;
+}
+function promoSnap() {
+  const a = promo.audio;
+  const bg = promo.bg;
+  const copy = (x) => (x == null ? null : JSON.parse(JSON.stringify(x)));
+  return {
+    audio: a ? { kind: a.blob ? 'tel' : (a.token ? 'pc' : ''), title: a.title || '', label: a.label || '', voice: a.voice !== false, dur: a.dur || null, color: a.color || null } : null,
+    start: promo.start, dur: promo.dur, lines: copy(promo.lines) || [], text: promo.text || '', desc: promo.desc,
+    style: promo.style, fx: promo.fx, kin: copy(promo.kin), pos: promo.pos, scale: promo.scale, mode: promo.mode, tags: copy(promo.tags),
+    bg: bg ? { file: bg.file || '', name: bg.name || '', user: bg.user || '', local: Boolean(bg.local) } : null,
+    vis: copy(promo.vis), gen: copy(promo.gen), w3d: copy(promo.w3d),
+  };
+}
+async function promoPresetSave(asNew, name) {
+  if (prePre.busy) return;
+  prePre.busy = true;
+  try {
+    const items = await presetStore.all();
+    const old = !asNew && prePre.cur ? items.find((p) => p.id === prePre.cur.id) : null;
+    const data = promoSnap();
+    const rec = { id: old ? old.id : randHex(6), name: presetName(name || old?.name, items, old?.id), at: Date.now(), data, audioBlob: null, visBlob: null };
+    const lost = [];
+    if (data.audio?.kind === 'tel') { if (promo.audio.blob.size <= PRESET_BLOB_MAX) rec.audioBlob = promo.audio.blob; else lost.push('le son'); }
+    if (data.bg?.local && promo.bg.blob) { if (promo.bg.blob.size <= PRESET_BLOB_MAX) rec.visBlob = promo.bg.blob; else lost.push('le visuel'); }
+    let where;
+    try { where = await presetStore.put(rec); } catch {
+      // plus de place : le réglage est gardé, sans les fichiers
+      if (rec.audioBlob) lost.push('le son');
+      if (rec.visBlob) lost.push('le visuel');
+      rec.audioBlob = null; rec.visBlob = null;
+      where = await presetStore.put(rec);
+    }
+    prePre.cur = { id: rec.id, name: rec.name };
+    prePre.ui = null;
+    prePre.items = null;
+    toast((old ? `Preset « ${rec.name} » enregistré` : `Nouveau preset « ${rec.name} » enregistré`)
+      + (lost.length ? ` (sans ${lost.join(' ni ')} : trop lourd pour ce téléphone)` : '')
+      + (where === 'mem' ? ' — gardé seulement jusqu’à la fermeture de la page' : ''));
+  } catch (e) { prErr(e); } finally { prePre.busy = false; renderPromoPreset(); }
+}
+async function promoPresetApply(rec) {
+  const d = rec.data || {};
+  const miss = [];
+  $('#prAudio')?.pause();
+  let a = null;
+  if (d.audio?.kind === 'tel' && rec.audioBlob) {
+    a = { local: URL.createObjectURL(rec.audioBlob), blob: rec.audioBlob, title: d.audio.title, label: d.audio.label, dur: d.audio.dur, voice: d.audio.voice };
+  } else if (d.audio?.kind === 'pc' && promoPcOk()) {
+    if (!promo.projects?.length) { try { promo.projects = (await prCall('projects')) || []; } catch { /* PC éteint */ } }
+    const pj = (promo.projects || []).find((x) => x.title === d.audio.title);
+    const f = pj?.files?.find((x) => x.label === d.audio.label);
+    if (f) a = { token: f.token, title: pj.title, dur: null, label: f.label, voice: f.voice, color: pj.color };
+  }
+  if (a) setPromoAudio(a, { preset: true });
+  else if (d.audio) miss.push(d.audio.kind === 'pc' ? 'le son (relie ton PC)' : 'le son');
+  promo.start = Number(d.start) || 0;
+  promo.dur = Number(d.dur) || 20;
+  promo.lines = Array.isArray(d.lines) ? d.lines.map((l) => ({ ...l })) : [];
+  promo.text = String(d.text || '');
+  if (PROMO_STYLES[d.style]) promo.style = d.style;
+  if (PROMO_FX[d.fx]) promo.fx = d.fx;
+  promo.kin = promoKinClean(d.kin);
+  if (['centre', 'bas', 'haut'].includes(d.pos)) promo.pos = d.pos;
+  promo.scale = Number(d.scale) || 1;
+  if (LYRIC_MODES[d.mode]) promo.mode = d.mode;
+  if (Array.isArray(d.tags)) promo.tags = d.tags.slice();
+  promo.gen = null; promo.w3d = null;
+  if (d.bg) {
+    let v = null;
+    if (d.bg.local && rec.visBlob) {
+      const url = URL.createObjectURL(rec.visBlob);
+      v = { local: url, blob: rec.visBlob, file: d.bg.file || `tel:${randHex(6)}`, name: d.bg.name, user: d.bg.user || '', thumb_data: await videoPoster(url) };
+      promo.localVisuals = [v, ...promo.localVisuals.filter((x) => x.file !== v.file)];
+    } else if (!d.bg.local) {
+      if (promoPcOk() && !promo.visuals?.length) { try { promo.visuals = (await prCall('visuals')) || []; } catch { /* PC éteint */ } }
+      v = (promo.visuals || []).find((x) => x.file === d.bg.file) || null;
+    }
+    if (v) { promoChooseVisual(v); if (d.vis) promo.vis = { ...d.vis }; } else { promo.bg = null; miss.push('le visuel'); }
+  } else if (d.gen) {
+    promo.bg = null; promo.gen = { ...d.gen };
+  } else if (d.w3d && typeof w3dClean === 'function') {
+    promo.bg = null; promo.w3d = JSON.parse(JSON.stringify(w3dClean(d.w3d)));
+  } else promo.bg = null;
+  promo.desc = d.desc == null ? null : String(d.desc);
+  promo.result = null;
+  prePre.cur = { id: rec.id, name: rec.name };
+  prePre.ui = null;
+  if (promo.audio && promo.lines.length) promoLinesKeep();
+  renderPromoAll();
+  toast(`Preset « ${rec.name} » ouvert` + (miss.length ? ` (${miss.join(' et ')} introuvable)` : ''));
+}
+function renderPromoPreset() {
+  const el = $('#prPreset');
+  if (!el) return;
+  const ui = prePre.ui;
+  const cur = prePre.cur;
+  const nameForm = (initial, label, done) => {
+    const inp = h('input', { class: 'pc-input', value: initial, maxlength: 60, 'aria-label': 'Nom du preset' });
+    setTimeout(() => { inp.focus(); inp.select(); }, 0);
+    return h('form', { class: 'pr-row', onsubmit: (e) => { e.preventDefault(); const v = inp.value.trim(); if (v) done(v); else inp.focus(); } },
+      inp, h('button', { type: 'submit', class: 'primary' }, label),
+      h('button', { type: 'button', class: 'ghost', onclick: () => { prePre.ui = null; renderPromoPreset(); } }, 'Annuler'));
+  };
+  const head = h('div', { class: 'pr-row pr-preset-head' },
+    h('span', { class: 'pr-preset-k' }, 'Preset'),
+    h('b', { class: cur ? '' : 'hint' }, cur ? cur.name : 'aucun (nouveau)'));
+  const btns = h('div', { class: 'pr-row' },
+    h('button', { type: 'button', class: `ghost${ui === 'list' ? ' active' : ''}`, onclick: () => { prePre.ui = ui === 'list' ? null : 'list'; prePre.items = null; renderPromoPreset(); } }, 'Ouvrir…'),
+    h('button', { type: 'button', class: 'primary', disabled: prePre.busy, onclick: () => { if (cur) promoPresetSave(false); else { prePre.ui = 'new'; renderPromoPreset(); } } }, 'Enregistrer'),
+    h('button', { type: 'button', class: 'ghost', disabled: prePre.busy, onclick: () => { prePre.ui = 'new'; renderPromoPreset(); } }, 'Enregistrer sous…'),
+    cur ? h('button', { type: 'button', class: 'link', onclick: () => { prePre.cur = null; prePre.ui = null; renderPromoPreset(); } }, 'Nouveau') : null);
+  let body = null;
+  if (ui === 'new') {
+    const base = cur ? `${cur.name} v2` : (promo.audio?.title || 'Ma promo');
+    body = nameForm(base.slice(0, 60), 'Enregistrer', (v) => promoPresetSave(true, v));
+  } else if (ui && typeof ui === 'object' && ui.rename) {
+    const it = (prePre.items || []).find((p) => p.id === ui.rename);
+    body = it ? nameForm(it.name, 'Renommer', async (v) => {
+      const items = await presetStore.all();
+      const rec = items.find((p) => p.id === it.id);
+      if (rec) {
+        rec.name = presetName(v, items, rec.id);
+        try { await presetStore.put(rec); } catch (e) { prErr(e); }
+        if (prePre.cur?.id === rec.id) prePre.cur.name = rec.name;
+      }
+      prePre.ui = 'list'; prePre.items = null; renderPromoPreset();
+    }) : null;
+  } else if (ui === 'list') {
+    if (!prePre.items) {
+      body = h('p', { class: 'hint' }, 'Lecture de tes presets…');
+      presetStore.all().then((items) => { prePre.items = items; if (prePre.ui === 'list') renderPromoPreset(); });
+    } else if (!prePre.items.length) {
+      body = h('p', { class: 'hint' }, 'Aucun preset pour l’instant : règle ta Promo puis « Enregistrer ».');
+    } else {
+      body = h('div', { class: 'pr-presets' }, prePre.items.slice(0, 80).map((p) => {
+        const d = p.data || {};
+        const n = (d.lines || []).length;
+        const meta = [d.audio?.title, n ? `${n} ligne${n > 1 ? 's' : ''}` : '', new Date(p.at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ');
+        return h('div', { class: `pr-preset${prePre.cur?.id === p.id ? ' on' : ''}` },
+          h('div', { class: 'pr-preset-t' }, h('b', {}, p.name), h('span', { class: 'hint' }, meta)),
+          h('div', { class: 'pr-row' },
+            h('button', { type: 'button', class: 'primary', onclick: () => promoPresetApply(p) }, 'Ouvrir'),
+            h('button', { type: 'button', class: 'link', onclick: () => { prePre.ui = { rename: p.id }; renderPromoPreset(); } }, 'Renommer'),
+            h('button', { type: 'button', class: 'link', onclick: async () => {
+              if (!confirm(`Supprimer le preset « ${p.name} » ?`)) return;
+              await presetStore.del(p.id);
+              if (prePre.cur?.id === p.id) prePre.cur = null;
+              prePre.items = null; renderPromoPreset();
+            } }, 'Supprimer')));
+      }));
+    }
+  }
+  prFill(el, head, btns, body);
 }
 function promoLinesKey(a) { return `${a?.title || a?.name || ''}|${a?.blob?.size || a?.size || ''}|${a?.token || ''}`; }
 function promoLinesKeep() {

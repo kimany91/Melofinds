@@ -1458,6 +1458,136 @@ def thumbnail(video, dest):
 # ---------------------------------------------------------------------------
 # Visuels : tes vidéos et celles d'Instagram (avec le nom du compte pour la mention)
 
+# ---------- presets : tout ce que tu as réglé dans Promo, rangé sous un nom (comme « Enregistrer / Enregistrer sous »)
+PRESET_MAX = 200
+
+
+def _preset_file():
+    return C.P.base / "promo-presets.json"
+
+
+def _num(v, lo, hi, dflt):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return dflt
+    return dflt if v != v else min(hi, max(lo, v))
+
+
+def _preset_lines(lines, dur):
+    """Lignes placées : {t, s, e, wo?} (wo : moment de chaque mot depuis le début de la ligne)."""
+    out = []
+    for ln in (lines if isinstance(lines, list) else [])[:400]:
+        if not isinstance(ln, dict):
+            continue
+        s = _num(ln.get("s"), 0.0, dur, 0.0)
+        o = {"t": str(ln.get("t") or "")[:300], "s": s, "e": _num(ln.get("e"), s, dur, s)}
+        if isinstance(ln.get("wo"), list):
+            o["wo"] = [_num(x, 0.0, 60.0, 0.0) for x in ln["wo"][:80]]
+        out.append(o)
+    return out
+
+
+def _preset_words(words, dur):
+    """Mots entendus par Whisper : {w, s, e, g}."""
+    out = []
+    for w in (words if isinstance(words, list) else [])[:3000]:
+        if isinstance(w, dict):
+            s = _num(w.get("s"), 0.0, dur, 0.0)
+            out.append({"w": str(w.get("w") or "")[:60], "s": s, "e": _num(w.get("e"), s, dur, s), "g": int(_num(w.get("g"), 0, 1e6, 0))})
+    return out
+
+
+def clean_preset(d):
+    """Contenu d'un preset : valeurs connues seulement (le fichier peut avoir été touché à la main)."""
+    import mf_gen as G
+    import mf_textfx as TFX
+    d = d if isinstance(d, dict) else {}
+    dur = _num(d.get("dur"), 1.0, 600.0, 20.0)
+    audio = str(d.get("audio") or "")
+    out = {"audio": audio if Path(audio).suffix.lower() in AUDIO_EXT else "",
+           "title": str(d.get("title") or "")[:200], "label": str(d.get("label") or "")[:200], "voice": bool(d.get("voice", True)),
+           "vocals": str(d.get("vocals") or "") if Path(str(d.get("vocals") or "")).suffix.lower() in AUDIO_EXT else "",
+           "start": _num(d.get("start"), 0.0, 36000.0, 0.0), "dur": dur,
+           "lines": _preset_lines(d.get("lines"), dur), "words": _preset_words(d.get("words"), dur),
+           "text": str(d.get("text") or "")[:20000],
+           "style": d.get("style") if d.get("style") in STYLES else "impact",
+           "fx": d.get("fx") if d.get("fx") in TFX.FX else "pop",
+           "kin": clean_kin(d.get("kin")),
+           "pos": d.get("pos") if d.get("pos") in POSITIONS else "centre",
+           "scale": _num(d.get("scale"), 0.5, 2.0, 1.0),
+           "mode": d.get("mode") if d.get("mode") in MODES else "court",
+           "quality": d.get("quality") if d.get("quality") in MODELS else QUALITY,
+           "tags": str(d.get("tags") or "")[:500],
+           "bg": None, "gen": None, "vis": {"start": 0.0, "len": None, "speed": 1.0}}
+    bg = d.get("bg")
+    g = d.get("gen")
+    if isinstance(bg, dict) and bg.get("file") and Path(str(bg["file"])).name == str(bg["file"]):
+        out["bg"] = {k: str(bg[k])[:300] for k in ("file", "thumb", "user", "url", "at") if bg.get(k) is not None}
+        vis = d.get("vis") if isinstance(d.get("vis"), dict) else {}
+        out["vis"] = {"start": _num(vis.get("start"), 0.0, 36000.0, 0.0),
+                      "len": None if vis.get("len") is None else _num(vis.get("len"), 0.1, 36000.0, None),
+                      "speed": _num(vis.get("speed"), 0.25, 4.0, 1.0)}
+    elif isinstance(g, dict) and g.get("style") in G.STYLES:
+        out["gen"] = {"style": g["style"], "palette": g.get("palette") if g.get("palette") in G.PALETTE_NAMES else "neon"}
+    return out
+
+
+def presets():
+    """[{id, name, at, data}], les derniers enregistrés d'abord."""
+    db = C._read_json(_preset_file()).get("presets")
+    out = []
+    for p in db if isinstance(db, list) else []:
+        if isinstance(p, dict) and re.fullmatch(r"[0-9a-f]{12}", str(p.get("id") or "")) and str(p.get("name") or "").strip():
+            out.append({"id": p["id"], "name": str(p["name"])[:60], "at": _num(p.get("at"), 0, 1e12, 0), "data": clean_preset(p.get("data"))})
+    return sorted(out, key=lambda p: -p["at"])
+
+
+def _preset_write(items):
+    C._write_json(_preset_file(), {"presets": [{k: p[k] for k in ("id", "name", "at", "data")} for p in items[:PRESET_MAX]]})
+
+
+def preset_name(name, items, skip=None):
+    """Nom propre et libre : « Mon preset », sinon « Mon preset (2) »…"""
+    base = re.sub(r"\s+", " ", str(name or "")).strip()[:60] or "Preset"
+    taken = {p["name"].lower() for p in items if p["id"] != skip}
+    if base.lower() not in taken:
+        return base
+    n = 2
+    while f"{base[:54]} ({n})".lower() in taken:
+        n += 1
+    return f"{base[:54]} ({n})"
+
+
+def preset_save(name, data, pid=None):
+    """Enregistrer (pid : met à jour ce preset) ou Enregistrer sous (pas de pid : un nouveau)."""
+    items = presets()
+    old = next((p for p in items if p["id"] == pid), None) if pid else None
+    if old:
+        p = {"id": old["id"], "name": preset_name(name or old["name"], items, skip=old["id"]), "at": time.time(), "data": clean_preset(data)}
+        items = [p] + [x for x in items if x["id"] != old["id"]]
+    else:
+        p = {"id": secrets.token_hex(6), "name": preset_name(name, items), "at": time.time(), "data": clean_preset(data)}
+        items = [p] + items
+    _preset_write(items)
+    return p
+
+
+def preset_rename(pid, name):
+    items = presets()
+    for p in items:
+        if p["id"] == pid:
+            p["name"] = preset_name(name, items, skip=pid)
+            _preset_write(items)
+            return p
+    raise PromoError("preset introuvable")
+
+
+def preset_delete(pid):
+    items = presets()
+    _preset_write([p for p in items if p["id"] != pid])
+
+
 def _visuals_db(cfg=None):
     return visuals_dir(cfg) / "visuels.json"
 
@@ -1762,6 +1892,33 @@ def _gen_arg(g):
     return {"style": st, "palette": pal} if st in G.STYLES and pal in G.PALETTES else None
 
 
+_YT_AUDIO = {}  # vid → (lien, moment)
+
+
+def yt_audio_url(vid):
+    """Écoute SANS PUB dans le logiciel : le lien du son de la prod, donné par yt-dlp (mêmes
+    réglages que les téléchargements). Gardé 1 h (les liens de YouTube durent ~6 h)."""
+    vid = str(vid or "")
+    if not C.VIDEO_ID.match(vid):
+        raise PromoError("vidéo invalide")
+    hit = _YT_AUDIO.get(vid)
+    if hit and time.time() - hit[1] < 3600:
+        return hit[0]
+    ytdlp = C.tool_path("yt-dlp.exe")
+    if not ytdlp:
+        raise PromoError("yt-dlp manquant")
+    import mf_ytlogin as Y
+    r = C.run_tool([ytdlp, "-g", "-f", "bestaudio[ext=m4a]/bestaudio", "--no-playlist", "--no-warnings", *C._yt_extra(Y),
+                    f"https://www.youtube.com/watch?v={vid}"], 45)
+    url = next((ln.strip() for ln in C.decode(r.stdout or b"").splitlines() if ln.strip().startswith("https://")), "")
+    if r.returncode != 0 or not url:
+        raise PromoError("son introuvable")
+    if len(_YT_AUDIO) > 200:
+        _YT_AUDIO.clear()
+    _YT_AUDIO[vid] = (url, time.time())
+    return url
+
+
 KEEP_PART = 4 * 1024 * 1024
 KEEP_MAX_PARTS = 150  # 450 Mo au plus
 
@@ -1774,6 +1931,11 @@ class Service:
         self.files = {}  # jeton → chemin
         self.ig = IGBrowser(lambda u: self.emit({"type": "ig-url", "url": u}))
         self.want_view = None  # page du site à ouvrir (bouton « Promo » du logiciel)
+        # Studio 3D ouvert depuis la Promo du logiciel : ton projet en cours (son, extrait), et ce
+        # que fait le logiciel quand le monde filmé arrive (on_w3d) ou quand tu fermes (on_w3d_back)
+        self.w3d_ctx = None
+        self.on_w3d = None
+        self.on_w3d_back = None
 
     def token_for(self, path):
         path = Path(path)
@@ -1883,8 +2045,26 @@ class Service:
         if cmd == "keep.part":  # vidéo faite dans la page du logiciel (monde 3D) : un morceau
             return self.keep_part(args)
         if cmd == "keep.done":  # … tous les morceaux reçus : rangée dans Promo/Vidéos
+            if args.get("as") == "visual":  # monde 3D filmé pour la Promo du logiciel : devient un visuel
+                v = self.keep_done(args, cfg, as_visual=True)
+                if self.on_w3d:
+                    self.on_w3d(v)
+                return self._visual(v, cfg)
             out = self.keep_done(args, cfg)
             return {**self.media(out), "path": str(out)}
+        if cmd == "ytaudio":  # écoute sans pub dans le logiciel
+            return {"url": yt_audio_url(args.get("id"))}
+        if cmd == "w3d.ctx":  # le studio 3D demande ton projet en cours
+            c = self.w3d_ctx or {}
+            out = {"start": float(c.get("start") or 0), "dur": float(c.get("dur") or 20)}
+            a = Path(c["audio"]) if c.get("audio") else None
+            if a and a.is_file() and a.suffix.lower() in AUDIO_EXT:
+                out["audio"] = {**self.media(a), "title": str(c.get("title") or a.stem)[:120], "dur": float(c.get("dur_total") or 0) or None}
+            return out
+        if cmd == "w3d.back":  # studio 3D fermé : retour à la Promo du logiciel
+            if self.on_w3d_back:
+                self.on_w3d_back()
+            return True
         if cmd == "visuals":
             return [self._visual(v, cfg) for v in visuals(cfg)]
         if cmd == "ig.open":
@@ -1929,7 +2109,7 @@ class Service:
         (self._keep_dir(args.get("uid")) / f"{i:04d}.part").write_bytes(data)
         return True
 
-    def keep_done(self, args, cfg=None):
+    def keep_done(self, args, cfg=None, as_visual=False):
         d = self._keep_dir(args.get("uid"))
         try:
             of = int(args.get("of"))
@@ -1944,6 +2124,12 @@ class Service:
             ext = ".mp4" if head[4:8] == b"ftyp" else ".webm" if head[:4] == b"\x1a\x45\xdf\xa3" else None
             if not ext:  # seulement une vraie vidéo MP4 / WebM
                 raise PromoError("ce n'est pas une vidéo")
+            if as_visual:  # rangée avec tes visuels (Promo/Visuels), comme une vidéo à toi
+                src = d / f"{safe_name(str(args.get('title') or 'Monde 3D'), 60)}{ext}"
+                with open(src, "wb") as f:
+                    for p in parts:
+                        f.write(p.read_bytes())
+                return add_own_video(src, cfg)
             out = out_name(str(args.get("title") or "promo")[:120], cfg).with_suffix(ext)
             out.parent.mkdir(parents=True, exist_ok=True)
             with open(out, "wb") as f:

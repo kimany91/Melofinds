@@ -1576,6 +1576,79 @@ function w3Open() {
   w3Loop();
 }
 window.mfW3Open = () => { showView('promo'); w3Open(); };
+// ----- Studio 3D pour la Promo du logiciel PC : il part de ton projet en cours (son, extrait) et,
+// quand tu valides, le monde est filmé sur ton son puis rendu au logiciel comme visuel de ta vidéo.
+window.mfW3OpenPc = async () => {
+  if (w3.pc) { if (!w3.open) w3Open(); return; }
+  let ctx = {};
+  try { ctx = (await pcBridge()?.call('w3d.ctx')) || {}; } catch { /* sans projet : studio seul */ }
+  w3.pc = { prev: { audio: promo.audio, start: promo.start, dur: promo.dur }, ctx };
+  if (ctx.audio?.token) {
+    promo.audio = { token: ctx.audio.token, title: ctx.audio.title || 'son', dur: ctx.audio.dur || null };
+    promo.start = Math.max(0, Number(ctx.start) || 0);
+    promo.dur = Math.max(1, Number(ctx.dur) || 20);
+    promo.genFeats = null;
+    const au = $('#prAudio');
+    if (au) au.src = prUrl(ctx.audio.token);
+  }
+  showView('promo');
+  w3Open();
+};
+function w3PcClose(back = true) {
+  const pc = w3.pc;
+  if (!pc) { w3Close(); return; }
+  w3.pc = null;
+  const a = $('#prAudio');
+  if (a && !a.paused) a.pause();
+  promo.audio = pc.prev.audio; promo.start = pc.prev.start; promo.dur = pc.prev.dur; promo.genFeats = null;
+  if (a) { if (promo.audio?.token) a.src = prUrl(promo.audio.token); else if (promo.audio?.local) a.src = promo.audio.local; else a.removeAttribute('src'); }
+  w3Close();
+  if (back) pcBridge()?.call('w3d.back').catch(() => {});
+}
+function w3PcSay(text, pct) {
+  const el = $('#w3PcJob');
+  if (!el) return;
+  el.hidden = !text;
+  el.textContent = text ? `${text}${pct == null ? '' : ` ${Math.round(pct)} %`}` : '';
+}
+function w3PcButtons(off) { document.querySelectorAll('#w3Studio .w3-bottom button').forEach((b) => { b.disabled = off; }); }
+async function w3PcUse() {
+  if (w3.busy) return;
+  const a = promo.audio;
+  if (!a) { toast('Choisis d’abord ton son dans la Promo du logiciel'); return; }
+  const cfg = JSON.parse(JSON.stringify(w3dClean(w3.cfg)));
+  local.set('promoW3dCfg', cfg);
+  w3.busy = true;
+  w3.playing = false;
+  const au = $('#prAudio');
+  if (au && !au.paused) au.pause();
+  w3PcButtons(true);
+  try {
+    w3PcSay('Le monde est filmé sur ton son…', 0);
+    const audioBlob = await promoAudioFull(a);
+    const media = await renderOnPhone({ audioBlob, start: promo.start, dur: promo.dur, lines: [], bgUrl: null, vis: { start: 0, len: null, speed: 1 },
+      style: promo.style, pos: promo.pos, scale: promo.scale, title: a.title, gen: null, fx: promo.fx, kin: { ...promo.kin }, w3d: cfg },
+    (t, p) => w3PcSay(t && /Création|vidéo/i.test(t) ? 'Le monde est filmé sur ton son…' : t, p));
+    const uid = randHex(8);
+    const size = 3e6;
+    const of = Math.max(1, Math.ceil(media.blob.size / size));
+    for (let i = 0; i < of; i++) {
+      const buf = await media.blob.slice(i * size, Math.min(media.blob.size, (i + 1) * size)).arrayBuffer();
+      await pcBridge().call('keep.part', { uid, i, of, b64: b64Of(buf) });
+      w3PcSay('Envoi au logiciel…', ((i + 1) / of) * 100);
+    }
+    const name = `Monde 3D - ${W3D_THEMES[cfg.theme]?.label || W3D_BIOMES[cfg.biome]?.label || 'monde'}`;
+    await pcBridge().call('keep.done', { uid, of, title: name, as: 'visual', mime: media.mime });
+    w3PcSay('');
+    w3PcClose(false);  // le logiciel revient tout seul sur ta Promo, avec ce visuel
+  } catch (e) {
+    w3PcSay('');
+    prErr(e);
+  } finally {
+    w3.busy = false;
+    w3PcButtons(false);
+  }
+}
 function w3Close() {
   w3.open = false;
   w3.playing = false;
@@ -1847,8 +1920,10 @@ function w3Build() {
   const root = h('div', { class: 'w3-studio', id: 'w3Studio', role: 'dialog', 'aria-label': 'Studio 3D' },
     h('div', { class: 'w3-top' },
       h('b', {}, 'Studio 3D'),
-      h('span', { class: 'hint' }, promo.audio ? `Sur ton son (${prDurTxt(dur)})` : `Sans son : ${prDurTxt(dur)} (choisis ton son à l’étape 1)`),
-      h('button', { type: 'button', class: 'pr-x w3-close', title: 'Fermer', 'aria-label': 'Fermer', onclick: w3Close }, icon('x'))),
+      h('span', { class: 'hint' }, w3.pc ? (promo.audio ? `Pour ta Promo : ${promo.audio.title} (${prDurTxt(dur)})` : `Pour ta Promo (${prDurTxt(dur)}) : choisis ton son dans le logiciel pour le caler dessus`)
+        : promo.audio ? `Sur ton son (${prDurTxt(dur)})` : `Sans son : ${prDurTxt(dur)} (choisis ton son à l’étape 1)`),
+      h('span', { class: 'w3-pcjob', id: 'w3PcJob', hidden: true }),
+      h('button', { type: 'button', class: 'pr-x w3-close', title: w3.pc ? 'Retour à la Promo' : 'Fermer', 'aria-label': 'Fermer', onclick: () => (w3.pc ? w3PcClose() : w3Close()) }, icon('x'))),
     h('div', { class: 'w3-main' },
       h('div', { class: 'w3-view' },
         h('div', { class: 'w3-screen' },
@@ -1868,7 +1943,8 @@ function w3Build() {
     h('div', { class: 'w3-bottom' },
       h('button', { type: 'button', class: 'ghost', onclick: () => { w3NewWorld(); toast('Nouveau monde'); } }, icon('shuffle'), 'Nouveau monde'),
       h('button', { type: 'button', class: 'ghost', onclick: () => { w3NewRoute(); toast('Nouvel itinéraire'); } }, icon('loop'), 'Autre itinéraire'),
-      h('button', { type: 'button', class: 'primary', onclick: () => { promoW3dUse(w3.cfg); w3Close(); toast('Monde 3D choisi : il sera filmé dans ta vidéo'); } }, icon('check'), 'Utiliser ce monde')));
+      w3.pc ? h('button', { type: 'button', class: 'primary', onclick: () => w3PcUse() }, icon('check'), 'Utiliser ce monde pour ma Promo')
+        : h('button', { type: 'button', class: 'primary', onclick: () => { promoW3dUse(w3.cfg); w3Close(); toast('Monde 3D choisi : il sera filmé dans ta vidéo'); } }, icon('check'), 'Utiliser ce monde')));
   queueMicrotask(w3Panel);
   return root;
 }

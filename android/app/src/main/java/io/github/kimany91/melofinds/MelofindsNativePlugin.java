@@ -92,6 +92,7 @@ public class MelofindsNativePlugin extends Plugin {
         features.put("wifiPc");
         features.put("wifiUp");
         features.put("saveMedia");
+        features.put("ytAudio");
         r.put("features", features);
         call.resolve(r);
     }
@@ -585,6 +586,29 @@ public class MelofindsNativePlugin extends Plugin {
         getContext().getSharedPreferences("melofinds_phone", android.content.Context.MODE_PRIVATE).edit().putString("mode", m).apply();
         PhonePlayerService.command(getContext(), "mode", 0);
         call.resolve(PhonePlayerService.snapshot());
+    }
+
+    private static final ExecutorService PLAY = Executors.newFixedThreadPool(2);
+
+    /**
+     * Écoute SANS PUB : le lien du son de la prod (NewPipe Extractor, sur ce téléphone), lu
+     * directement par la page à la place du lecteur YouTube. { id } → { url, format }
+     */
+    @PluginMethod
+    public void ytAudio(PluginCall call) {
+        String id = call.getString("id", "");
+        if (!YtStream.VIDEO_ID.matcher(id).matches()) { call.reject("Vidéo invalide"); return; }
+        PLAY.submit(() -> {
+            try {
+                YtStream.Pick p = YtStream.streams(id).get(0);
+                JSObject r = new JSObject();
+                r.put("url", p.url);
+                r.put("format", p.format);
+                call.resolve(r);
+            } catch (Throwable e) {
+                fail(call, e);
+            }
+        });
     }
 
     /** Télécharge une prod dans le dossier : { id, name (sans extension), meta } → { name } */

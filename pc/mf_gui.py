@@ -872,7 +872,7 @@ def manager_window(selftest=False, embedtest=None):
 
     def paint(key, hover=False):
         row, bar, g, t, badge = nav_items[key]
-        on = current["page"] == key
+        on = current["page"] == key or (key == "promo" and current["page"] == "promo3d")
         bg = PANEL2 if on else (PANEL if hover else BG2)
         fade([row, g, t, badge], bg, 110 if hover else 200)
         t.configure(fg=FG if (on or hover) else MUTED)
@@ -1002,17 +1002,20 @@ def manager_window(selftest=False, embedtest=None):
         return content
 
     on_show = {}
+    studio = {"on": False, "leave": None}  # studio 3D affiché dans Promo (fenêtre du site rangée là)
 
     slide = {"job": None}
 
     def show(key):
         same = current["page"] == key
+        if key != "promo3d" and studio["on"] and studio["leave"]:
+            studio["leave"]()  # la fenêtre du site retourne dans la page Rechercher
         current["page"] = key
         for k, (f, _, _) in pages.items():
             if k != key:
                 f.place_forget()
         f, t, s = pages[key]
-        if key == "search":
+        if key in ("search", "promo3d"):
             head.pack_forget()
         elif not head.winfo_ismapped():
             head.pack(fill="x", before=body)
@@ -1021,13 +1024,13 @@ def manager_window(selftest=False, embedtest=None):
         page_icon.configure(image=ico(NAV_ICONS.get(key, "circle-dot"), 24, "accent"))
         for k in nav_items:
             paint(k)
-        if key in nav_items:
-            move_indicator(key)
+        if key in nav_items or key == "promo3d":
+            move_indicator("promo" if key == "promo3d" else key)
         # la page arrive en glissant (léger, 180 ms)
         if slide["job"]:
             root.after_cancel(slide["job"])
             slide["job"] = None
-        t0, start = time.time(), (0 if same or key == "search" else 28)
+        t0, start = time.time(), (0 if same or key in ("search", "promo3d") else 28)
 
         def step():
             k = min(1.0, (time.time() - t0) / 0.18)
@@ -1086,7 +1089,7 @@ def manager_window(selftest=False, embedtest=None):
                                                          filetypes=types) or None)
     panel.service = PM.Service(ask_file=ask_file)
 
-    def web_start(force=False):
+    def web_start(force=False, host=None):
         if not E.WINDOWS:
             web_show_msg("error", "la recherche intégrée marche sur Windows")
             return
@@ -1095,7 +1098,7 @@ def manager_window(selftest=False, embedtest=None):
         root.update_idletasks()
         w, h = max(200, body.winfo_width()), max(200, body.winfo_height())
         x, y = body.winfo_rootx(), body.winfo_rooty()
-        panel.start(web_host.winfo_id(), (x, y), (w, h))
+        panel.start((host or web_host).winfo_id(), (x, y), (w, h))
         web_show_msg("loading")
 
     def web_show_msg(state, detail=""):
@@ -1129,7 +1132,7 @@ def manager_window(selftest=False, embedtest=None):
                 web_show_msg(st, panel.detail)
         root.after(300, web_poll)
 
-    web_host.bind("<Configure>", lambda e: panel.resize(e.width, e.height))
+    web_host.bind("<Configure>", lambda e: None if studio["on"] else panel.resize(e.width, e.height))
     def open_view(view):
         panel.service.want_view = view  # page encore en chargement : le site la demande en arrivant
         web_start()
@@ -1137,20 +1140,83 @@ def manager_window(selftest=False, embedtest=None):
         root.after(200, panel.focus)
     on_show["search"] = lambda: open_view(web.pop("next", None) or "search")
 
-    def open_studio3d():  # bouton « Monde 3D » de Promo : le studio 3D du site (WebGL), dans la page Rechercher
-        web["next"] = "promo3d"
-        show("search")
+    # ================= Promo · Studio 3D : le studio du site (WebGL), rangé DANS la page Promo.
+    # Il part de ton projet en cours (son, extrait) ; « Utiliser ce monde » le filme sur ton son et
+    # le rend à ta Promo comme visuel. La fenêtre du site est la même que celle de Rechercher.
+    s3_outer = tk.Frame(body, bg=BG)
+    pages["promo3d"] = (s3_outer, "Promo · Studio 3D", "")
+    s3_host = tk.Frame(s3_outer, bg=BG, highlightthickness=0)
+    s3_host.pack(fill="both", expand=True)
+    s3_msg = tk.Frame(s3_host, bg=BG)
+    label(s3_msg, "Ouverture du studio 3D…", 15, bold=True).pack()
+    tk.Label(s3_msg, text="Il s'ouvre ici, dans Promo, sur ton son.", bg=BG, fg=MUTED, font=(FONT, 10)).pack(pady=(6, 12))
+    Btn(s3_msg, "Retour à la Promo", lambda: show("promo")).pack()
+    s3_msg.place(relx=0.5, rely=0.42, anchor="center")
+    s3_host.bind("<Configure>", lambda e: panel.resize(e.width, e.height) if studio["on"] else None)
+
+    def body_size():
+        root.update_idletasks()
+        return max(200, body.winfo_width()), max(200, body.winfo_height())
+
+    def studio_leave():
+        studio["on"] = False
+        if panel.alive():
+            panel.move_to(web_host.winfo_id(), body_size())
+    studio["leave"] = studio_leave
+
+    def open_studio3d(info=None):  # bouton « Studio 3D » de Promo
+        if not E.WINDOWS:
+            toast("Le studio 3D s'ouvre dans le logiciel sur Windows")
+            return
+        panel.service.w3d_ctx = dict(info or {})
+        show("promo3d")
+        studio["on"] = True
+        if panel.alive():
+            panel.move_to(s3_host.winfo_id(), body_size())
+            panel.open_view("promo3d-pc")
+            root.after(200, panel.focus)
+        else:
+            panel.service.want_view = "promo3d-pc"  # la page le demande en arrivant
+            web_start(host=s3_host)
+
+    def studio_back():  # depuis le studio (bouton « Retour », ou monde filmé)
+        if current["page"] == "promo3d":
+            show("promo")
+        else:
+            studio_leave()
+
+    def studio_poll():
+        if studio["on"] and panel.state == "error":
+            studio_leave()
+            if current["page"] == "promo3d":
+                show("promo")
+            toast("Le studio 3D n'a pas pu s'ouvrir : " + (panel.detail or "réessaie"))
+        root.after(500, studio_poll)
+    studio_poll()
     web_poll()
 
     # ================= Promo : page du logiciel (sans navigateur), voir mf_promo_gui
     import types
     import mf_promo_gui as PG
     on_close = []
-    PG.build(types.SimpleNamespace(
+    pg_ctx = types.SimpleNamespace(
         tk=tk, root=root, page=page, Btn=Btn, card=card, label=label, entry=entry, scroll_area=scroll_area, Bar=Bar, toast=toast,
         PLAYER=PLAYER, filedialog=filedialog, messagebox=messagebox, on_show=on_show, on_close=on_close, open_path=_open_path, open_studio3d=open_studio3d,
         colors={"BG": BG, "PANEL": PANEL, "PANEL2": PANEL2, "PANEL3": PANEL3, "FG": FG, "MUTED": MUTED, "FAINT": FAINT,
-                "ACCENT": ACCENT, "LINE": LINE, "FONT": FONT, "MONO": MONO}))
+                "ACCENT": ACCENT, "LINE": LINE, "FONT": FONT, "MONO": MONO})
+    PG.build(pg_ctx)
+
+    def in_tk(fn):  # appelé par le fil du pont : exécuté dans le fil de Tk
+        ui_q.put((fn, {}, threading.Event()))
+
+    def w3d_done(v):  # monde 3D filmé : retour à ta Promo, avec ce visuel choisi
+        def go():
+            studio_back()
+            if getattr(pg_ctx, "w3d_done", None):
+                pg_ctx.w3d_done(v)
+        in_tk(go)
+    panel.service.on_w3d = w3d_done
+    panel.service.on_w3d_back = lambda: in_tk(studio_back)
 
     # ================= Accueil
     home = page("home", "File d'attente", "Les prods envoyées depuis Melofinds Web : celle qui arrive, celles qui attendent, "
