@@ -56,7 +56,7 @@ try {
   res.choisi = await page.textContent('.pr-w3 .chip');
   t0 = Date.now();
   await page.click('#prExport button.primary');
-  await page.waitForSelector('#prExport .pr-result video', { timeout: 300000 });
+  await page.waitForSelector('#prExport .pr-result video', { timeout: 600000 });  // rendu logiciel (sans GPU) sur les machines GitHub : lent
   res.video_s = Math.round((Date.now() - t0) / 1000);
   const data = await page.$eval('#prExport .pr-result video', async (v) => {
     const b = await (await fetch(v.src)).blob();
