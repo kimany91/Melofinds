@@ -59,7 +59,7 @@ jobs:
   # Le studio 3D de Promo dans un vrai navigateur : monde créé, réglé, puis filmé (vidéo 1080x1920).
   monde-3d:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
