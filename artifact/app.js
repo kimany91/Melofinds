@@ -6123,6 +6123,50 @@ function asrMerge(words, add) {
   const fresh = add.filter((n) => !words.some((w) => k(w) === k(n) && Math.abs(w.s - n.s) < 0.8) && !words.some((w) => n.s < w.e - 0.05 && n.e > w.s + 0.05));
   return [...words, ...fresh].sort((x, y) => x.s - y.s);
 }
+// Son long : découpé par nous en fenêtres de 26 s au plus, coupées au moment le plus calme, avec
+// 1 s de son en plus de chaque côté (le mot à la frontière est entendu en entier). Le découpage
+// automatique de la bibliothèque perdait des passages entiers et décalait les mots.
+const PHONE_WIN = 26;
+const PHONE_PAD = 1;
+function asrCuts(samples, rate = 16000) {
+  const real = samples.length / rate;
+  const cuts = [0];
+  const fr = Math.round(rate * 0.2);
+  while (real - cuts[cuts.length - 1] > PHONE_WIN) {
+    const c = cuts[cuts.length - 1];
+    let best = c + PHONE_WIN;
+    let bv = Infinity;
+    for (let t = c + 16; t <= c + PHONE_WIN - 0.2; t += 0.1) {
+      const a = Math.floor(t * rate);
+      let e = 0;
+      for (let i = a; i < a + fr; i += 4) e += samples[i] * samples[i];
+      if (e < bv) { bv = e; best = t + 0.1; }
+    }
+    cuts.push(best);
+  }
+  cuts.push(real);
+  return cuts;
+}
+async function asrWindows(ext, real, model, step, lead) {
+  const cuts = asrCuts(ext.samples);
+  const parts = cuts.length - 1;
+  const words = [];
+  let raw = '';
+  let chunks = 0;
+  for (let k = 0; k < parts; k++) {
+    const a = cuts[k];
+    const b = cuts[k + 1];
+    const off = Math.max(0, a - PHONE_PAD);
+    const end = Math.min(real, b + PHONE_PAD);
+    const sub = parts === 1 ? ext.samples : ext.samples.slice(Math.floor(off * 16000), Math.floor(end * 16000));
+    const res = await asrRun(sub, model, (t, p) => step(parts > 1 && /Écoute/.test(t) ? `Écoute des paroles (partie ${k + 1}/${parts})…` : t, p), lead);
+    chunks += (res.chunks || []).length;
+    raw += ` ${res.text || ''}`;
+    const got = asrWords(res.chunks, lead, end - off, end - off).map((w) => ({ ...w, s: w.s + off, e: w.e + off }));
+    words.push(...got.filter((w) => (k === 0 || w.s >= a - 0.05) && (k === parts - 1 || w.s < b - 0.05)));
+  }
+  return { words: words.sort((x, y) => x.s - y.s), raw, chunks, parts };
+}
 async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'precis', onStep } = {}) {
   const step = onStep || (() => {});
   step('Lecture de ton son…', null);
@@ -6135,10 +6179,10 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
   let words = [];
   let raw = '';
   for (const lead of [PHONE_LEAD, 0]) {
-    const res = await asrRun(ext.samples, model, step, lead);
-    raw = String(res.text || '').replace(/[♪♫♬*]|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
-    words = asrWords(res.chunks, lead, dur, real);
-    log.push({ lead, chunks: (res.chunks || []).length, mots: words.length, texte: raw.slice(0, 300) });
+    const res = await asrWindows(ext, real, model, step, lead);
+    raw = String(res.raw || '').replace(/[♪♫♬*]|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+    words = res.words.filter((w) => w.s < Math.min(dur, real - 0.1));
+    log.push({ lead, parties: res.parts, chunks: res.chunks, mots: words.length, texte: raw.slice(0, 300) });
     if (words.length) break;
   }
   // les passages sautés par Whisper : réécoutés un par un
@@ -6160,6 +6204,7 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
   try { window.__mfAsrLog = log; } catch { /* rien */ }
   words = cutLoops(words);
   words.forEach((w) => { if (!(w.e > w.s)) w.e = w.s + 0.25; w.s = Math.round(w.s * 100) / 100; w.e = Math.round(Math.min(dur, w.e) * 100) / 100; });
+  words = paceWords(words, Math.min(dur, real));  // mots datés en paquet : remis à un rythme qu'on peut dire
   let aligned = null;
   if (String(text || '').trim()) {  // tes paroles : toujours placées (alignées, sinon réparties sur ta voix)
     const r = placeText(words, text, Math.min(dur, real), voicedFromWords(words, Math.min(dur, real)));

@@ -404,3 +404,50 @@ export function placeText(heard, text, dur, voiced) {
   lyricSpread(out, t0, t1, voiced);  // sur les moments chantés : respirations respectées
   return { words: out, info: { mode: 'reparti', retrouves: lyrR2(q), mots: out.length } };
 }
+
+// ---------- Whisper sur le téléphone : mots entassés
+const lyrNeed = (w) => 0.06 + 0.07 * lyrSyl(w.w);  // temps minimum pour dire le mot (rap rapide)
+
+/** Mots datés par Whisper → mêmes mots, sans « paquets » : quand plusieurs mots sont datés au
+ *  même instant (souvent avant un mot qui dure trop longtemps), ils reprennent le temps qu'il leur
+ *  faut sur ce mot (sinon sur celui d'avant), répartis selon leurs syllabes. Les mots bien datés ne
+ *  bougent pas. */
+export function paceWords(words, end = null) {
+  const W = words.map((w) => ({ ...w }));
+  const n = W.length;
+  const need = W.map(lyrNeed);
+  const next = (k) => (k + 1 < n ? W[k + 1].s : W[k].e);
+  let i = 0;
+  while (i < n) {
+    if (next(i) - W[i].s >= 0.6 * need[i]) { i++; continue; }
+    let j = i;
+    while (j + 1 < n && next(j + 1) - W[j + 1].s < 0.6 * need[j + 1]) j++;
+    const nx = j + 1;
+    const want = need.slice(i, j + 1).reduce((a, b) => a + b, 0);
+    let S = W[i].s;
+    let E;
+    if (nx < n) {  // le mot suivant prête le temps qu'il a en trop
+      const spare = Math.max(0, next(nx) - W[nx].s - need[nx]);
+      E = Math.max(W[nx].s, Math.min(S + want, W[nx].s + spare));
+    } else {
+      E = Math.max(W[j].e, Math.min(S + want, end == null ? S + want : end));
+    }
+    if (E - S < want && i > 0) {  // pas assez : le mot d'avant aussi
+      const p = i - 1;
+      const spare = Math.max(0, W[i].s - W[p].s - need[p]);
+      S = Math.max(W[i].s - spare, E - want);
+    }
+    const tot = need.slice(i, j + 1).reduce((a, b) => a + b, 0) || 1;
+    let at = S;
+    for (let k = i; k <= j; k++) {
+      W[k].s = lyrR2(at);
+      at += ((E - S) * need[k]) / tot;
+      W[k].e = lyrR2(Math.max(W[k].s + 0.05, nx < n || k < j ? at : Math.max(W[k].e, at)));
+    }
+    if (i > 0) W[i - 1].e = Math.min(W[i - 1].e, W[i].s);
+    if (nx < n) W[nx].s = lyrR2(Math.max(W[nx].s, E));
+    if (nx < n && W[nx].e < W[nx].s + 0.05) W[nx].e = lyrR2(W[nx].s + 0.05);
+    i = nx;
+  }
+  return W;
+}

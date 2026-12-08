@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alignText, linesFromWords, textWords, lyricGlue, placeText, desilence, voicedFromWords } from '../src/core/lyrics.js';
+import { alignText, linesFromWords, textWords, lyricGlue, placeText, desilence, voicedFromWords, paceWords } from '../src/core/lyrics.js';
 
 const heard = "elle veut que j'la capte sous la lune on fais des billets".split(' ').map((w, i) => ({ w, s: i * 0.4, e: i * 0.4 + 0.3 }));
 const text = "[Couplet]\nOuais ouais\nElle veut que j'la capte, sous la lune\nOn fait des billets, on compte jamais\nLe reste c'est pour plus tard";
@@ -122,4 +122,21 @@ test('réparti seulement quand tu chantes', () => {
   assert.equal(info.mode, 'reparti');
   for (const w of words) assert.ok((w.s >= 1 && w.s < 2) || (w.s >= 4 && w.s < 5), JSON.stringify(w));
   assert.ok(words[4].s >= 4);
+});
+
+test('Whisper téléphone : mots datés en paquet remis à un rythme qu\'on peut dire, les autres ne bougent pas', () => {
+  const w = [['j\'suis', 1, 1.2], ['dans', 1.2, 1.4], ['le', 1.4, 1.5], ['bloc', 1.5, 1.52], ['avec', 1.52, 1.53], ['mes', 1.53, 1.54],
+    ['potes', 1.54, 3.4], ['et', 3.5, 3.6], ['on', 3.6, 3.8], ['fume', 3.8, 4.1]].map(([x, s, e]) => ({ w: x, s, e, g: 0 }));
+  const p = paceWords(w, 6);
+  assert.deepEqual(p.slice(0, 3).map((x) => x.s), [1, 1.2, 1.4]);
+  assert.deepEqual(p.slice(7).map((x) => [x.s, x.e]), [[3.5, 3.6], [3.6, 3.8], [3.8, 4.1]]);
+  for (let i = 3; i < 6; i++) assert.ok(p[i + 1].s - p[i].s >= 0.12, `${p[i].w} a le temps d'être dit`);
+  assert.ok(p.every((x, i) => x.e > x.s && (i === 0 || x.s >= p[i - 1].s)));
+  assert.equal(p[6].e, 3.4);  // « potes » finit toujours au même moment
+  const l = linesFromWords(p);
+  assert.ok(l.every((x) => x.e - x.s >= 0.6), 'plus de ligne qui passe trop vite');
+  // fin de l'extrait : des mots collés tout au bout s'étalent jusqu'à la fin, pas au-delà
+  const q = paceWords([{ w: 'un', s: 5, e: 5.3 }, { w: 'deux', s: 5.9, e: 5.91 }, { w: 'trois', s: 5.91, e: 5.92 }], 6.1);
+  assert.ok(q[2].s - q[1].s >= 0.08 && q[2].e <= 6.1);
+  assert.deepEqual(paceWords([]), []);
 });
