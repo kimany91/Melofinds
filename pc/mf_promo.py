@@ -414,14 +414,24 @@ def _say(w):
     return 0.06 + 0.055 * len(re.sub(r"\W", "", w["w"]))
 
 
-def _phrases(words):
-    """Coupe les mots en phrases : nouvelle phrase de Whisper, ponctuation forte, ou respiration."""
+# Découpage sans « flash » : une ligne doit rester assez longtemps à l'écran pour être lue. Si couper
+# à un endroit la ferait passer en coup de vent, on ne coupe pas là (la ligne est un peu plus longue,
+# affichée normalement) ; on coupe plutôt sur une respiration, une ponctuation, un back ou un mot appuyé.
+FLASH_MIN = 0.5   # s : en dessous, une ligne n'a pas le temps d'être lue (effet « accéléré »)
+READ_CPS = 26.0   # lettres lues par seconde (tu entends les paroles en même temps)
+
+
+def _bare(w):
+    return re.sub(r"[^\w]", "", str(w).lower())
+
+
+def _blocks(words, hold=1.2):
+    """Coupe seulement sur un vrai silence (> hold s) : là, la ligne quitte l'écran de toute façon."""
     out, cur = [], []
-    for i, w in enumerate(words):
+    for w in words:
         if cur:
             prev = cur[-1]
-            gap = w["s"] - (prev["s"] + _say(prev))
-            if w.get("g") != prev.get("g") or re.search(r"[.!?;:…,]$", prev["w"]) or gap > 0.6:
+            if w["s"] - (prev["s"] + max(_say(prev), 0.25)) > hold:
                 out.append(cur)
                 cur = []
         cur.append(w)
@@ -430,39 +440,81 @@ def _phrases(words):
     return out
 
 
-def _split(ph, m):
-    """Meilleur découpage d'une phrase en lignes (programmation dynamique) : lignes de durée
-    régulière, jamais terminées par un petit mot, coupées de préférence sur une respiration ou
-    une virgule, jamais trop longues à lire."""
+def _phrases(words):
+    """(ancien nom) Coupe sur les vrais silences."""
+    return _blocks(words)
+
+
+def _cut_score(a, b):
+    """Coût de couper entre le mot a et le mot b (négatif : bon endroit pour couper)."""
+    c = 0.0
+    if _glue(a["w"]):
+        c += 4.0  # « … que » / « … de » : la suite irait sur la ligne d'après
+    gap = b["s"] - (a["s"] + _say(a))
+    if gap > 0.15:
+        c -= min(1.2, gap * 1.5)  # respiration
+    if re.search(r"[.!?…]$", a["w"]):
+        c -= 1.2
+    elif re.search(r"[,;:]$", a["w"]):
+        c -= 0.6
+    if a.get("g") != b.get("g"):
+        c -= 1.0  # nouvelle phrase (de Whisper ou de ton texte)
+    if bool(a.get("b")) != bool(b.get("b")) or a["w"].endswith(")") or b["w"].startswith("("):
+        c -= 0.9  # un back / ad-lib commence ou finit
+    held = min(b["s"], a["e"] if a.get("e") is not None else b["s"]) - a["s"]
+    stretch = held / _say(a)
+    if stretch >= 1.8 and not _glue(a["w"]):
+        c -= min(0.9, 0.3 * (stretch - 1))  # mot appuyé (tenu) : on coupe après lui
+    if _bare(b["w"]) in STARTERS:
+        c -= 0.5  # la ligne suivante commence par « avec », « mais », « quand »…
+    return c
+
+
+def _split(ph, m, last_end=None):
+    """Meilleur découpage d'un passage en lignes (programmation dynamique sur tout le passage) :
+    chaque ligne reste à l'écran jusqu'à la suivante ; jamais de ligne qui flashe si on peut
+    l'éviter (on garde alors plus de mots ensemble), coupures sur les respirations, la ponctuation,
+    les backs et les mots appuyés, jamais après un petit mot, durées régulières."""
     n = len(ph)
-    ends = [ph[i + 1]["s"] if i + 1 < n else ph[i]["s"] + max(_say(ph[i]), 0.25) for i in range(n)]
+    if not n:
+        return []
+    tail = ph[-1]["s"] + max(_say(ph[-1]), 0.25) + 0.3 if last_end is None else last_end
+    ends = [ph[i + 1]["s"] if i + 1 < n else tail for i in range(n)]
+    cut = [0.0] + [_cut_score(ph[i - 1], ph[i]) for i in range(1, n)]
+    gchg = [0] + [int(ph[i].get("g") != ph[i - 1].get("g")) for i in range(1, n)]
+    bchg = [0] + [int(bool(ph[i].get("b")) != bool(ph[i - 1].get("b"))) for i in range(1, n)]
+    # ponctuation au milieu d'une ligne : deux bouts de phrase collés (une virgule : 1, un point : 2)
+    pchg = [0] + [2 if re.search(r"[.!?…]$", ph[i - 1]["w"]) else int(bool(re.search(r"[,;:]$", ph[i - 1]["w"]))) for i in range(1, n)]
+    maxw, maxc = m["words"] * 2 + 2, m["chars"] * 2 + 12
     best = [0.0] + [float("inf")] * n
     back = [0] * (n + 1)
     for i in range(1, n + 1):
-        for j in range(max(0, i - m["words"] * 2), i):
-            chunk = ph[j:i]
+        text_len, inside_g, inside_b, inside_p = -1, 0, 0, 0
+        for j in range(i - 1, max(-1, i - 1 - maxw), -1):  # ligne ph[j:i], en l'allongeant vers la gauche
+            text_len += len(ph[j]["w"]) + 1
+            if j + 1 < i:
+                inside_g += gchg[j + 1]
+                inside_b += bchg[j + 1]
+                inside_p += pchg[j + 1]
             k = i - j
-            text = " ".join(x["w"] for x in chunk)
-            if k > m["words"] + 1 or (len(text) > m["chars"] + 6 and k > 1):
-                continue
-            dur = ends[i - 1] - chunk[0]["s"]
-            cost = ((dur - m["target"]) / m["target"]) ** 2 + 0.35
-            if k > m["words"] or len(text) > m["chars"]:
-                cost += 1.5  # un mot de plus que prévu : seulement pour couper au bon endroit
-            if dur < m["min"]:
-                cost += 3.0 * (m["min"] - dur) / m["min"] + 1.0  # ligne qui passe trop vite
-            if i < n and _glue(chunk[-1]["w"]):
-                cost += 4.0  # « … que » / « … de » : la suite irait sur la ligne d'après
-            if k == 1 and len(re.sub(r"\W", "", chunk[0]["w"])) <= 3 and n > 1:
-                cost += 1.5  # un petit mot tout seul sur une ligne (« pas », « moi »…)
-            if i < n and re.sub(r"[^\w]", "", ph[i]["w"].lower()) in STARTERS:
-                cost -= 0.6  # la ligne suivante commence par « avec », « mais », « quand »…
+            if text_len > maxc and k > 1:
+                break
+            d = ends[i - 1] - ph[j]["s"]
+            need = max(m["min"], FLASH_MIN, 0.2 + text_len / READ_CPS)
+            cost = 0.35 + min(3.0, 0.6 * ((d - m["target"]) / m["target"]) ** 2)
+            if d < FLASH_MIN:
+                cost += 8.0 + 20.0 * (FLASH_MIN - d)  # flash : à éviter presque à tout prix
+            elif d < need:
+                cost += 3.0 * (need - d) / need  # un peu juste pour la lire
+            if text_len > m["chars"]:
+                cost += 0.8 + 2.0 * (text_len - m["chars"]) / m["chars"]
+            if k > m["words"]:
+                cost += 0.7 * (k - m["words"])
+            cost += 2.0 * inside_g + 0.8 * inside_b + 0.6 * inside_p  # deux phrases / une phrase et un back mélangés
+            if k == 1 and len(_bare(ph[j]["w"])) <= 3 and n > 1:
+                cost += 1.5  # un petit mot tout seul (« pas », « moi »…)
             if i < n:
-                gap = ph[i]["s"] - (chunk[-1]["s"] + _say(chunk[-1]))
-                if gap > 0.2:
-                    cost -= min(0.8, gap)  # coupure sur une respiration : naturelle
-                if re.search(r"[,]$", chunk[-1]["w"]):
-                    cost -= 0.5
+                cost += cut[i]
             if best[j] + cost < best[i]:
                 best[i], back[i] = best[j] + cost, j
     cuts, i = [], n
@@ -473,12 +525,12 @@ def _split(ph, m):
 
 
 def lines_from_words(words, mode="court", hold=1.2):
-    """Mots datés → lignes de sous-titres logiques : jamais deux phrases dans une ligne, découpage
-    le plus régulier possible, chaque ligne reste à l'écran jusqu'à la suivante (pas de trou), sauf
-    vrai silence (> hold s : elle part 0,3 s après le dernier mot)."""
+    """Mots datés → lignes de sous-titres lisibles : chaque ligne reste à l'écran jusqu'à la suivante
+    (pas de trou), sauf vrai silence (> hold s : elle part 0,3 s après le dernier mot), et assez
+    longtemps pour être lue (pas d'effet « accéléré »)."""
     m = MODES.get(mode) or MODES["court"]
     groups = []
-    for ph in _phrases([w for w in words if w.get("w")]):
+    for ph in _blocks([w for w in words if w.get("w")], hold):
         groups += _split(ph, m)
     out = []
     for k, g in enumerate(groups):
@@ -1893,6 +1945,37 @@ def _gen_arg(g):
 
 
 _YT_AUDIO = {}  # vid → (lien, moment)
+LISTEN_KEEP = 10  # sons écoutés gardés en cache
+
+
+def yt_audio_file(vid):
+    """Le son entier de la prod dans le cache du logiciel (yt-dlp télécharge par morceaux, comme
+    YouTube l'accepte) : le lecteur le lit depuis le PC, sans coupure au milieu."""
+    vid = str(vid or "")
+    if not C.VIDEO_ID.match(vid):
+        raise PromoError("vidéo invalide")
+    d = C.P.base / "ecoute"
+    d.mkdir(parents=True, exist_ok=True)
+    got = [f for f in d.glob(vid + ".*") if f.suffix.lower() in (".m4a", ".webm", ".mp3", ".opus") and f.stat().st_size > 0]
+    if got:
+        os.utime(got[0])
+        return got[0]
+    ytdlp = C.tool_path("yt-dlp.exe")
+    if not ytdlp:
+        raise PromoError("yt-dlp manquant")
+    import mf_ytlogin as Y
+    r = C.run_tool([ytdlp, "-f", "bestaudio[ext=m4a]/bestaudio", "--no-playlist", "--no-warnings", "--max-filesize", "40M",
+                    "-o", str(d / f"{vid}.%(ext)s"), *C._yt_extra(Y), f"https://www.youtube.com/watch?v={vid}"], 180)
+    got = [f for f in d.glob(vid + ".*") if f.suffix.lower() in (".m4a", ".webm", ".mp3", ".opus") and f.stat().st_size > 0]
+    if r.returncode != 0 or not got:
+        raise PromoError("son introuvable")
+    files = sorted((f for f in d.iterdir() if f.is_file()), key=lambda f: -f.stat().st_mtime)
+    for f in files[LISTEN_KEEP:]:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+    return got[0]
 
 
 def yt_audio_url(vid):
@@ -2054,6 +2137,8 @@ class Service:
             return {**self.media(out), "path": str(out)}
         if cmd == "ytaudio":  # écoute sans pub dans le logiciel
             return {"url": yt_audio_url(args.get("id"))}
+        if cmd == "ytaudio.file":  # le son entier, en cache sur le PC : lu sans coupure
+            return {"token": self.token_for(yt_audio_file(args.get("id")))}
         if cmd == "w3d.ctx":  # le studio 3D demande ton projet en cours
             c = self.w3d_ctx or {}
             out = {"start": float(c.get("start") or 0), "dur": float(c.get("dur") or 20)}

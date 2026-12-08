@@ -1102,7 +1102,7 @@ export function w3dRoute(w, dur) {
   const cs = curv.map((_, k) => { let s = 0, m = 0; for (let q = Math.max(0, k - 8); q <= Math.min(n - 1, k + 8); q++) { s += curv[q]; m++; } return s / m; });
   const near = even.map((p) => { let v = 0; for (const q of pois) v = Math.max(v, q.w * (1 - smooth(0, S.attract * 0.5 * sc + 10, Math.hypot(q.x - p.x, q.z - p.z)))); return v; });
   const wgt = even.map((_, k) => 1 + Math.abs(cs[k]) * 40 * sc + near[k] * 0.5);
-  // durée par pas, puis le temps qui avance (départ et arrivée en douceur) ; distance max = vitesse × durée
+  // durée par pas, puis le temps qui avance (départ lancé, arrivée en douceur) ; distance max = vitesse × durée
   const cum = [0];
   for (let k = 1; k < n; k++) cum.push(cum[k - 1] + (wgt[k] + wgt[k - 1]) / 2);
   const maxLen = S.speed * dur * (st === 'promenade' ? 1 : c.camera.height ** 0.5);
@@ -1124,7 +1124,9 @@ export function w3dRoute(w, dur) {
     const f = (target - cum[lo]) / Math.max(1e-9, cum[hi] - cum[lo]);
     return lo + clamp(f, 0, 1);
   };
-  const ease = (u) => { const e = 0.1; if (u < e) return (u * u) / (2 * e * (1 - e)); if (u > 1 - e) return 1 - ((1 - u) * (1 - u)) / (2 * e * (1 - e)); return (u - e / 2) / (1 - e); };
+  // on démarre DANS le mouvement (pleine vitesse dès la 1re image, comme un extrait d'un plan plus long) ;
+  // seule l'arrivée se pose en douceur
+  const ease = (u) => { const e = 0.1, v = 1 / (1 - e / 2); return u <= 1 - e ? v * u : 1 - (v * (1 - u) * (1 - u)) / (2 * e); };
   const sample = (arr, f) => { const i = Math.floor(f), a = arr[Math.min(arr.length - 1, i)], b = arr[Math.min(arr.length - 1, i + 1)]; return lerp(a, b, f - i); };
   const xs = even.map((p) => p.x), zs = even.map((p) => p.z);
   const out = new Float32Array(frames * 7);

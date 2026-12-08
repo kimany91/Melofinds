@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { kinPlan, kinGlue, kinWordTimes, kinLayout, kinHits, kinTokens, kinJoinElided, kinShots } from '../src/core/kinetic.js';
+import { kinPlan, kinGlue, kinWordTimes, kinLayout, kinHits, kinTokens, kinJoinElided, kinShots, KIN_SHOT_MIN } from '../src/core/kinetic.js';
 
 const fx = JSON.parse(readFileSync(new URL('./fixtures/kinetic.json', import.meta.url), 'utf8'));
 const meas = (w) => { let s = 0; for (const ch of w) s += ch.codePointAt(0); return Math.round((0.42 * [...w].length + 0.03 * (s % 7)) * 1e4) / 1e4; };
@@ -80,4 +80,12 @@ test('texte géant : plans selon le temps des mots (seul en pleine largeur, phra
     assert.ok(q.y - q.em * 0.86 >= 0 && q.y <= 1920);
   }
   assert.deepEqual(kinShots(['ÇA', 'VA'], [0, 0.1], 0.3).map((s) => s.ix), [[0, 1]]);
+});
+
+test('texte géant : aucun plan qui flashe quand ça rappe vite', () => {
+  const words = 'J\'ENCHAÎNE LES PHRASES VITE VITE PERSONNE ME RATTRAPE'.split(' ');
+  const times = words.map((_, i) => Math.round(i * 0.16 * 100) / 100);
+  const sh = kinShots(words, times, 1.6, () => true);
+  assert.ok(sh.every((q) => q.t1 - q.t0 >= KIN_SHOT_MIN - 1e-6), JSON.stringify(sh));
+  assert.deepEqual(sh.flatMap((q) => q.ix), words.map((_, i) => i));  // tous les mots, dans l'ordre
 });

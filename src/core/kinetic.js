@@ -155,6 +155,7 @@ export function kinColors(ink, accent, isAccent) {  // [couleur du mot, couleur 
 export const KIN_SOLO = 0.45;  // s : un mot dit au moins aussi longtemps a le temps d'être lu seul
 const KIN_FLASH = 0.3;  // s : trop court pour être lu seul → reste avec le mot d'après si ça tient sur une ligne
 const KIN_GROUP = 1.6;  // s : au-delà, on change de plan
+export const KIN_SHOT_MIN = 0.4;  // s : un plan plus court « flashe » → il rejoint son voisin (les mots arrivent quand même à leur moment)
 const KIN_LINE_CAP = 110;  // px : hauteur mini des lettres d'une phrase sur une seule ligne
 const KIN_SP = 0.25;  // espace entre deux mots d'une même ligne (em)
 const KIN_SHIFT = [0, -170, 140, -60, 90];  // place du bloc, plan après plan : jamais deux fois pareil
@@ -184,7 +185,27 @@ export function kinShots(words, times, end, fits = () => false) {
     cur = { t0: u.t0, ix: [...u.ix], n: 1, long: u.long, line: false };
     shots.push(cur);
   }
-  return shots.map((q, i) => ({ t0: q.t0, t1: i + 1 < shots.length ? shots[i + 1].t0 : end, ix: q.ix, n: q.n, line: q.line }));
+  return kinCalm(shots.map((q, i) => ({ t0: q.t0, t1: i + 1 < shots.length ? shots[i + 1].t0 : end, ix: q.ix, n: q.n, line: q.line })), fits);
+}
+
+/** Pas de plan qui flashe : un plan de moins de KIN_SHOT_MIN s rejoint le suivant (sinon le précédent)
+ *  s'ils tiennent ensemble à l'écran. */
+export function kinCalm(sh, fits) {
+  const ok = (a, b) => fits([...a.ix, ...b.ix]) || a.n + b.n <= 4;
+  let i = 0;
+  while (i < sh.length && sh.length > 1) {
+    const q = sh[i];
+    if (q.t1 - q.t0 >= KIN_SHOT_MIN - 1e-6) { i++; continue; }
+    let at;
+    if (i + 1 < sh.length && ok(q, sh[i + 1])) at = i;
+    else if (i > 0 && ok(sh[i - 1], q)) at = i - 1;
+    else { i++; continue; }
+    const a = sh[at];
+    const b = sh[at + 1];
+    sh.splice(at, 2, { t0: a.t0, t1: b.t1, ix: [...a.ix, ...b.ix], n: a.n + b.n, line: a.line || b.line });
+    i = at;
+  }
+  return sh;
 }
 
 const kinRowW = (widths, ix) => ix.reduce((a, j) => a + widths[j], 0) + KIN_SP * (ix.length - 1);

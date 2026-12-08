@@ -27,14 +27,21 @@ export function lyricGlue(word) {
 // durée probable d'un mot dit (rap) : sert à repérer les respirations
 const lyrSay = (w) => 0.06 + 0.055 * String(w.w || '').replace(/[^\p{L}\p{N}_]/gu, '').length;
 
-function lyrPhrases(words) {
+// Découpage sans « flash » : une ligne doit rester assez longtemps à l'écran pour être lue. Si couper
+// à un endroit la ferait passer en coup de vent, on ne coupe pas là (la ligne est un peu plus longue,
+// affichée normalement) ; on coupe plutôt sur une respiration, une ponctuation, un back ou un mot appuyé.
+export const LYRIC_FLASH_MIN = 0.5;  // s : en dessous, une ligne n'a pas le temps d'être lue
+const LYRIC_READ_CPS = 26;  // lettres lues par seconde (tu entends les paroles en même temps)
+const lyrWord = (w) => String(w || '').toLowerCase().replace(/[^\p{L}\p{N}_]/gu, '');
+
+// coupe seulement sur un vrai silence (> hold s) : là, la ligne quitte l'écran de toute façon
+function lyrBlocks(words, hold = 1.2) {
   const out = [];
   let cur = [];
   for (const w of words) {
     if (cur.length) {
       const prev = cur[cur.length - 1];
-      const gap = w.s - (prev.s + lyrSay(prev));
-      if (w.g !== prev.g || /[.!?;:…,]$/.test(prev.w) || gap > 0.6) { out.push(cur); cur = []; }
+      if (w.s - (prev.s + Math.max(lyrSay(prev), 0.25)) > hold) { out.push(cur); cur = []; }
     }
     cur.push(w);
   }
@@ -42,35 +49,70 @@ function lyrPhrases(words) {
   return out;
 }
 
+// coût de couper entre le mot a et le mot b (négatif : bon endroit pour couper)
+function lyrCutScore(a, b) {
+  let c = 0;
+  if (lyricGlue(a.w)) c += 4.0;
+  const gap = b.s - (a.s + lyrSay(a));
+  if (gap > 0.15) c -= Math.min(1.2, gap * 1.5);  // respiration
+  if (/[.!?…]$/.test(a.w)) c -= 1.2;
+  else if (/[,;:]$/.test(a.w)) c -= 0.6;
+  if (a.g !== b.g) c -= 1.0;  // nouvelle phrase (de Whisper ou de ton texte)
+  if (Boolean(a.b) !== Boolean(b.b) || a.w.endsWith(')') || b.w.startsWith('(')) c -= 0.9;  // un back / ad-lib
+  const held = Math.min(b.s, a.e != null ? a.e : b.s) - a.s;
+  const stretch = held / lyrSay(a);
+  if (stretch >= 1.8 && !lyricGlue(a.w)) c -= Math.min(0.9, 0.3 * (stretch - 1));  // mot appuyé
+  if (LYRIC_STARTERS.has(lyrWord(b.w))) c -= 0.5;
+  return c;
+}
+
+// meilleur découpage d'un passage (programmation dynamique) : jamais de ligne qui flashe si on peut
+// l'éviter, coupures sur respirations / ponctuation / backs / mots appuyés, jamais après un petit mot
 function lyrSplit(ph, m) {
   const n = ph.length;
-  const ends = ph.map((w, i) => (i + 1 < n ? ph[i + 1].s : w.s + Math.max(lyrSay(w), 0.25)));
+  if (!n) return [];
+  const tail = ph[n - 1].s + Math.max(lyrSay(ph[n - 1]), 0.25) + 0.3;
+  const ends = ph.map((w, i) => (i + 1 < n ? ph[i + 1].s : tail));
+  const cut = [0];
+  const gchg = [0];
+  const bchg = [0];
+  const pchg = [0];
+  for (let i = 1; i < n; i++) {
+    cut.push(lyrCutScore(ph[i - 1], ph[i]));
+    gchg.push(ph[i].g !== ph[i - 1].g ? 1 : 0);
+    bchg.push(Boolean(ph[i].b) !== Boolean(ph[i - 1].b) ? 1 : 0);
+    pchg.push(/[.!?…]$/.test(ph[i - 1].w) ? 2 : (/[,;:]$/.test(ph[i - 1].w) ? 1 : 0));
+  }
+  const maxw = m.words * 2 + 2;
+  const maxc = m.chars * 2 + 12;
   const best = [0, ...Array(n).fill(Infinity)];
   const back = Array(n + 1).fill(0);
   for (let i = 1; i <= n; i++) {
-    for (let j = Math.max(0, i - m.words * 2); j < i; j++) {
-      const chunk = ph.slice(j, i);
+    let len = -1;
+    let ig = 0;
+    let ib = 0;
+    let ip = 0;
+    for (let j = i - 1; j >= Math.max(0, i - maxw); j--) {
+      len += ph[j].w.length + 1;
+      if (j + 1 < i) { ig += gchg[j + 1]; ib += bchg[j + 1]; ip += pchg[j + 1]; }
       const k = i - j;
-      const text = chunk.map((x) => x.w).join(' ');
-      if (k > m.words + 1 || (text.length > m.chars + 6 && k > 1)) continue;
-      const dur = ends[i - 1] - chunk[0].s;
-      let cost = ((dur - m.target) / m.target) ** 2 + 0.35;
-      if (k > m.words || text.length > m.chars) cost += 1.5;
-      if (dur < m.min) cost += (3.0 * (m.min - dur)) / m.min + 1.0;
-      if (i < n && lyricGlue(chunk[k - 1].w)) cost += 4.0;
-      if (k === 1 && chunk[0].w.replace(/[^\p{L}\p{N}_]/gu, '').length <= 3 && n > 1) cost += 1.5;
-      if (i < n && LYRIC_STARTERS.has(ph[i].w.toLowerCase().replace(/[^\p{L}\p{N}_]/gu, ''))) cost -= 0.6;
-      if (i < n) {
-        const gap = ph[i].s - (chunk[k - 1].s + lyrSay(chunk[k - 1]));
-        if (gap > 0.2) cost -= Math.min(0.8, gap);
-        if (/,$/.test(chunk[k - 1].w)) cost -= 0.5;
-      }
+      if (len > maxc && k > 1) break;
+      const d = ends[i - 1] - ph[j].s;
+      const need = Math.max(m.min, LYRIC_FLASH_MIN, 0.2 + len / LYRIC_READ_CPS);
+      let cost = 0.35 + Math.min(3, 0.6 * ((d - m.target) / m.target) ** 2);
+      if (d < LYRIC_FLASH_MIN) cost += 8 + 20 * (LYRIC_FLASH_MIN - d);
+      else if (d < need) cost += (3 * (need - d)) / need;
+      if (len > m.chars) cost += 0.8 + (2 * (len - m.chars)) / m.chars;
+      if (k > m.words) cost += 0.7 * (k - m.words);
+      cost += 2 * ig + 0.8 * ib + 0.6 * ip;
+      if (k === 1 && lyrWord(ph[j].w).length <= 3 && n > 1) cost += 1.5;
+      if (i < n) cost += cut[i];
       if (best[j] + cost < best[i]) { best[i] = best[j] + cost; back[i] = j; }
     }
   }
   const cuts = [];
   for (let i = n; i > 0; i = back[i]) cuts.push([back[i], i]);
-  return cuts.reverse().map(([a, b]) => ph.slice(a, b));
+  return cuts.reverse().map(([x, y]) => ph.slice(x, y));
 }
 
 const lyrR2 = (x) => Math.round(x * 100) / 100;
@@ -79,7 +121,7 @@ const lyrR2 = (x) => Math.round(x * 100) / 100;
 export function linesFromWords(words, mode = 'court', hold = 1.2) {
   const m = LYRIC_MODES[mode] || LYRIC_MODES.court;
   const groups = [];
-  for (const ph of lyrPhrases(words.filter((w) => w.w))) groups.push(...lyrSplit(ph, m));
+  for (const ph of lyrBlocks(words.filter((w) => w.w), hold)) groups.push(...lyrSplit(ph, m));
   return groups.map((g, k) => {
     const s = g[0].s;
     const last = g[g.length - 1].s + Math.max(lyrSay(g[g.length - 1]), 0.25);

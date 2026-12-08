@@ -1813,6 +1813,28 @@ class Promo(unittest.TestCase):
         self.assertLess(len(phrase), len(court))
         self.assertTrue(PM._glue("j'la") and PM._glue("qu'") and not PM._glue("j'suis") and not PM._glue("capte"))
 
+    def test_pas_de_ligne_flash_quand_ca_rappe_vite(self):
+        PM = self.PM
+        # débit très rapide (≈ 9 syllabes / s), un back entre parenthèses, une virgule : aucune ligne
+        # ne doit passer en coup de vent ; on coupe sur la virgule et autour du back
+        txt = "j'enchaîne les phrases vite vite personne me rattrape, j'ai la dalle depuis petit (ouais) on lâche rien on est là"
+        ws, t = [], 0.5
+        for w in txt.split():
+            ws.append({"w": w, "s": round(t, 2), "e": round(t + 0.1, 2), "g": 0, "b": w == "(ouais)"})
+            t += 0.07 + 0.012 * len(w)
+        for mode in ("deux", "court", "phrase"):
+            lines = PM.lines_from_words(ws, mode)
+            self.assertTrue(all(l["e"] - l["s"] >= PM.FLASH_MIN - 0.01 for l in lines), (mode, [(l["t"], l["e"] - l["s"]) for l in lines]))
+            for l in lines[:-1]:
+                self.assertFalse(PM._glue(l["t"].split()[-1]), l["t"])
+        court = [l["t"] for l in PM.lines_from_words(ws, "court")]
+        self.assertTrue(any(t.endswith("rattrape") for t in court), court)  # la virgule coupe
+        # un mot appuyé (tenu longtemps) : on coupe juste après lui plutôt qu'au milieu
+        ws2 = [{"w": w, "s": s, "e": e, "g": 0} for w, s, e in
+               [("j'suis", 0.0, 0.15), ("dans", 0.18, 0.3), ("le", 0.32, 0.4), ("bloc", 0.42, 1.2), ("avec", 1.25, 1.4),
+                ("les", 1.42, 1.5), ("gars", 1.52, 1.7), ("du", 1.72, 1.8), ("quartier", 1.82, 2.2)]]
+        self.assertEqual(PM.lines_from_words(ws2, "court")[0]["t"], "j'suis dans le bloc")
+
     def test_recalage_sur_la_voix_seule(self):
         import subprocess as sp
         if not shutil.which("ffmpeg"):
@@ -3274,6 +3296,13 @@ class TexteGeant(unittest.TestCase):
                 for k in ("t0", "t1", "x", "y", "em", "dx", "split", "sc", "alpha"):
                     self.assertAlmostEqual(q[k], r[k], places=2)
 
+    def test_aucun_plan_qui_flashe(self):
+        K = self.K
+        words = "J'ENCHAÎNE LES PHRASES VITE VITE PERSONNE ME RATTRAPE".split()
+        sh = K.shots(words, [round(i * 0.16, 2) for i in range(len(words))], 1.6, lambda ix: True)
+        self.assertTrue(all(q["t1"] - q["t0"] >= K.SHOT_MIN - 1e-6 for q in sh), sh)
+        self.assertEqual([j for q in sh for j in q["ix"]], list(range(len(words))))
+
     def test_ass_geant_couleurs_et_beats(self):
         PM = self.PM
         lines = [{"t": "Pour me consoler j'me", "s": 0.2, "e": 2.0, "wo": [0, 0.35, 0.6, 1.2]}, {"t": "vacances", "s": 2.0, "e": 3.0}]
@@ -3282,7 +3311,9 @@ class TexteGeant(unittest.TestCase):
         ev = [x for x in calm.splitlines() if x.startswith("Dialogue")]
         self.assertEqual(len(ev), 5)  # un mot = un événement (rien ne bouge sans « Suit le son »)
         self.assertTrue(any("\\1c&H2014D6&" in x and "CONSOLER" in x for x in ev))  # le mot fort en rouge
-        self.assertTrue(all("\\an1\\pos(70.0," in x for x in ev[:4]))
+        # « POUR » (0,35 s seul) aurait flashé : il reste dans le plan de « me consoler », chaque mot arrive à son moment
+        self.assertEqual([x.split(",")[1] for x in ev[:4]], ["0:00:00.20", "0:00:00.55", "0:00:00.80", "0:00:01.40"])
+        self.assertTrue(all(x.split(",")[2] == "0:00:02.00" for x in ev[:4]))
         live = PM.make_ass(lines, "impact", kin={"layout": "mot", "ink": "noir", "accent": "aucune", "adapt": True}, feats=feats)
         lev = [x for x in live.splitlines() if x.startswith("Dialogue")]
         self.assertGreater(len(lev), 10)  # pulsation au rythme des coups
@@ -3668,6 +3699,27 @@ class EcouteSansPub(unittest.TestCase):
         for bad in ("", "../../x", "dQw4w9WgXcQ; rm", "a" * 40):
             with self.assertRaises(self.PM.PromoError):
                 self.PM.yt_audio_url(bad)
+            with self.assertRaises(self.PM.PromoError):
+                self.PM.yt_audio_file(bad)
+
+    def test_son_entier_en_cache(self):
+        import subprocess
+        d = Path(tempfile.mkdtemp(prefix="mf-ecoute-"))
+        mpc.P.set(d)
+        seen = []
+
+        def fake(args, timeout):
+            seen.append(args)
+            out = Path(args[args.index("-o") + 1].replace("%(ext)s", "m4a"))
+            out.write_bytes(b"\0\0\0\x18ftypM4A " + b"x" * 100)
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+        with mock.patch.object(mpc, "tool_path", lambda n: "yt-dlp.exe"), mock.patch.object(mpc, "run_tool", fake):
+            svc = self.PM.Service()
+            r = svc.call("ytaudio.file", {"id": "dQw4w9WgXcQ"}, None)
+            self.assertEqual(svc.path_of(r["token"]), d / "ecoute" / "dQw4w9WgXcQ.m4a")
+            svc.call("ytaudio.file", {"id": "dQw4w9WgXcQ"}, None)  # déjà là : pas retéléchargé
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn("-g", seen[0])
 
     def test_echec_clair(self):
         import subprocess

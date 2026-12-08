@@ -513,7 +513,7 @@ SHIM = r"""(() => {
 
 MIME = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska",
         ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".flac": "audio/flac", ".ogg": "audio/ogg",
-        ".aac": "audio/aac", ".jpg": "image/jpeg", ".png": "image/png"}
+        ".aac": "audio/aac", ".opus": "audio/ogg", ".jpg": "image/jpeg", ".png": "image/png"}
 CHUNK = 2 * 1024 * 1024
 
 

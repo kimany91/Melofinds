@@ -314,6 +314,7 @@ if (isNative()) {
       nativeYt.wifiUp = f.includes('wifiUp');
       nativeYt.saveMedia = f.includes('saveMedia');
       nativeYt.ytAudio = f.includes('ytAudio');
+      nativeYt.ytAudioFile = f.includes('ytAudioFile');
       if (nativeYt.phone) phoneSetup();
       if (nativeYt.wifi) wifiStart();
     } catch { /* ancienne version de l'APK */ }
@@ -1374,11 +1375,36 @@ async function adFreeDirect(vid) {
   } catch { /* source suivante */ }
   return null;
 }
-async function adFreeSrc(vid) {
+// Liens directs gardés d'une visite à l'autre jusqu'à leur expiration (« expire= » dans le lien) :
+// une prod déjà écoutée repart tout de suite
+const adFreeKept = () => { const k = local.get('adFreeUrls', null); return k && typeof k === 'object' ? k : {}; };
+function adFreeKeep(vid, url) {
+  const m = String(url).match(/[?&]expire=(\d{9,11})/);
+  if (!m) return;
+  const k = adFreeKept();
+  k[vid] = { url, exp: Number(m[1]) * 1000 };
+  const ids = Object.keys(k).filter((id) => k[id].exp > Date.now() + 10 * 60e3).sort((x, y) => k[y].exp - k[x].exp).slice(0, 40);
+  local.set('adFreeUrls', Object.fromEntries(ids.map((id) => [id, k[id]])));
+}
+const adFreeInflight = new Map();  // vid → recherche du lien en cours (jamais deux fois en même temps)
+function adFreeSrc(vid) {
+  if (!adFreeInflight.has(vid)) adFreeInflight.set(vid, adFreeSrcRun(vid).finally(() => adFreeInflight.delete(vid)));
+  return adFreeInflight.get(vid);
+}
+// Préparer le son d'une prod avant le clic (survol, appui, prod suivante) : elle démarre sans attendre
+function adFreePrefetch(vid) {
+  if (!vid || !adFreeOn() || !adFreeDirectOk() || adFreeDirectBad.has(vid)) return;
+  const c = adFreeCache.get(vid);
+  if (c && Date.now() - c.at < 3600e3) return;
+  adFreeSrc(vid).catch(() => {});
+}
+async function adFreeSrcRun(vid) {
   const c = adFreeCache.get(vid);
   if (c && Date.now() - c.at < (c.direct ? 3600e3 : 2 * 3600e3)) return c.url;
+  const kept = !adFreeDirectBad.has(vid) && adFreeDirectOk() ? adFreeKept()[vid] : null;
+  if (kept && kept.exp > Date.now() + 10 * 60e3 && /^https:\/\//.test(kept.url)) { adFreeCache.set(vid, { url: kept.url, at: Date.now(), direct: true }); return kept.url; }
   const direct = await adFreeDirect(vid);
-  if (direct && /^https:\/\//.test(direct)) { adFreeCache.set(vid, { url: direct, at: Date.now(), direct: true }); return direct; }
+  if (direct && /^https:\/\//.test(direct)) { adFreeCache.set(vid, { url: direct, at: Date.now(), direct: true }); adFreeKeep(vid, direct); return direct; }
   const bad = local.get('adFreeDown', 0) || 0;
   if (Date.now() - bad < 20 * 60e3) throw new Error('piped indisponible');
   const t0 = Date.now();
@@ -1394,38 +1420,111 @@ async function adFreeSrc(vid) {
   if (Date.now() - t0 > 6000) local.set('adFreeSlow', Date.now());
   return best.url;
 }
+// Le son ENTIER (téléchargé par morceaux par l'APK ou le logiciel, comme YouTube l'accepte) : si le
+// lien direct coupe en route, la lecture reprend dessus au même endroit, sans coupure.
+const adFreeWhole = new Map();  // vid → Promise<url> (les derniers seulement)
+const adFreeWholeOk = () => (isNative() && nativeYt.ytAudioFile) || Boolean(pcBridge());
+function adFreeWholeOf(vid) {
+  if (!adFreeWholeOk()) return Promise.resolve(null);
+  if (!adFreeWhole.has(vid)) {
+    const p = (async () => {
+      if (isNative() && nativeYt.ytAudioFile) {
+        const r = await withTimeout(mfn().ytAudioFile({ id: vid }), 90000);
+        const bin = atob(r?.b64 || '');
+        if (!bin.length) return null;
+        const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        return URL.createObjectURL(new Blob([u8], { type: r.format === 'webm' ? 'audio/webm' : 'audio/mp4' }));
+      }
+      const r = await withTimeout(pcBridge().call('ytaudio.file', { id: vid }), 180000);
+      return r?.token ? prUrl(r.token) : null;
+    })();
+    p.catch(() => adFreeWhole.delete(vid));
+    adFreeWhole.set(vid, p);
+    while (adFreeWhole.size > 6) {  // on ne garde que les derniers en mémoire
+      const [old, op] = adFreeWhole.entries().next().value;
+      adFreeWhole.delete(old);
+      op.then((u) => { if (u && u.startsWith('blob:')) URL.revokeObjectURL(u); }).catch(() => {});
+    }
+  }
+  return adFreeWhole.get(vid);
+}
 function adFreeFrame(vid) {
   const a = new Audio();
   a.preload = 'metadata';
   a.setAttribute('playsinline', '');
   let ended = false;
   let gone = false;
-  const fake = { adFree: true, vid, audio: a, contentWindow: null, remove() { gone = true; try { a.pause(); a.removeAttribute('src'); a.load(); } catch { /* rien */ } } };
+  let dog = 0;
+  const fake = { adFree: true, vid, audio: a, contentWindow: null, remove() { gone = true; clearInterval(dog); try { a.pause(); a.removeAttribute('src'); a.load(); } catch { /* rien */ } } };
   const live = () => player.frame === fake && !gone;
   const stateNow = () => (ended ? 0 : a.paused ? (a.currentTime > 0 ? 2 : 5) : a.readyState < 3 ? 3 : 1);
   const info = () => { if (live()) ytEvent({ event: 'infoDelivery', info: { playerState: stateNow(), currentTime: a.currentTime || 0, duration: Number.isFinite(a.duration) ? a.duration : 0 } }); };
   ['playing', 'pause', 'waiting', 'timeupdate', 'loadedmetadata', 'seeked'].forEach((ev) => a.addEventListener(ev, () => { if (ev === 'playing') ended = false; info(); }));
-  a.addEventListener('ended', () => { ended = true; info(); });
+  const isDirect = () => Boolean(adFreeCache.get(fake.vid)?.direct) && !a.src.startsWith('blob:') && a.src === adFreeCache.get(fake.vid)?.url;
+  // Le lien direct a coupé (YouTube ferme la connexion d'un lecteur web) : on reprend au même
+  // endroit sur le son entier téléchargé à côté
+  let rescuing = false;
+  const rescue = async () => {
+    if (rescuing || !live() || !isDirect()) return false;
+    rescuing = true;
+    const id = fake.vid;
+    const pos = a.currentTime || 0;
+    const want = Boolean(player.item) && !player.userPaused;
+    try {
+      const url = await withTimeout(adFreeWholeOf(id), 60000);
+      if (!url || !live() || fake.vid !== id) return false;
+      adFreeCache.set(id, { url, at: Date.now(), whole: true });
+      ended = false;
+      a.src = url;
+      await new Promise((ok, no) => { a.addEventListener('loadedmetadata', ok, { once: true }); a.addEventListener('error', no, { once: true }); });
+      try { a.currentTime = pos; } catch { /* début */ }
+      if (want) a.play().catch(() => info());
+      return true;
+    } catch { return false; } finally { rescuing = false; }
+  };
+  a.addEventListener('ended', () => {
+    // fin trop tôt (le lien a coupé en plein milieu) : on reprend, ce n'est pas la fin de la prod
+    // (la vraie durée est dans le lien de YouTube : « dur= »)
+    const full = Number((a.src.match(/[?&]dur=(\d+(?:\.\d+)?)/) || [])[1]) || (Number.isFinite(a.duration) ? a.duration : 0);
+    if (isDirect() && full && a.currentTime < full - 1.5) { rescue().then((ok) => { if (!ok) { ended = true; info(); } }); return; }
+    ended = true; info();
+  });
+  // bloqué (plus de son qui arrive) depuis 3 s alors qu'on écoute : même reprise
+  let lastT = -1;
+  let stuck = 0;
+  dog = setInterval(() => {
+    if (!live()) return;
+    const playing = !a.paused && !ended && a.getAttribute('src');
+    stuck = playing && (a.readyState < 3 || a.currentTime === lastT) ? stuck + 1 : 0;
+    lastT = a.currentTime;
+    if (stuck >= 3) { stuck = 0; rescue(); }
+  }, 1000);
   // son illisible (lien expiré, serveur Piped en panne) : lecteur YouTube à la place
-  a.addEventListener('error', () => {
-    if (!live() || !a.getAttribute('src')) return;
+  a.addEventListener('error', async () => {
+    if (!live() || !a.getAttribute('src') || rescuing) return;
     const c = adFreeCache.get(fake.vid);
-    if (c?.direct) {  // lien direct illisible : on essaie Piped avant le lecteur YouTube
+    if (c?.direct) {  // lien direct illisible : le son entier, sinon Piped, avant le lecteur YouTube
+      const pos = a.currentTime || 0;
+      if (await rescue()) return;
       adFreeDirectBad.add(fake.vid);
       adFreeCache.delete(fake.vid);
-      load(fake.vid, Boolean(player.item) && !player.userPaused);
+      load(fake.vid, Boolean(player.item) && !player.userPaused, pos);
       return;
     }
     fallBack(fake.vid);
   });
-  const load = async (id, play) => {
+  const load = async (id, play, at = 0) => {
     fake.vid = id;
     ended = false;
     try {
       const url = await adFreeSrc(id);
       if (gone || fake.vid !== id) return;
       a.src = url;
+      if (at > 0) a.addEventListener('loadedmetadata', () => { try { a.currentTime = at; } catch { /* début */ } }, { once: true });
       if (play) a.play().catch(() => info());
+      // le son entier se prépare à côté : une coupure du lien direct ne s'entend presque pas
+      if (adFreeCache.get(id)?.direct) setTimeout(() => { if (live() && fake.vid === id) adFreeWholeOf(id).catch(() => {}); }, 1500);
       if (live() && !player.ready) ytEvent({ event: 'onReady' });
       info();
     } catch {
@@ -1492,8 +1591,9 @@ function createYtFrame(vid, autoplay) {
 
 // Préparer le lecteur avant le clic (survol, toucher, focus)
 function warmPlayer(item) {
-  if (!WEB || player.frame) return;
+  if (!WEB) return;
   const vid = ytIdOf(item);
+  if (player.frame) { adFreePrefetch(vid); return; }
   if (vid) createFrame(vid, false);
 }
 // Dès que des prods s'affichent, on charge le lecteur en avance (sans son)
@@ -1502,6 +1602,8 @@ function prewarmPlayer() {
   setTimeout(() => {
     const first = $('#grid .card[data-vid]') || $('#savedGrid .card[data-vid]');
     if (first && !player.frame) createFrame(first.dataset.vid, false);
+    const second = $$('#grid .card[data-vid], #savedGrid .card[data-vid]')[1];
+    if (second) adFreePrefetch(second.dataset.vid);
   }, 1200);
 }
 
@@ -1653,6 +1755,11 @@ function playNeighbour(dir) {
 }
 function onStateChanged(was, st) {
   msState();
+  if (st === 1 && was !== 1) {  // la prod joue : la suivante de la liste se prépare (elle démarrera sans attendre)
+    const vids = $$('.card[data-vid]', $('.view.active') || document).map((c) => c.dataset.vid);
+    const i = vids.indexOf(player.vid);
+    if (i >= 0 && vids[i + 1]) setTimeout(() => adFreePrefetch(vids[i + 1]), 2500);
+  }
   if (!player.item || player.status === 'blocked' || rec.state !== 'idle' || take.id) return;
   if (st === 0) { // fin de la prod : en boucle on la relance, sinon la suivante de la liste
     if (loopOn) { ytSend('seekTo', [0, true]); ytSend('playVideo'); return; }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alignText, linesFromWords, textWords, lyricGlue, placeText, desilence, voicedFromWords, paceWords } from '../src/core/lyrics.js';
+import { alignText, linesFromWords, LYRIC_FLASH_MIN, textWords, lyricGlue, placeText, desilence, voicedFromWords, paceWords } from '../src/core/lyrics.js';
 
 const heard = "elle veut que j'la capte sous la lune on fais des billets".split(' ').map((w, i) => ({ w, s: i * 0.4, e: i * 0.4 + 0.3 }));
 const text = "[Couplet]\nOuais ouais\nElle veut que j'la capte, sous la lune\nOn fait des billets, on compte jamais\nLe reste c'est pour plus tard";
@@ -32,6 +32,21 @@ test('jamais un petit mot seul en fin de ligne', () => {
   const lines = linesFromWords(ws, 'court');
   for (const l of lines.slice(0, -1)) assert.ok(!lyricGlue(l.t.split(' ').pop()), l.t);
   assert.ok(lines.every((l, i) => i === 0 || l.s >= lines[i - 1].s));
+});
+
+test('rap très rapide : aucune ligne qui flashe, coupure sur la virgule et après un mot appuyé', () => {
+  const txt = "j'enchaîne les phrases vite vite personne me rattrape, j'ai la dalle depuis petit (ouais) on lâche rien on est là";
+  let t = 0.5;
+  const ws = txt.split(' ').map((w) => { const o = { w, s: Math.round(t * 100) / 100, e: Math.round((t + 0.1) * 100) / 100, g: 0, b: w === '(ouais)' }; t += 0.07 + 0.012 * w.length; return o; });
+  for (const mode of ['deux', 'court', 'phrase']) {
+    const lines = linesFromWords(ws, mode);
+    assert.ok(lines.every((l) => l.e - l.s >= LYRIC_FLASH_MIN - 0.01), mode);
+    for (const l of lines.slice(0, -1)) assert.ok(!lyricGlue(l.t.split(' ').pop()), l.t);
+  }
+  assert.ok(linesFromWords(ws, 'court').some((l) => l.t.endsWith('rattrape')));
+  const ws2 = [["j'suis", 0, 0.15], ['dans', 0.18, 0.3], ['le', 0.32, 0.4], ['bloc', 0.42, 1.2], ['avec', 1.25, 1.4], ['les', 1.42, 1.5],
+    ['gars', 1.52, 1.7], ['du', 1.72, 1.8], ['quartier', 1.82, 2.2]].map(([w, s, e]) => ({ w, s, e, g: 0 }));
+  assert.equal(linesFromWords(ws2, 'court')[0].t, "j'suis dans le bloc");
 });
 
 test('bords mal compris (« Et » pour « elle ») : tes mots gardés', () => {

@@ -1378,7 +1378,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 08/12/2026 à 19:21</p>
+    <p class="build-stamp">Version du 08/12/2026 à 20:29</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -4130,14 +4130,21 @@ function lyricGlue(word) {
 // durée probable d'un mot dit (rap) : sert à repérer les respirations
 const lyrSay = (w) => 0.06 + 0.055 * String(w.w || '').replace(/[^\p{L}\p{N}_]/gu, '').length;
 
-function lyrPhrases(words) {
+// Découpage sans « flash » : une ligne doit rester assez longtemps à l'écran pour être lue. Si couper
+// à un endroit la ferait passer en coup de vent, on ne coupe pas là (la ligne est un peu plus longue,
+// affichée normalement) ; on coupe plutôt sur une respiration, une ponctuation, un back ou un mot appuyé.
+const LYRIC_FLASH_MIN = 0.5;  // s : en dessous, une ligne n'a pas le temps d'être lue
+const LYRIC_READ_CPS = 26;  // lettres lues par seconde (tu entends les paroles en même temps)
+const lyrWord = (w) => String(w || '').toLowerCase().replace(/[^\p{L}\p{N}_]/gu, '');
+
+// coupe seulement sur un vrai silence (> hold s) : là, la ligne quitte l'écran de toute façon
+function lyrBlocks(words, hold = 1.2) {
   const out = [];
   let cur = [];
   for (const w of words) {
     if (cur.length) {
       const prev = cur[cur.length - 1];
-      const gap = w.s - (prev.s + lyrSay(prev));
-      if (w.g !== prev.g || /[.!?;:…,]$/.test(prev.w) || gap > 0.6) { out.push(cur); cur = []; }
+      if (w.s - (prev.s + Math.max(lyrSay(prev), 0.25)) > hold) { out.push(cur); cur = []; }
     }
     cur.push(w);
   }
@@ -4145,35 +4152,70 @@ function lyrPhrases(words) {
   return out;
 }
 
+// coût de couper entre le mot a et le mot b (négatif : bon endroit pour couper)
+function lyrCutScore(a, b) {
+  let c = 0;
+  if (lyricGlue(a.w)) c += 4.0;
+  const gap = b.s - (a.s + lyrSay(a));
+  if (gap > 0.15) c -= Math.min(1.2, gap * 1.5);  // respiration
+  if (/[.!?…]$/.test(a.w)) c -= 1.2;
+  else if (/[,;:]$/.test(a.w)) c -= 0.6;
+  if (a.g !== b.g) c -= 1.0;  // nouvelle phrase (de Whisper ou de ton texte)
+  if (Boolean(a.b) !== Boolean(b.b) || a.w.endsWith(')') || b.w.startsWith('(')) c -= 0.9;  // un back / ad-lib
+  const held = Math.min(b.s, a.e != null ? a.e : b.s) - a.s;
+  const stretch = held / lyrSay(a);
+  if (stretch >= 1.8 && !lyricGlue(a.w)) c -= Math.min(0.9, 0.3 * (stretch - 1));  // mot appuyé
+  if (LYRIC_STARTERS.has(lyrWord(b.w))) c -= 0.5;
+  return c;
+}
+
+// meilleur découpage d'un passage (programmation dynamique) : jamais de ligne qui flashe si on peut
+// l'éviter, coupures sur respirations / ponctuation / backs / mots appuyés, jamais après un petit mot
 function lyrSplit(ph, m) {
   const n = ph.length;
-  const ends = ph.map((w, i) => (i + 1 < n ? ph[i + 1].s : w.s + Math.max(lyrSay(w), 0.25)));
+  if (!n) return [];
+  const tail = ph[n - 1].s + Math.max(lyrSay(ph[n - 1]), 0.25) + 0.3;
+  const ends = ph.map((w, i) => (i + 1 < n ? ph[i + 1].s : tail));
+  const cut = [0];
+  const gchg = [0];
+  const bchg = [0];
+  const pchg = [0];
+  for (let i = 1; i < n; i++) {
+    cut.push(lyrCutScore(ph[i - 1], ph[i]));
+    gchg.push(ph[i].g !== ph[i - 1].g ? 1 : 0);
+    bchg.push(Boolean(ph[i].b) !== Boolean(ph[i - 1].b) ? 1 : 0);
+    pchg.push(/[.!?…]$/.test(ph[i - 1].w) ? 2 : (/[,;:]$/.test(ph[i - 1].w) ? 1 : 0));
+  }
+  const maxw = m.words * 2 + 2;
+  const maxc = m.chars * 2 + 12;
   const best = [0, ...Array(n).fill(Infinity)];
   const back = Array(n + 1).fill(0);
   for (let i = 1; i <= n; i++) {
-    for (let j = Math.max(0, i - m.words * 2); j < i; j++) {
-      const chunk = ph.slice(j, i);
+    let len = -1;
+    let ig = 0;
+    let ib = 0;
+    let ip = 0;
+    for (let j = i - 1; j >= Math.max(0, i - maxw); j--) {
+      len += ph[j].w.length + 1;
+      if (j + 1 < i) { ig += gchg[j + 1]; ib += bchg[j + 1]; ip += pchg[j + 1]; }
       const k = i - j;
-      const text = chunk.map((x) => x.w).join(' ');
-      if (k > m.words + 1 || (text.length > m.chars + 6 && k > 1)) continue;
-      const dur = ends[i - 1] - chunk[0].s;
-      let cost = ((dur - m.target) / m.target) ** 2 + 0.35;
-      if (k > m.words || text.length > m.chars) cost += 1.5;
-      if (dur < m.min) cost += (3.0 * (m.min - dur)) / m.min + 1.0;
-      if (i < n && lyricGlue(chunk[k - 1].w)) cost += 4.0;
-      if (k === 1 && chunk[0].w.replace(/[^\p{L}\p{N}_]/gu, '').length <= 3 && n > 1) cost += 1.5;
-      if (i < n && LYRIC_STARTERS.has(ph[i].w.toLowerCase().replace(/[^\p{L}\p{N}_]/gu, ''))) cost -= 0.6;
-      if (i < n) {
-        const gap = ph[i].s - (chunk[k - 1].s + lyrSay(chunk[k - 1]));
-        if (gap > 0.2) cost -= Math.min(0.8, gap);
-        if (/,$/.test(chunk[k - 1].w)) cost -= 0.5;
-      }
+      if (len > maxc && k > 1) break;
+      const d = ends[i - 1] - ph[j].s;
+      const need = Math.max(m.min, LYRIC_FLASH_MIN, 0.2 + len / LYRIC_READ_CPS);
+      let cost = 0.35 + Math.min(3, 0.6 * ((d - m.target) / m.target) ** 2);
+      if (d < LYRIC_FLASH_MIN) cost += 8 + 20 * (LYRIC_FLASH_MIN - d);
+      else if (d < need) cost += (3 * (need - d)) / need;
+      if (len > m.chars) cost += 0.8 + (2 * (len - m.chars)) / m.chars;
+      if (k > m.words) cost += 0.7 * (k - m.words);
+      cost += 2 * ig + 0.8 * ib + 0.6 * ip;
+      if (k === 1 && lyrWord(ph[j].w).length <= 3 && n > 1) cost += 1.5;
+      if (i < n) cost += cut[i];
       if (best[j] + cost < best[i]) { best[i] = best[j] + cost; back[i] = j; }
     }
   }
   const cuts = [];
   for (let i = n; i > 0; i = back[i]) cuts.push([back[i], i]);
-  return cuts.reverse().map(([a, b]) => ph.slice(a, b));
+  return cuts.reverse().map(([x, y]) => ph.slice(x, y));
 }
 
 const lyrR2 = (x) => Math.round(x * 100) / 100;
@@ -4182,7 +4224,7 @@ const lyrR2 = (x) => Math.round(x * 100) / 100;
 function linesFromWords(words, mode = 'court', hold = 1.2) {
   const m = LYRIC_MODES[mode] || LYRIC_MODES.court;
   const groups = [];
-  for (const ph of lyrPhrases(words.filter((w) => w.w))) groups.push(...lyrSplit(ph, m));
+  for (const ph of lyrBlocks(words.filter((w) => w.w), hold)) groups.push(...lyrSplit(ph, m));
   return groups.map((g, k) => {
     const s = g[0].s;
     const last = g[g.length - 1].s + Math.max(lyrSay(g[g.length - 1]), 0.25);
@@ -4941,6 +4983,7 @@ function kinColors(ink, accent, isAccent) {  // [couleur du mot, couleur de la c
 const KIN_SOLO = 0.45;  // s : un mot dit au moins aussi longtemps a le temps d'être lu seul
 const KIN_FLASH = 0.3;  // s : trop court pour être lu seul → reste avec le mot d'après si ça tient sur une ligne
 const KIN_GROUP = 1.6;  // s : au-delà, on change de plan
+const KIN_SHOT_MIN = 0.4;  // s : un plan plus court « flashe » → il rejoint son voisin (les mots arrivent quand même à leur moment)
 const KIN_LINE_CAP = 110;  // px : hauteur mini des lettres d'une phrase sur une seule ligne
 const KIN_SP = 0.25;  // espace entre deux mots d'une même ligne (em)
 const KIN_SHIFT = [0, -170, 140, -60, 90];  // place du bloc, plan après plan : jamais deux fois pareil
@@ -4970,7 +5013,27 @@ function kinShots(words, times, end, fits = () => false) {
     cur = { t0: u.t0, ix: [...u.ix], n: 1, long: u.long, line: false };
     shots.push(cur);
   }
-  return shots.map((q, i) => ({ t0: q.t0, t1: i + 1 < shots.length ? shots[i + 1].t0 : end, ix: q.ix, n: q.n, line: q.line }));
+  return kinCalm(shots.map((q, i) => ({ t0: q.t0, t1: i + 1 < shots.length ? shots[i + 1].t0 : end, ix: q.ix, n: q.n, line: q.line })), fits);
+}
+
+/** Pas de plan qui flashe : un plan de moins de KIN_SHOT_MIN s rejoint le suivant (sinon le précédent)
+ *  s'ils tiennent ensemble à l'écran. */
+function kinCalm(sh, fits) {
+  const ok = (a, b) => fits([...a.ix, ...b.ix]) || a.n + b.n <= 4;
+  let i = 0;
+  while (i < sh.length && sh.length > 1) {
+    const q = sh[i];
+    if (q.t1 - q.t0 >= KIN_SHOT_MIN - 1e-6) { i++; continue; }
+    let at;
+    if (i + 1 < sh.length && ok(q, sh[i + 1])) at = i;
+    else if (i > 0 && ok(sh[i - 1], q)) at = i - 1;
+    else { i++; continue; }
+    const a = sh[at];
+    const b = sh[at + 1];
+    sh.splice(at, 2, { t0: a.t0, t1: b.t1, ix: [...a.ix, ...b.ix], n: a.n + b.n, line: a.line || b.line });
+    i = at;
+  }
+  return sh;
 }
 
 const kinRowW = (widths, ix) => ix.reduce((a, j) => a + widths[j], 0) + KIN_SP * (ix.length - 1);
@@ -6268,7 +6331,7 @@ function w3dRoute(w, dur) {
   const cs = curv.map((_, k) => { let s = 0, m = 0; for (let q = Math.max(0, k - 8); q <= Math.min(n - 1, k + 8); q++) { s += curv[q]; m++; } return s / m; });
   const near = even.map((p) => { let v = 0; for (const q of pois) v = Math.max(v, q.w * (1 - smooth(0, S.attract * 0.5 * sc + 10, Math.hypot(q.x - p.x, q.z - p.z)))); return v; });
   const wgt = even.map((_, k) => 1 + Math.abs(cs[k]) * 40 * sc + near[k] * 0.5);
-  // durée par pas, puis le temps qui avance (départ et arrivée en douceur) ; distance max = vitesse × durée
+  // durée par pas, puis le temps qui avance (départ lancé, arrivée en douceur) ; distance max = vitesse × durée
   const cum = [0];
   for (let k = 1; k < n; k++) cum.push(cum[k - 1] + (wgt[k] + wgt[k - 1]) / 2);
   const maxLen = S.speed * dur * (st === 'promenade' ? 1 : c.camera.height ** 0.5);
@@ -6290,7 +6353,9 @@ function w3dRoute(w, dur) {
     const f = (target - cum[lo]) / Math.max(1e-9, cum[hi] - cum[lo]);
     return lo + clamp(f, 0, 1);
   };
-  const ease = (u) => { const e = 0.1; if (u < e) return (u * u) / (2 * e * (1 - e)); if (u > 1 - e) return 1 - ((1 - u) * (1 - u)) / (2 * e * (1 - e)); return (u - e / 2) / (1 - e); };
+  // on démarre DANS le mouvement (pleine vitesse dès la 1re image, comme un extrait d'un plan plus long) ;
+  // seule l'arrivée se pose en douceur
+  const ease = (u) => { const e = 0.1, v = 1 / (1 - e / 2); return u <= 1 - e ? v * u : 1 - (v * (1 - u) * (1 - u)) / (2 * e); };
   const sample = (arr, f) => { const i = Math.floor(f), a = arr[Math.min(arr.length - 1, i)], b = arr[Math.min(arr.length - 1, i + 1)]; return lerp(a, b, f - i); };
   const xs = even.map((p) => p.x), zs = even.map((p) => p.z);
   const out = new Float32Array(frames * 7);
@@ -6773,6 +6838,7 @@ if (isNative()) {
       nativeYt.wifiUp = f.includes('wifiUp');
       nativeYt.saveMedia = f.includes('saveMedia');
       nativeYt.ytAudio = f.includes('ytAudio');
+      nativeYt.ytAudioFile = f.includes('ytAudioFile');
       if (nativeYt.phone) phoneSetup();
       if (nativeYt.wifi) wifiStart();
     } catch { /* ancienne version de l'APK */ }
@@ -7833,11 +7899,36 @@ async function adFreeDirect(vid) {
   } catch { /* source suivante */ }
   return null;
 }
-async function adFreeSrc(vid) {
+// Liens directs gardés d'une visite à l'autre jusqu'à leur expiration (« expire= » dans le lien) :
+// une prod déjà écoutée repart tout de suite
+const adFreeKept = () => { const k = local.get('adFreeUrls', null); return k && typeof k === 'object' ? k : {}; };
+function adFreeKeep(vid, url) {
+  const m = String(url).match(/[?&]expire=(\d{9,11})/);
+  if (!m) return;
+  const k = adFreeKept();
+  k[vid] = { url, exp: Number(m[1]) * 1000 };
+  const ids = Object.keys(k).filter((id) => k[id].exp > Date.now() + 10 * 60e3).sort((x, y) => k[y].exp - k[x].exp).slice(0, 40);
+  local.set('adFreeUrls', Object.fromEntries(ids.map((id) => [id, k[id]])));
+}
+const adFreeInflight = new Map();  // vid → recherche du lien en cours (jamais deux fois en même temps)
+function adFreeSrc(vid) {
+  if (!adFreeInflight.has(vid)) adFreeInflight.set(vid, adFreeSrcRun(vid).finally(() => adFreeInflight.delete(vid)));
+  return adFreeInflight.get(vid);
+}
+// Préparer le son d'une prod avant le clic (survol, appui, prod suivante) : elle démarre sans attendre
+function adFreePrefetch(vid) {
+  if (!vid || !adFreeOn() || !adFreeDirectOk() || adFreeDirectBad.has(vid)) return;
+  const c = adFreeCache.get(vid);
+  if (c && Date.now() - c.at < 3600e3) return;
+  adFreeSrc(vid).catch(() => {});
+}
+async function adFreeSrcRun(vid) {
   const c = adFreeCache.get(vid);
   if (c && Date.now() - c.at < (c.direct ? 3600e3 : 2 * 3600e3)) return c.url;
+  const kept = !adFreeDirectBad.has(vid) && adFreeDirectOk() ? adFreeKept()[vid] : null;
+  if (kept && kept.exp > Date.now() + 10 * 60e3 && /^https:\/\//.test(kept.url)) { adFreeCache.set(vid, { url: kept.url, at: Date.now(), direct: true }); return kept.url; }
   const direct = await adFreeDirect(vid);
-  if (direct && /^https:\/\//.test(direct)) { adFreeCache.set(vid, { url: direct, at: Date.now(), direct: true }); return direct; }
+  if (direct && /^https:\/\//.test(direct)) { adFreeCache.set(vid, { url: direct, at: Date.now(), direct: true }); adFreeKeep(vid, direct); return direct; }
   const bad = local.get('adFreeDown', 0) || 0;
   if (Date.now() - bad < 20 * 60e3) throw new Error('piped indisponible');
   const t0 = Date.now();
@@ -7853,38 +7944,111 @@ async function adFreeSrc(vid) {
   if (Date.now() - t0 > 6000) local.set('adFreeSlow', Date.now());
   return best.url;
 }
+// Le son ENTIER (téléchargé par morceaux par l'APK ou le logiciel, comme YouTube l'accepte) : si le
+// lien direct coupe en route, la lecture reprend dessus au même endroit, sans coupure.
+const adFreeWhole = new Map();  // vid → Promise<url> (les derniers seulement)
+const adFreeWholeOk = () => (isNative() && nativeYt.ytAudioFile) || Boolean(pcBridge());
+function adFreeWholeOf(vid) {
+  if (!adFreeWholeOk()) return Promise.resolve(null);
+  if (!adFreeWhole.has(vid)) {
+    const p = (async () => {
+      if (isNative() && nativeYt.ytAudioFile) {
+        const r = await withTimeout(mfn().ytAudioFile({ id: vid }), 90000);
+        const bin = atob(r?.b64 || '');
+        if (!bin.length) return null;
+        const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        return URL.createObjectURL(new Blob([u8], { type: r.format === 'webm' ? 'audio/webm' : 'audio/mp4' }));
+      }
+      const r = await withTimeout(pcBridge().call('ytaudio.file', { id: vid }), 180000);
+      return r?.token ? prUrl(r.token) : null;
+    })();
+    p.catch(() => adFreeWhole.delete(vid));
+    adFreeWhole.set(vid, p);
+    while (adFreeWhole.size > 6) {  // on ne garde que les derniers en mémoire
+      const [old, op] = adFreeWhole.entries().next().value;
+      adFreeWhole.delete(old);
+      op.then((u) => { if (u && u.startsWith('blob:')) URL.revokeObjectURL(u); }).catch(() => {});
+    }
+  }
+  return adFreeWhole.get(vid);
+}
 function adFreeFrame(vid) {
   const a = new Audio();
   a.preload = 'metadata';
   a.setAttribute('playsinline', '');
   let ended = false;
   let gone = false;
-  const fake = { adFree: true, vid, audio: a, contentWindow: null, remove() { gone = true; try { a.pause(); a.removeAttribute('src'); a.load(); } catch { /* rien */ } } };
+  let dog = 0;
+  const fake = { adFree: true, vid, audio: a, contentWindow: null, remove() { gone = true; clearInterval(dog); try { a.pause(); a.removeAttribute('src'); a.load(); } catch { /* rien */ } } };
   const live = () => player.frame === fake && !gone;
   const stateNow = () => (ended ? 0 : a.paused ? (a.currentTime > 0 ? 2 : 5) : a.readyState < 3 ? 3 : 1);
   const info = () => { if (live()) ytEvent({ event: 'infoDelivery', info: { playerState: stateNow(), currentTime: a.currentTime || 0, duration: Number.isFinite(a.duration) ? a.duration : 0 } }); };
   ['playing', 'pause', 'waiting', 'timeupdate', 'loadedmetadata', 'seeked'].forEach((ev) => a.addEventListener(ev, () => { if (ev === 'playing') ended = false; info(); }));
-  a.addEventListener('ended', () => { ended = true; info(); });
+  const isDirect = () => Boolean(adFreeCache.get(fake.vid)?.direct) && !a.src.startsWith('blob:') && a.src === adFreeCache.get(fake.vid)?.url;
+  // Le lien direct a coupé (YouTube ferme la connexion d'un lecteur web) : on reprend au même
+  // endroit sur le son entier téléchargé à côté
+  let rescuing = false;
+  const rescue = async () => {
+    if (rescuing || !live() || !isDirect()) return false;
+    rescuing = true;
+    const id = fake.vid;
+    const pos = a.currentTime || 0;
+    const want = Boolean(player.item) && !player.userPaused;
+    try {
+      const url = await withTimeout(adFreeWholeOf(id), 60000);
+      if (!url || !live() || fake.vid !== id) return false;
+      adFreeCache.set(id, { url, at: Date.now(), whole: true });
+      ended = false;
+      a.src = url;
+      await new Promise((ok, no) => { a.addEventListener('loadedmetadata', ok, { once: true }); a.addEventListener('error', no, { once: true }); });
+      try { a.currentTime = pos; } catch { /* début */ }
+      if (want) a.play().catch(() => info());
+      return true;
+    } catch { return false; } finally { rescuing = false; }
+  };
+  a.addEventListener('ended', () => {
+    // fin trop tôt (le lien a coupé en plein milieu) : on reprend, ce n'est pas la fin de la prod
+    // (la vraie durée est dans le lien de YouTube : « dur= »)
+    const full = Number((a.src.match(/[?&]dur=(\d+(?:\.\d+)?)/) || [])[1]) || (Number.isFinite(a.duration) ? a.duration : 0);
+    if (isDirect() && full && a.currentTime < full - 1.5) { rescue().then((ok) => { if (!ok) { ended = true; info(); } }); return; }
+    ended = true; info();
+  });
+  // bloqué (plus de son qui arrive) depuis 3 s alors qu'on écoute : même reprise
+  let lastT = -1;
+  let stuck = 0;
+  dog = setInterval(() => {
+    if (!live()) return;
+    const playing = !a.paused && !ended && a.getAttribute('src');
+    stuck = playing && (a.readyState < 3 || a.currentTime === lastT) ? stuck + 1 : 0;
+    lastT = a.currentTime;
+    if (stuck >= 3) { stuck = 0; rescue(); }
+  }, 1000);
   // son illisible (lien expiré, serveur Piped en panne) : lecteur YouTube à la place
-  a.addEventListener('error', () => {
-    if (!live() || !a.getAttribute('src')) return;
+  a.addEventListener('error', async () => {
+    if (!live() || !a.getAttribute('src') || rescuing) return;
     const c = adFreeCache.get(fake.vid);
-    if (c?.direct) {  // lien direct illisible : on essaie Piped avant le lecteur YouTube
+    if (c?.direct) {  // lien direct illisible : le son entier, sinon Piped, avant le lecteur YouTube
+      const pos = a.currentTime || 0;
+      if (await rescue()) return;
       adFreeDirectBad.add(fake.vid);
       adFreeCache.delete(fake.vid);
-      load(fake.vid, Boolean(player.item) && !player.userPaused);
+      load(fake.vid, Boolean(player.item) && !player.userPaused, pos);
       return;
     }
     fallBack(fake.vid);
   });
-  const load = async (id, play) => {
+  const load = async (id, play, at = 0) => {
     fake.vid = id;
     ended = false;
     try {
       const url = await adFreeSrc(id);
       if (gone || fake.vid !== id) return;
       a.src = url;
+      if (at > 0) a.addEventListener('loadedmetadata', () => { try { a.currentTime = at; } catch { /* début */ } }, { once: true });
       if (play) a.play().catch(() => info());
+      // le son entier se prépare à côté : une coupure du lien direct ne s'entend presque pas
+      if (adFreeCache.get(id)?.direct) setTimeout(() => { if (live() && fake.vid === id) adFreeWholeOf(id).catch(() => {}); }, 1500);
       if (live() && !player.ready) ytEvent({ event: 'onReady' });
       info();
     } catch {
@@ -7951,8 +8115,9 @@ function createYtFrame(vid, autoplay) {
 
 // Préparer le lecteur avant le clic (survol, toucher, focus)
 function warmPlayer(item) {
-  if (!WEB || player.frame) return;
+  if (!WEB) return;
   const vid = ytIdOf(item);
+  if (player.frame) { adFreePrefetch(vid); return; }
   if (vid) createFrame(vid, false);
 }
 // Dès que des prods s'affichent, on charge le lecteur en avance (sans son)
@@ -7961,6 +8126,8 @@ function prewarmPlayer() {
   setTimeout(() => {
     const first = $('#grid .card[data-vid]') || $('#savedGrid .card[data-vid]');
     if (first && !player.frame) createFrame(first.dataset.vid, false);
+    const second = $$('#grid .card[data-vid], #savedGrid .card[data-vid]')[1];
+    if (second) adFreePrefetch(second.dataset.vid);
   }, 1200);
 }
 
@@ -8112,6 +8279,11 @@ function playNeighbour(dir) {
 }
 function onStateChanged(was, st) {
   msState();
+  if (st === 1 && was !== 1) {  // la prod joue : la suivante de la liste se prépare (elle démarrera sans attendre)
+    const vids = $$('.card[data-vid]', $('.view.active') || document).map((c) => c.dataset.vid);
+    const i = vids.indexOf(player.vid);
+    if (i >= 0 && vids[i + 1]) setTimeout(() => adFreePrefetch(vids[i + 1]), 2500);
+  }
   if (!player.item || player.status === 'blocked' || rec.state !== 'idle' || take.id) return;
   if (st === 0) { // fin de la prod : en boucle on la relance, sinon la suivante de la liste
     if (loopOn) { ytSend('seekTo', [0, true]); ytSend('playVideo'); return; }

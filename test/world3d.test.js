@@ -71,6 +71,18 @@ test('monde 3D : la caméra ne traverse jamais le sol, l’itinéraire remplit l
   }
 });
 
+test('monde 3D : la caméra démarre déjà lancée (pas de temps mort au début)', () => {
+  for (const style of Object.keys(W3D_CAMS)) {
+    if (style === 'orbite') continue;
+    const w = w3dWorld({ seed: 21, biome: 'plaine', props: ALL, camera: { style } });
+    const r = w3dRoute(w, 12);
+    const d = (a, b) => { const p = w3dCam(r, a), q = w3dCam(r, b); return Math.hypot(p.x - q.x, p.z - q.z); };
+    const first = d(0, 0.25);
+    const mid = d(5.75, 6);
+    assert.ok(first > mid * 0.5, `${style} : ${first.toFixed(2)} au départ contre ${mid.toFixed(2)} au milieu`);
+  }
+});
+
 test('monde 3D : à pied, le chemin est dégagé et éclairé par les lanternes', () => {
   const w = w3dWorld({ seed: 9, biome: 'collines', props: ALL, trees: { density: 1 }, camera: { style: 'promenade' } });
   const r = w3dRoute(w, 15);

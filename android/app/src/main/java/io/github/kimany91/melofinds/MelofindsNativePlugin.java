@@ -93,6 +93,7 @@ public class MelofindsNativePlugin extends Plugin {
         features.put("wifiUp");
         features.put("saveMedia");
         features.put("ytAudio");
+        features.put("ytAudioFile");
         r.put("features", features);
         call.resolve(r);
     }
@@ -601,9 +602,71 @@ public class MelofindsNativePlugin extends Plugin {
         YT_AUDIO.submit(() -> {
             try {
                 YtStream.Pick p = YtStream.streams(id).get(0);
+                PICKS.put(id, new Object[] { p, System.currentTimeMillis() });
                 JSObject r = new JSObject();
                 r.put("url", p.url);
                 r.put("format", p.format);
+                call.resolve(r);
+            } catch (Throwable e) {
+                fail(call, e);
+            }
+        });
+    }
+
+    /** Liens déjà trouvés (id → { Pick, moment }) : le son entier se télécharge sans tout refaire. */
+    private static final java.util.concurrent.ConcurrentHashMap<String, Object[]> PICKS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int LISTEN_KEEP = 8;              // sons gardés en cache (les plus récents)
+    private static final long LISTEN_MAX = 12L * 1024 * 1024;
+
+    /**
+     * Le son ENTIER de la prod, téléchargé par morceaux comme le fait NewPipe (YouTube coupe un
+     * lecteur web qui lit le lien d'un coup) : la page le lit depuis la mémoire, sans coupure.
+     * { id } → { b64, format }
+     */
+    @PluginMethod
+    public void ytAudioFile(PluginCall call) {
+        String id = call.getString("id", "");
+        if (!YtStream.VIDEO_ID.matcher(id).matches()) { call.reject("Vidéo invalide"); return; }
+        File dir = new File(getContext().getCacheDir(), "ecoute");
+        YT_AUDIO.submit(() -> {
+            try {
+                dir.mkdirs();
+                File got = null;
+                File[] old = dir.listFiles();
+                if (old != null) for (File f : old) if (f.getName().startsWith(id + ".") && f.length() > 0) got = f;
+                String format;
+                if (got == null) {
+                    Object[] c = PICKS.get(id);
+                    YtStream.Pick p = c != null && System.currentTimeMillis() - (Long) c[1] < 30 * 60_000L ? (YtStream.Pick) c[0] : null;
+                    File tmp = new File(dir, id + ".part");
+                    try {
+                        if (p == null) throw new java.io.IOException("lien à refaire");
+                        YtStream.download(p, tmp);
+                    } catch (Exception first) {  // lien trop vieux : on le redemande une fois
+                        p = YtStream.streams(id).get(0);
+                        PICKS.put(id, new Object[] { p, System.currentTimeMillis() });
+                        YtStream.download(p, tmp);
+                    }
+                    if (tmp.length() > LISTEN_MAX) { tmp.delete(); throw new java.io.IOException("son trop lourd"); }
+                    got = new File(dir, id + "." + p.format);
+                    if (!tmp.renameTo(got)) throw new java.io.IOException("cache illisible");
+                    // on ne garde que les derniers sons écoutés
+                    File[] all = dir.listFiles((d, n) -> !n.endsWith(".part"));
+                    if (all != null && all.length > LISTEN_KEEP) {
+                        java.util.Arrays.sort(all, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                        for (int i = LISTEN_KEEP; i < all.length; i++) all[i].delete();
+                    }
+                }
+                format = got.getName().endsWith(".webm") ? "webm" : "m4a";
+                got.setLastModified(System.currentTimeMillis());
+                byte[] data = new byte[(int) got.length()];
+                try (java.io.FileInputStream in = new java.io.FileInputStream(got)) {
+                    int off = 0, n;
+                    while (off < data.length && (n = in.read(data, off, data.length - off)) > 0) off += n;
+                }
+                JSObject r = new JSObject();
+                r.put("b64", android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP));
+                r.put("format", format);
                 call.resolve(r);
             } catch (Throwable e) {
                 fail(call, e);

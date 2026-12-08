@@ -202,6 +202,7 @@ def colors(ink, accent, is_accent):
 SOLO = 0.45  # s : un mot dit au moins aussi longtemps a le temps d'être lu seul
 FLASH = 0.3  # s : trop court pour être lu seul → reste avec le mot d'après si ça tient sur une ligne
 GROUP = 1.6  # s : au-delà, on change de plan
+SHOT_MIN = 0.4  # s : un plan plus court « flashe » → il rejoint son voisin (les mots arrivent quand même à leur moment)
 LINE_CAP = 110  # px : hauteur mini des lettres d'une phrase sur une seule ligne
 SP = 0.25  # espace entre deux mots d'une même ligne (em)
 SHIFT = (0, -170, 140, -60, 90)  # place du bloc, plan après plan : jamais deux fois pareil
@@ -243,8 +244,33 @@ def shots(words, times, end, fits=lambda ix: False):
             continue
         cur = {"t0": u["t0"], "ix": list(u["ix"]), "n": 1, "long": u["long"], "line": False}
         out.append(cur)
-    return [{"t0": q["t0"], "t1": out[i + 1]["t0"] if i + 1 < len(out) else end, "ix": q["ix"], "n": q["n"], "line": q["line"]}
-            for i, q in enumerate(out)]
+    sh = [{"t0": q["t0"], "t1": out[i + 1]["t0"] if i + 1 < len(out) else end, "ix": q["ix"], "n": q["n"], "line": q["line"]}
+          for i, q in enumerate(out)]
+    return calm(sh, fits)
+
+
+def calm(sh, fits):
+    """Pas de plan qui flashe : un plan de moins de SHOT_MIN s rejoint le suivant (sinon le précédent)
+    s'ils tiennent ensemble à l'écran."""
+    def ok(a, b):
+        return fits(a["ix"] + b["ix"]) or a["n"] + b["n"] <= 4
+    i = 0
+    while i < len(sh) and len(sh) > 1:
+        q = sh[i]
+        if q["t1"] - q["t0"] >= SHOT_MIN - 1e-6:
+            i += 1
+            continue
+        if i + 1 < len(sh) and ok(q, sh[i + 1]):
+            at = i
+        elif i > 0 and ok(sh[i - 1], q):
+            at = i - 1
+        else:
+            i += 1
+            continue
+        a, b = sh[at], sh[at + 1]
+        sh[at:at + 2] = [{"t0": a["t0"], "t1": b["t1"], "ix": a["ix"] + b["ix"], "n": a["n"] + b["n"], "line": a["line"] or b["line"]}]
+        i = at
+    return sh
 
 
 def _row_w(widths, ix):
