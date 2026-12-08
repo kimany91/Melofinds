@@ -1216,10 +1216,14 @@ body.w3-lock { overflow: hidden; }
 .w3-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .w3-row { display: grid; grid-template-columns: minmax(110px, 190px) minmax(0, 1fr); align-items: center; gap: 10px; font-size: 13px; }
 .w3-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.w3-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
-.w3-theme { min-height: 38px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text); font: 600 12.5px/1.2 var(--f-body); text-align: left; cursor: pointer; }
-.w3-theme:hover { border-color: var(--faint); }
-.w3-theme.active { border-color: var(--accent); background: var(--mark); }
+.w3-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+/* carte de lieu : les deux couleurs du lieu, le nom en bas */
+.w3-theme { position: relative; min-height: 70px; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(0,0,0,.12); background: linear-gradient(150deg, var(--a), var(--b)); color: #fff; font: 700 13px/1.15 var(--f-body); text-align: left; cursor: pointer; display: flex; align-items: flex-end; overflow: hidden; transition: transform .15s ease, box-shadow .15s ease; }
+.w3-theme::before { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 35%, rgba(0,0,0,.45)); }
+.w3-theme span { position: relative; text-shadow: 0 1px 3px rgba(0,0,0,.55); }
+.w3-theme:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+.w3-theme.active { box-shadow: 0 0 0 2px var(--bg, #fff), 0 0 0 4px var(--accent); }
+.w3-shape { margin: 0; font-size: 13px; color: var(--muted, inherit); }
 .w3-group { display: grid; gap: 8px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--bg-2); }
 .w3-gh { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .w3-gbody { display: grid; gap: 8px; }

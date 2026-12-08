@@ -86,7 +86,7 @@ const GROUND = {
   ciel: [[0.34, 0.5, 0.26], [0.24, 0.38, 0.2], [0.7, 0.66, 0.56], [0.48, 0.47, 0.48], [0.97, 0.98, 1], [0.4, 0.34, 0.28]],
   volcan: [[0.2, 0.18, 0.17], [0.13, 0.12, 0.12], [0.32, 0.2, 0.14], [0.24, 0.21, 0.2], [0.42, 0.4, 0.38], [0.36, 0.14, 0.07]],
 };
-export const W3D_TREES = { sapin: 'Sapin', chene: 'Chêne', bouleau: 'Bouleau', palmier: 'Palmier', cerisier: 'Cerisier', mort: 'Arbre mort', cactus: 'Cactus', feerique: 'Arbre féerique', coeur: 'Cœur taillé', buisson: 'Buisson' };
+export const W3D_TREES = { sapin: 'Sapin', chene: 'Chêne', bouleau: 'Bouleau', palmier: 'Palmier', cerisier: 'Cerisier', mort: 'Arbre mort', cactus: 'Cactus', feerique: 'Arbre féerique', coeur: 'Cœur taillé', buisson: 'Buisson', erable: 'Érable d’automne' };
 export const W3D_FLOWERS = { coquelicot: 'Coquelicot', tulipe: 'Tulipe', marguerite: 'Marguerite', lavande: 'Lavande', tournesol: 'Tournesol', rose: 'Rose' };
 export const W3D_PROPS = { chateau: 'Château', cachot: 'Cachot', chaines: 'Chaînes', ruines: 'Ruines', cristaux: 'Cristaux', lanternes: 'Lanternes', statues: 'Statues',
   immeubles: 'Ville (rues et immeubles)', champignons: 'Champignons', parasols: 'Parasols de plage', coeurs: 'Arches en cœur' };
@@ -106,46 +106,112 @@ export const W3D_GRADES = {
   neon: { label: 'Néon', saturation: 0.6, contrast: 0.3, tint: 0.3, shadowsHue: 280, shadows: 0.45, highlightsHue: 180, highlights: 0.35, glitch: 0.25 },
   reve: { label: 'Rêve', exposure: 0.2, contrast: -0.2, saturation: -0.1, blur: 0.25, highlightsHue: 320, highlights: 0.25, grain: 0.12 },
 };
-// thèmes tout faits : un monde complet d'un clic (tout reste modifiable ensuite)
+// thèmes tout faits : un lieu beau d'un clic. Chaque graine en donne une autre version (heure, relief,
+// eau, végétation, plan caméra) tirée dans « vary » : des variantes choisies pour rester belles.
+// sw : les deux couleurs de la carte dans la galerie.
 const OFF = { on: false };
 export const W3D_THEMES = {
-  plage: { label: 'Plage', cfg: { biome: 'plage', sky: 'jour', trees: { types: ['palmier'], density: 0.45 }, flowers: OFF, rocks: { on: true, density: 0.25 },
-    props: { chateau: OFF, lanternes: OFF, parasols: { on: true, density: 0.6 } }, camera: { style: 'rase', height: 0.7 }, grade: { preset: 'naturel', saturation: 0.12 } } },
-  coucherplage: { label: 'Plage au coucher', cfg: { biome: 'plage', sky: 'coucher', trees: { types: ['palmier'], density: 0.5 }, flowers: OFF, rocks: { on: true, density: 0.25 },
-    props: { chateau: OFF, lanternes: { on: true, density: 0.3 }, parasols: { on: true, density: 0.35 } }, camera: { style: 'drone', height: 0.6 }, grade: { preset: 'cine' } } },
-  amour: { label: 'L’amour', cfg: { biome: 'collines', sky: 'coucher', trees: { types: ['cerisier', 'coeur'], density: 0.55 }, flowers: { on: true, types: ['rose', 'tulipe'], density: 0.85 },
-    props: { chateau: OFF, lanternes: { on: true, density: 0.6 }, coeurs: { on: true, density: 0.6 } }, ambiance: { type: 'petales', density: 0.6 }, camera: { style: 'rase', height: 0.6 }, grade: { preset: 'reve' } } },
-  ciel: { label: 'Au-dessus des nuages', cfg: { biome: 'ciel', sky: 'aube', trees: { types: ['sapin'], density: 0.35 }, props: { chateau: { on: true }, lanternes: OFF },
-    camera: { style: 'drone', height: 1.2 }, grade: { preset: 'cine', contrast: 0.1 } } },
-  enchantee: { label: 'Forêt enchantée', cfg: { biome: 'feerique', sky: 'nuit', trees: { types: ['feerique', 'sapin'], density: 0.85 }, flowers: { on: true, types: ['lavande', 'marguerite'], density: 0.4 },
+  plage: { label: 'Plage', sw: ['#7fd3e6', '#f1dca4'], cfg: { biome: 'plage', sky: 'jour', trees: { types: ['palmier'], density: 0.45 }, flowers: OFF, rocks: { on: true, density: 0.25 },
+    props: { chateau: OFF, lanternes: OFF, parasols: { on: true, density: 0.6 } }, camera: { style: 'rase', height: 0.7 }, grade: { preset: 'naturel', saturation: 0.12 } },
+    vary: { sky: ['jour', 'jour', 'aube'], cams: ['rase', 'drone', 'promenade', 'orbite'] } },
+  coucherplage: { label: 'Plage au coucher', sw: ['#f08a4b', '#3a4f86'], cfg: { biome: 'plage', sky: 'coucher', trees: { types: ['palmier'], density: 0.5 }, flowers: OFF, rocks: { on: true, density: 0.25 },
+    props: { chateau: OFF, lanternes: { on: true, density: 0.3 }, parasols: { on: true, density: 0.35 } }, camera: { style: 'drone', height: 0.6 }, grade: { preset: 'cine' } },
+    vary: { cams: ['drone', 'rase', 'orbite', 'promenade'] } },
+  ile: { label: 'Île tropicale', sw: ['#2fb3c9', '#5fae4a'], cfg: { biome: 'ile', sky: 'jour', trees: { types: ['palmier', 'buisson'] }, props: { chateau: OFF, lanternes: OFF, parasols: { on: true, density: 0.4 } },
+    camera: { style: 'drone' }, grade: { preset: 'naturel', saturation: 0.2 } },
+    vary: { sky: ['jour', 'jour', 'coucher', 'aube'], cams: ['drone', 'rase', 'orbite'] } },
+  amour: { label: 'L’amour', sw: ['#f26d8f', '#ffc2d1'], cfg: { biome: 'collines', sky: 'coucher', trees: { types: ['cerisier', 'coeur'], density: 0.55 }, flowers: { on: true, types: ['rose', 'tulipe'], density: 0.85 },
+    props: { chateau: OFF, lanternes: { on: true, density: 0.6 }, coeurs: { on: true, density: 0.6 } }, ambiance: { type: 'petales', density: 0.6 }, camera: { style: 'rase', height: 0.6 }, grade: { preset: 'reve' } },
+    vary: { sky: ['coucher', 'aube', 'jour'], cams: ['rase', 'promenade', 'drone', 'orbite'], trees: [['cerisier', 'coeur'], ['coeur', 'buisson', 'cerisier']] } },
+  ciel: { label: 'Au-dessus des nuages', sw: ['#f7c88f', '#c9d6ee'], cfg: { biome: 'ciel', sky: 'aube', trees: { types: ['sapin'], density: 0.35 }, props: { chateau: { on: true }, lanternes: OFF },
+    camera: { style: 'drone', height: 1.2 }, grade: { preset: 'cine', contrast: 0.1 } },
+    vary: { sky: ['aube', 'jour', 'coucher'], cams: ['drone', 'orbite', 'rase'] } },
+  enchantee: { label: 'Forêt enchantée', sw: ['#5e4ad0', '#1d3b40'], cfg: { biome: 'feerique', sky: 'nuit', trees: { types: ['feerique', 'sapin'], density: 0.85 }, flowers: { on: true, types: ['lavande', 'marguerite'], density: 0.4 },
     props: { chateau: OFF, lanternes: { on: true, density: 0.5 }, champignons: { on: true, density: 0.8 }, cristaux: { on: true, density: 0.4 } }, ambiance: { type: 'lucioles', density: 0.75 },
-    camera: { style: 'promenade' }, grade: { preset: 'reve', bloom: 0.55, highlightsHue: 280 } } },
-  foret: { label: 'Forêt', cfg: { biome: 'foret', sky: 'jour', trees: { density: 1 }, props: { chateau: OFF, lanternes: OFF, champignons: { on: true, density: 0.35 } },
-    rocks: { on: true, density: 0.5 }, ambiance: { type: 'feuilles', density: 0.35 }, camera: { style: 'promenade' }, grade: { preset: 'cine', saturation: 0 } } },
-  ville: { label: 'City la nuit', cfg: { biome: 'ville', sky: 'nuit', props: { chateau: OFF, immeubles: { on: true, density: 0.75 }, lanternes: { on: true, density: 0.6 } },
-    camera: { style: 'drone', height: 0.75 }, grade: { preset: 'cine', bloom: 0.5 } } },
-  villepluie: { label: 'City sous la pluie', cfg: { biome: 'ville', sky: 'orage', props: { chateau: OFF, immeubles: { on: true, density: 0.6 }, lanternes: { on: true } },
-    ambiance: { type: 'pluie', density: 0.8 }, camera: { style: 'rase', height: 0.9 }, grade: { preset: 'cine', saturation: -0.3, bloom: 0.45 } } },
-  matrix: { label: 'Matrix', cfg: { biome: 'ville', sky: 'nuit', props: { chateau: OFF, immeubles: { on: true, density: 0.9 }, lanternes: OFF },
-    ambiance: { type: 'pluie', density: 0.5 }, camera: { style: 'drone', height: 0.7 }, grade: { preset: 'matrix', keepHue: 32, keepWidth: 80, hueShift: 88, bloom: 0.5 } } },
-  sakura: { label: 'Cerisiers du Japon', cfg: { biome: 'collines', sky: 'aube', terrain: { river: true }, trees: { types: ['cerisier'], density: 0.6 }, flowers: { on: true, types: ['tulipe', 'marguerite'], density: 0.4 },
-    props: { chateau: OFF, lanternes: { on: true, density: 0.7 } }, ambiance: { type: 'petales', density: 0.45 }, camera: { style: 'promenade' }, grade: { preset: 'reve', saturation: 0.1 } } },
-  hiver: { label: 'Hiver', cfg: { biome: 'neige', sky: 'brume', props: { chateau: { on: true }, lanternes: { on: true } }, ambiance: { type: 'neige', density: 0.7 },
-    camera: { style: 'drone' }, grade: { preset: 'naturel', temp: -0.25 } } },
-  desert: { label: 'Désert', cfg: { biome: 'desert', sky: 'coucher', props: { chateau: OFF, ruines: { on: true, density: 0.5 }, statues: { on: true, density: 0.4 } },
-    camera: { style: 'rase' }, grade: { preset: 'vintage' } } },
-  volcan: { label: 'Volcan', cfg: { biome: 'volcan', sky: 'orage', trees: { types: ['mort'], density: 0.2 }, props: { chateau: OFF, lanternes: OFF, cachot: { on: true }, chaines: { on: true, density: 0.3 } },
-    ambiance: { type: 'braises', density: 0.8 }, camera: { style: 'drone', height: 0.8 }, grade: { preset: 'cine', bloom: 0.6 } } },
-  sombre: { label: 'Nuit sombre', cfg: { biome: 'foret', sky: 'nuit', trees: { types: ['mort', 'sapin'], density: 0.5 }, flowers: OFF,
+    camera: { style: 'promenade' }, grade: { preset: 'reve', bloom: 0.55, highlightsHue: 280 } },
+    vary: { sky: ['nuit', 'nuit', 'brume'], cams: ['promenade', 'rase', 'drone'] } },
+  foret: { label: 'Forêt', sw: ['#3f7a3a', '#a7c97a'], cfg: { biome: 'foret', sky: 'jour', trees: { density: 1 }, props: { chateau: OFF, lanternes: OFF, champignons: { on: true, density: 0.35 } },
+    rocks: { on: true, density: 0.5 }, ambiance: { type: 'feuilles', density: 0.35 }, camera: { style: 'promenade' }, grade: { preset: 'cine', saturation: 0 } },
+    vary: { sky: ['jour', 'brume', 'aube'], cams: ['promenade', 'rase', 'drone'], trees: [['chene', 'sapin', 'bouleau', 'buisson'], ['sapin', 'bouleau'], ['chene', 'buisson', 'bouleau']] } },
+  automne: { label: 'Automne', sw: ['#d9732a', '#7a3b1e'], cfg: { biome: 'collines', sky: 'coucher', terrain: { river: true }, trees: { types: ['erable', 'chene'], density: 0.65 },
+    flowers: { on: true, types: ['tournesol', 'coquelicot'], density: 0.25 }, props: { chateau: OFF, lanternes: { on: true, density: 0.4 }, champignons: { on: true, density: 0.3 } },
+    ambiance: { type: 'feuilles', density: 0.6 }, camera: { style: 'rase', height: 0.8 }, grade: { preset: 'cine', temp: 0.2, saturation: 0.1 } },
+    vary: { sky: ['coucher', 'aube', 'brume', 'jour'], cams: ['rase', 'promenade', 'drone'], trees: [['erable', 'chene'], ['erable', 'bouleau'], ['erable']] } },
+  printemps: { label: 'Champs de tulipes', sw: ['#9bd36a', '#f6a3c0'], cfg: { biome: 'plaine', sky: 'jour', terrain: { river: false, water: 0.03 }, trees: { types: ['cerisier', 'chene'], density: 0.3 },
+    flowers: { on: true, types: ['tulipe'], density: 1, field: true }, props: { chateau: OFF, lanternes: OFF }, ambiance: { type: 'petales', density: 0.3 },
+    camera: { style: 'rase', height: 0.7 }, grade: { preset: 'naturel', saturation: 0.15 } },
+    vary: { sky: ['jour', 'jour', 'aube'], cams: ['rase', 'promenade', 'drone'] } },
+  lavande: { label: 'Champs de lavande', sw: ['#8e6fd8', '#f2b56b'], cfg: { biome: 'plaine', sky: 'coucher', terrain: { river: false, water: 0.03 }, trees: { types: ['chene'], density: 0.18 },
+    flowers: { on: true, types: ['lavande'], density: 1, field: true }, props: { chateau: OFF, ruines: { on: true, density: 0.3 }, lanternes: OFF },
+    camera: { style: 'rase', height: 0.6 }, grade: { preset: 'cine', temp: 0.15 } },
+    vary: { sky: ['coucher', 'jour', 'aube'], cams: ['rase', 'drone', 'promenade'] } },
+  sakura: { label: 'Cerisiers du Japon', sw: ['#f5b8cf', '#7d6aa8'], cfg: { biome: 'collines', sky: 'aube', terrain: { river: true }, trees: { types: ['cerisier'], density: 0.6 }, flowers: { on: true, types: ['tulipe', 'marguerite'], density: 0.4 },
+    props: { chateau: OFF, lanternes: { on: true, density: 0.7 } }, ambiance: { type: 'petales', density: 0.45 }, camera: { style: 'promenade' }, grade: { preset: 'reve', saturation: 0.1 } },
+    vary: { sky: ['aube', 'jour', 'coucher', 'nuit'], cams: ['promenade', 'rase', 'drone'] } },
+  lucioles: { label: 'Nuit des lucioles', sw: ['#1b2a4a', '#e8d36a'], cfg: { biome: 'collines', sky: 'nuit', terrain: { river: true }, trees: { types: ['chene', 'bouleau'], density: 0.45 },
+    flowers: { on: true, types: ['marguerite', 'lavande'], density: 0.5 }, props: { chateau: OFF, lanternes: { on: true, density: 0.6 } }, ambiance: { type: 'lucioles', density: 0.9 },
+    camera: { style: 'promenade' }, grade: { preset: 'reve', bloom: 0.5 } },
+    vary: { cams: ['promenade', 'rase'] } },
+  lac: { label: 'Lac de montagne', sw: ['#4f8fb8', '#e9eef2'], cfg: { biome: 'montagnes', sky: 'brume', terrain: { water: 0.3, river: true }, trees: { types: ['sapin', 'bouleau'], density: 0.6 },
+    props: { chateau: OFF, lanternes: OFF }, camera: { style: 'drone', height: 0.8 }, grade: { preset: 'cine', saturation: -0.05 } },
+    vary: { sky: ['brume', 'aube', 'jour', 'coucher'], cams: ['drone', 'rase', 'orbite'] } },
+  montagnes: { label: 'Montagnes', sw: ['#6f8fa6', '#f3f4f6'], cfg: { biome: 'montagnes', sky: 'jour', camera: { style: 'drone' }, grade: { preset: 'naturel' } },
+    vary: { sky: ['jour', 'aube', 'coucher', 'brume'], cams: ['drone', 'rase', 'orbite'] } },
+  hiver: { label: 'Hiver', sw: ['#dfe9f5', '#7d93b5'], cfg: { biome: 'neige', sky: 'brume', props: { chateau: { on: true }, lanternes: { on: true } }, ambiance: { type: 'neige', density: 0.7 },
+    camera: { style: 'drone' }, grade: { preset: 'naturel', temp: -0.25 } },
+    vary: { sky: ['brume', 'jour', 'aube', 'nuit'], cams: ['drone', 'rase', 'orbite', 'promenade'] } },
+  canyon: { label: 'Canyon', sw: ['#c3622f', '#f0b072'], cfg: { biome: 'canyon', sky: 'coucher', trees: { types: ['cactus', 'mort'], density: 0.2 }, flowers: OFF,
+    props: { chateau: OFF, lanternes: OFF, ruines: { on: true, density: 0.3 } }, camera: { style: 'rase', height: 0.9 }, grade: { preset: 'cine', temp: 0.15 } },
+    vary: { sky: ['coucher', 'jour', 'aube'], cams: ['rase', 'drone', 'orbite'] } },
+  desert: { label: 'Désert', sw: ['#e0b070', '#b4643c'], cfg: { biome: 'desert', sky: 'coucher', props: { chateau: OFF, ruines: { on: true, density: 0.5 }, statues: { on: true, density: 0.4 } },
+    camera: { style: 'rase' }, grade: { preset: 'vintage' } },
+    vary: { sky: ['coucher', 'jour', 'aube', 'nuit'], cams: ['rase', 'drone', 'orbite'] } },
+  volcan: { label: 'Volcan', sw: ['#ff6a1a', '#2a1a18'], cfg: { biome: 'volcan', sky: 'orage', trees: { types: ['mort'], density: 0.2 }, props: { chateau: OFF, lanternes: OFF, cachot: { on: true }, chaines: { on: true, density: 0.3 } },
+    ambiance: { type: 'braises', density: 0.8 }, camera: { style: 'drone', height: 0.8 }, grade: { preset: 'cine', bloom: 0.6 } },
+    vary: { sky: ['orage', 'nuit', 'coucher'], cams: ['drone', 'rase', 'orbite'] } },
+  ville: { label: 'City la nuit', sw: ['#1a2350', '#f2c46d'], cfg: { biome: 'ville', sky: 'nuit', props: { chateau: OFF, immeubles: { on: true, density: 0.75 }, lanternes: { on: true, density: 0.6 } },
+    camera: { style: 'drone', height: 0.75 }, grade: { preset: 'cine', bloom: 0.5 } },
+    vary: { sky: ['nuit', 'nuit', 'coucher'], cams: ['drone', 'rase', 'orbite'], flat: true } },
+  villepluie: { label: 'City sous la pluie', sw: ['#3c4654', '#d9b36a'], cfg: { biome: 'ville', sky: 'orage', props: { chateau: OFF, immeubles: { on: true, density: 0.6 }, lanternes: { on: true } },
+    ambiance: { type: 'pluie', density: 0.8 }, camera: { style: 'rase', height: 0.9 }, grade: { preset: 'cine', saturation: -0.3, bloom: 0.45 } },
+    vary: { cams: ['rase', 'promenade', 'drone'], flat: true } },
+  matrix: { label: 'Matrix', sw: ['#0a0f0a', '#3cff7a'], cfg: { biome: 'ville', sky: 'nuit', props: { chateau: OFF, immeubles: { on: true, density: 0.9 }, lanternes: OFF },
+    ambiance: { type: 'pluie', density: 0.5 }, camera: { style: 'drone', height: 0.7 }, grade: { preset: 'matrix', keepHue: 32, keepWidth: 80, hueShift: 88, bloom: 0.5 } },
+    vary: { cams: ['drone', 'rase'], flat: true } },
+  sombre: { label: 'Nuit sombre', sw: ['#141820', '#5a6270'], cfg: { biome: 'foret', sky: 'nuit', trees: { types: ['mort', 'sapin'], density: 0.5 }, flowers: OFF,
     props: { chateau: OFF, ruines: { on: true }, statues: { on: true }, chaines: { on: true }, cachot: { on: true }, lanternes: { on: true, density: 0.3 } },
-    camera: { style: 'rase' }, grade: { preset: 'cine', saturation: -0.5, contrast: 0.35 } } },
-  montagnes: { label: 'Montagnes', cfg: { biome: 'montagnes', sky: 'jour', camera: { style: 'drone' }, grade: { preset: 'naturel' } } },
-  ile: { label: 'Île tropicale', cfg: { biome: 'ile', sky: 'jour', trees: { types: ['palmier', 'buisson'] }, props: { chateau: OFF, lanternes: OFF, parasols: { on: true, density: 0.4 } },
-    camera: { style: 'drone' }, grade: { preset: 'naturel', saturation: 0.2 } } },
+    camera: { style: 'rase' }, grade: { preset: 'cine', saturation: -0.5, contrast: 0.35 } },
+    vary: { sky: ['nuit', 'brume', 'orage'], cams: ['rase', 'promenade', 'drone'] } },
 };
+// un thème + une graine = un monde. Graine 1 : la version de référence ; les autres : des variantes
 export function w3dTheme(key, seed = 1) {
-  const t = W3D_THEMES[key] || W3D_THEMES.montagnes;
-  return w3dClean({ ...JSON.parse(JSON.stringify(t.cfg)), seed, theme: W3D_THEMES[key] ? key : 'montagnes' });
+  const k = W3D_THEMES[key] ? key : 'montagnes';
+  const t = W3D_THEMES[k];
+  const cfg = JSON.parse(JSON.stringify(t.cfg));
+  seed = (Number(seed) >>> 0) || 1;
+  if (seed > 1) {
+    const r = w3dRng(seed * 31 + 7), V = t.vary || {};
+    const one = (a) => a[Math.floor(r() * a.length) % a.length];
+    if (V.sky) cfg.sky = one(V.sky);
+    cfg.camera = { ...cfg.camera };
+    if (V.cams) cfg.camera.style = one(V.cams);
+    cfg.camera.seed = 1 + Math.floor(r() * 99990);
+    if (V.trees) cfg.trees = { ...cfg.trees, types: one(V.trees) };
+    const B = W3D_BIOMES[cfg.biome] || W3D_BIOMES.collines;
+    const T = (cfg.terrain = { ...(cfg.terrain || {}) });
+    const amp = V.flat ? 0.3 : 1;  // la ville reste plate
+    const j = (q, a) => { T[q] = clamp((T[q] ?? B[q]) + (r() * 2 - 1) * a * amp, 0, 1); };
+    j('mountains', 0.2); j('hills', 0.15); j('rough', 0.12);
+    T.scale = clamp((T.scale ?? B.scale) * (1 + (r() * 2 - 1) * 0.2 * amp), 0.4, 2.5);
+    if (cfg.biome !== 'ciel') T.water = clamp((T.water ?? B.water) + (r() * 2 - 1) * 0.05 * amp, 0, 0.7);
+    if (cfg.trees?.density != null) cfg.trees = { ...cfg.trees, density: clamp(cfg.trees.density * (0.8 + r() * 0.4), 0, 1) };
+  }
+  return w3dClean({ ...cfg, seed, theme: k });
+}
+// un lieu au hasard (pour « Surprends-moi » et le premier monde)
+export function w3dSurprise(rand = Math.random) {
+  const keys = Object.keys(W3D_THEMES);
+  return w3dTheme(keys[Math.floor(rand() * keys.length) % keys.length], 2 + Math.floor(rand() * 999990));
 }
 const GRADE_KEYS = { exposure: [-1, 1, 0], contrast: [-1, 1, 0], saturation: [-1, 1, 0], temp: [-1, 1, 0], tint: [-1, 1, 0], blacks: [-1, 1, 0],
   shadows: [0, 1, 0], shadowsHue: [0, 360, 210], highlights: [0, 1, 0], highlightsHue: [0, 360, 40], keepHue: [0, 360, 120], keepWidth: [10, 180, 60],
@@ -190,7 +256,7 @@ export function w3dClean(c) {
       riverWidth: num(t.riverWidth, 0.4, 3, 1), size: num(t.size, 0.5, 2, 1),
     },
     trees: { ...trees, on: Boolean(trees.on) },
-    flowers: { ...flowers, on: Boolean(flowers.on) },
+    flowers: { ...flowers, on: Boolean(flowers.on), field: Boolean(c.flowers?.field) },
     rocks: (() => { const r = groupClean(c.rocks, { on: true, density: 0.35, size: 1 }); r.on = Boolean(r.on); return r; })(),
     grass: { on: c.grass?.on == null ? !bare : Boolean(c.grass.on), density: num(c.grass?.density, 0, 1, 0.5) },
     ambiance: { type: pick(c.ambiance?.type, W3D_AMBIANCE, 'aucune'), density: num(c.ambiance?.density, 0, 1, 0.5) },
@@ -443,7 +509,7 @@ function inPark(w, x, z) { const C = w.city; return C.parks.has(`${Math.floor((x
 // ramène un point sur la rue la plus proche (pour marcher dans la ville)
 function snapRoad(w, p) {
   const C = w.city;
-  if (!C || !w3dInCity(w, p.x, p.z, 0) || w3dOnRoad(w, p.x, p.z)) return p;
+  if (!C || !w3dInCity(w, p.x, p.z, 0) || w3dOnRoad(w, p.x, p.z, -C.walk)) return p;  // déjà sur la chaussée
   const gx = C.x0 + Math.round((p.x - C.x0) / C.B) * C.B, gz = C.z0 + Math.round((p.z - C.z0) / C.B) * C.B;
   return Math.abs(gx - p.x) < Math.abs(gz - p.z) ? { x: gx, z: p.z } : { x: p.x, z: gz };
 }
@@ -642,12 +708,39 @@ function placeProps(w, rnd) {
 const TREE_LIKES = {
   sapin: (h, s, wd) => 0.4 + h * 1.2 - wd * 0.2, chene: (h, s) => 1 - Math.abs(h - 0.3) * 1.5 - s, bouleau: (h, s) => 0.9 - Math.abs(h - 0.25) - s,
   palmier: (h, s, wd) => 1.2 - h * 2 + wd * 0.6, cerisier: (h, s) => 0.9 - Math.abs(h - 0.2) * 2 - s, mort: () => 0.5, cactus: (h, s) => 0.8 - s,
-  feerique: (h, s) => 0.9 - s * 0.5, coeur: (h, s) => 0.7 - s, buisson: (h, s) => 0.75 - Math.abs(h - 0.3) - s * 0.3,
+  feerique: (h, s) => 0.9 - s * 0.5, coeur: (h, s) => 0.7 - s, buisson: (h, s) => 0.75 - Math.abs(h - 0.3) - s * 0.3, erable: (h, s) => 1 - Math.abs(h - 0.3) * 1.4 - s,
 };
 const FLOWER_COLORS = {
   coquelicot: [[0.86, 0.12, 0.1]], tulipe: [[0.95, 0.3, 0.45], [0.98, 0.8, 0.2], [0.9, 0.2, 0.25]], marguerite: [[0.97, 0.97, 0.95]],
   lavande: [[0.6, 0.45, 0.85]], tournesol: [[0.98, 0.78, 0.12]], rose: [[0.85, 0.1, 0.3], [0.98, 0.6, 0.7]],
 };
+// champs (lavande, tulipes) : des parcelles rectangulaires, toutes dans le même sens, séparées par des
+// chemins, sur le plat et au sec. Chaque parcelle a sa fleur et sa couleur ; les fleurs y sont plantées en rangs.
+const ihash = (a, b, c) => { let h = (Math.imul(a | 0, 73856093) ^ Math.imul(b | 0, 19349663) ^ Math.imul(c | 0, 83492791)) >>> 0; h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0; return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+function fieldMap(w) {
+  const c = w.cfg, sc = w.L / 480;
+  if (!c.flowers.on || !c.flowers.field) return null;
+  const a = ((c.seed * 37) % 180) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+  const FW = 40 * sc, FD = 26 * sc, gap = 2.4 * sc, row = 3 * sc;
+  const hmax = Math.max(...w.H);
+  const types = c.flowers.types;
+  const at = (x, z) => {
+    const u = x * ca + z * sa, v = -x * sa + z * ca;
+    const iu = Math.floor(u / FW), iv = Math.floor(v / FD);
+    const du = u - iu * FW, dv = v - iv * FD;
+    if (du < gap || du > FW - gap || dv < gap || dv > FD - gap) return null;
+    const hs = ihash(iu, iv, c.seed);
+    if (hs > 0.7) return null;  // quelques parcelles en herbe entre les champs
+    const y = w3dHeight(w, x, z);
+    if (y < w.water + 1.2 || w3dSlope(w, x, z) > 0.4 || (y - w.water) / Math.max(1, hmax - w.water) > 0.6) return null;
+    if (w.river.length && w3dRiverDist(w, x, z) < (w.riverWidth || 4) * 2) return null;
+    if (w.city && w3dInCity(w, x, z, 4)) return null;
+    const t = types[Math.floor((hs / 0.7) * types.length) % types.length];
+    const cols = FLOWER_COLORS[t];
+    return { t, col: cols[Math.floor(ihash(iv, iu, 7) * cols.length) % cols.length], u, v, ca, sa, row };
+  };
+  return at;
+}
 function placeNature(w, rnd) {
   const c = w.cfg;
   const sc = w.L / 480;
@@ -687,7 +780,17 @@ function placeNature(w, rnd) {
       return { k: 'arbre', t: best, x, y: w3dGround(w, x, z, 0.7 * ts) - 0.15 * ts, z, s: ts, r: rnd() * Math.PI * 2, v: rnd(), fx: c.trees.fx };
     }));
   }
-  if (c.flowers.on && c.flowers.density > 0) {
+  const field = fieldMap(w);
+  if (field && c.flowers.density > 0) {  // champs : en rangs, dans les parcelles
+    w.objects.push(...scatter(lerp(3, 1.3, c.flowers.density) * sc, 16000, (x, z) => {
+      const f = field(x, z);
+      if (!f || !freeFrom(w, x, z, 0.5, 0, true)) return null;
+      const v = Math.round(f.v / f.row) * f.row + (rnd() - 0.5) * 0.35 * sc;  // sur le rang
+      const px = f.u * f.ca - v * f.sa, pz = f.u * f.sa + v * f.ca;
+      if (!field(px, pz)) return null;
+      return { k: 'fleur', t: f.t, x: px, y: w3dGround(w, px, pz, 0.15 * sc) - 0.05, z: pz, s: c.flowers.size * sc * (1.3 + rnd() * 0.4), r: rnd() * Math.PI * 2, c: f.col, fx: c.flowers.fx };
+    }));
+  } else if (c.flowers.on && c.flowers.density > 0) {
     const sp = lerp(9, 2.2, c.flowers.density) * sc;
     const types = c.flowers.types;
     w.objects.push(...scatter(sp, 7000, (x, z) => {
@@ -734,6 +837,7 @@ function groundColors(w) {
   const hmax = Math.max(...H);
   const nz = w3dPerlin(w.cfg.seed + 77);
   const beach = beachOf(w, hmax);  // la plage suit le relief : pas un désert de sable en plaine (sauf sur le thème Plage)
+  const field = fieldMap(w);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = toX(w, i), z = toX(w, j), y = H[j * N + i];
     const s = w3dSlope(w, x, z);
@@ -745,6 +849,8 @@ function groundColors(w) {
     if (s > 0.55) c = c.map((v, k) => lerp(v, P[3][k], smooth(0.55, 0.95, s)));
     if (w.river.length && w3dRiverDist(w, x, z) < (w.riverWidth || 4) * 1.6) c = c.map((v, k) => lerp(v, P[5][k], 0.6));
     if (w.city && w3dInCity(w, x, z, w.cell) && !(inPark(w, x, z) && !w3dOnRoad(w, x, z))) c = [0.44, 0.43, 0.42];  // dalles de la ville
+    const f = field && field(x, z);
+    if (f) c = c.map((v, k) => lerp(v, f.col[k] * 0.62 + 0.04, 0.72));  // de loin, le champ a la couleur de ses fleurs
     const sh = 0.92 + n * 0.16;
     col.set(c.map((v) => clamp(v * sh, 0, 1)), (j * N + i) * 3);
   }
@@ -772,13 +878,21 @@ export function w3dRoute(w, dur) {
   let orbit = null;
   let objs = w.objects;
   const streets = (st === 'promenade' || st === 'rase') && Boolean(w.city);  // en ville : on suit les rues
+  // la forme du plan (tirée avec l'itinéraire) : « Autre itinéraire » change vraiment de mouvement
+  const rs = w3dRng(c.camera.seed * 131 + c.seed * 7 + 5);
+  const SHAPES = st === 'orbite' ? ['tour', 'spirale'] : st === 'promenade' ? ['tour', 'boucle', 'ligne'] : ['tour', 'boucle', 'ligne', 'envol'];
+  const shape = c.camera.seed === 1 ? 'tour' : SHAPES[Math.floor(rs() * SHAPES.length) % SHAPES.length];
   if (st === 'orbite') {
     const ctr = pois[0] || { x: 0, z: 0, y: w3dHeight(w, 0, 0) };
     const R = (60 + rnd() * 40) * sc * c.camera.height;
     const a0 = rnd() * Math.PI * 2;
-    const turn = clamp((S.speed * dur) / (2 * Math.PI * R), 0.15, 1.2) * Math.PI * 2;
+    const dir = rs() < 0.5 ? 1 : -1;
+    const turn = dir * clamp((S.speed * dur) / (2 * Math.PI * R), 0.15, 1.2) * Math.PI * 2;
     pts = [];
-    for (let k = 0; k <= 200; k++) { const a = a0 + (turn * k) / 200; pts.push({ x: ctr.x + Math.cos(a) * R, z: ctr.z + Math.sin(a) * R }); }
+    for (let k = 0; k <= 200; k++) {
+      const a = a0 + (turn * k) / 200, rr = shape === 'spirale' ? R * (1.25 - 0.55 * (k / 200)) : R;  // spirale : on se rapproche en tournant
+      pts.push({ x: ctr.x + Math.cos(a) * rr, z: ctr.z + Math.sin(a) * rr });
+    }
     orbit = ctr;
   } else {
     // départ au bord d'un cercle, puis les lieux à voir dans l'ordre le plus court (assez pour remplir la durée)
@@ -794,6 +908,37 @@ export function w3dRoute(w, dur) {
     const todo = pois.filter((p) => st !== 'promenade' || dry(w, p.x, p.z, 0));
     const way = [cur];
     let len = 0;
+    if (shape === 'boucle' || shape === 'ligne') {
+      // grande boucle autour du centre / long travelling presque droit qui traverse le monde
+      const d = (st === 'promenade' ? 16 : 42) * sc, lim = w.L * 0.42;
+      const dir = rs() < 0.5 ? 1 : -1;
+      let hd, turn;
+      if (shape === 'boucle') {
+        const R = st === 'promenade' ? 45 * sc : w.L * (0.2 + rs() * 0.12);
+        const ctr = st === 'promenade' ? cur : { x: (rs() - 0.5) * w.L * 0.15, z: (rs() - 0.5) * w.L * 0.15 };
+        const a = rs() * Math.PI * 2;
+        if (st !== 'promenade') cur = { x: ctr.x + Math.cos(a) * R, z: ctr.z + Math.sin(a) * R };
+        hd = a + (dir * Math.PI) / 2;
+        turn = (dir * d) / R;
+      } else {
+        const a = rs() * Math.PI * 2;
+        if (st !== 'promenade') cur = { x: -Math.cos(a) * w.L * 0.36, z: -Math.sin(a) * w.L * 0.36 };
+        hd = a + (rs() - 0.5) * 0.3;
+        turn = dir * 0.035;
+      }
+      if (streets) cur = snapRoad(w, cur);
+      way[0] = cur;
+      for (let guard = 0; len < want && guard < 500; guard++) {
+        const nx = cur.x + Math.cos(hd) * d, nz = cur.z + Math.sin(hd) * d;
+        if (Math.abs(nx) > lim || Math.abs(nz) > lim || (st === 'promenade' && !dry(w, nx, nz, 0.5))) { hd += dir * 0.45; continue; }
+        hd += turn + (rs() - 0.5) * 0.05;
+        const p = streets ? snapRoad(w, { x: nx, z: nz }) : { x: nx, z: nz };
+        len += Math.hypot(p.x - cur.x, p.z - cur.z);
+        cur = p;
+        way.push(cur);
+      }
+      todo.length = 0;
+    }
     while (todo.length && len < want) {
       todo.sort((a, b) => (Math.hypot(a.x - cur.x, a.z - cur.z) / (a.w + 0.5)) - (Math.hypot(b.x - cur.x, b.z - cur.z) / (b.w + 0.5)));
       const p = todo.shift();
@@ -846,7 +991,7 @@ export function w3dRoute(w, dur) {
         if (!walled || !pts.length) pts.push(way[k], way[k + 1]);
         continue;
       }
-      pts.push(...(pts.length ? seg.slice(1) : seg));
+      pts.push(...(pts.length ? seg.slice(1) : [way[k], ...seg.slice(1)]));  // départ au point exact (pas au centre de la case)
     }
     if (pts.length < 2) pts = [way[0], way[1] || { x: way[0].x + 1, z: way[0].z }];
     // simplifie (retire les petits zigzags de la grille) puis lisse
@@ -949,6 +1094,15 @@ export function w3dRoute(w, dur) {
   const maxLen = S.speed * dur * (st === 'promenade' ? 1 : c.camera.height ** 0.5);
   const lastK = Math.min(n - 1, Math.max(1, Math.round(maxLen / step)));
   const tot = cum[lastK];
+  if (shape === 'envol') {  // on part au ras du sol (au-dessus des arbres) et on s'envole pour découvrir le paysage
+    const kE = Math.max(4, lastK * 0.42);
+    ys = ys.map((y, k) => {
+      if (k > kE) return y;
+      const p = even[k], tt = tops.get(tkey(p.x, p.z));
+      const low = Math.max(Math.max(w.water + 0.6 * sc, w3dHeight(w, p.x, p.z)) + 2.4 * sc, tt != null ? tt + 1.5 * sc : -Infinity);
+      return lerp(Math.min(low, y), y, smooth(0, kE, k));
+    });
+  }
   const kAt = (u) => {  // u ∈ [0,1] → indice fractionnaire du chemin
     const target = u * tot;
     let lo = 0, hi = lastK;
@@ -967,7 +1121,7 @@ export function w3dRoute(w, dur) {
     const x = sample(xs, k), z = sample(zs, k);
     let y = sample(ys, k);
     // grue cinéma : on arrive d'en haut, on repart vers le ciel
-    const cf = smooth(0.14, 0, u) + smooth(0.9, 1, u) * 0.7;
+    const cf = (shape === 'envol' ? 0 : smooth(0.14, 0, u)) + smooth(0.9, 1, u) * 0.7;
     const crane = S.crane * sc * cf * (st === 'promenade' ? 1.2 : 1);
     y += crane;
     // le regard : devant soi, attiré par le lieu le plus proche
@@ -1009,7 +1163,7 @@ export function w3dRoute(w, dur) {
     roll = lerp(roll, clamp(-sample(cs, k) * 30 * S.bank / sc, -0.2, 0.2), fI ? 0.06 : 1);
     out.set([x, y, z, x + lx * D, y + ly * D, z + lz * D, roll], fI * 7);
   }
-  return { frames, dur, data: out, path: even.slice(0, lastK + 1).map((p) => [p.x, p.z]), style: st, objects: objs };
+  return { frames, dur, data: out, path: even.slice(0, lastK + 1).map((p) => [p.x, p.z]), style: st, shape, objects: objs };
 }
 export function w3dCam(route, t) {
   const f = clamp(t * W3D_FPS, 0, route.frames - 1);

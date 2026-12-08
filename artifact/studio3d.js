@@ -297,6 +297,13 @@ function w3TreeGeo(T, type, v = 0, biome = '') {
       parts.push([cn, lc, { smooth: true }]);
       break;
     }
+    case 'erable': {  // érable d'automne : la couronne vire à l'orange, au rouge ou au jaune selon l'arbre
+      trunk(0.6, 0.3, 4, 0x4e3626, 0.3);
+      const blobs = [[0, 6.2, 0, 2.2], ...ring(6, 2.5, 5.6, 1.5, 0.5), ...ring(4, 1.3, 7.3, 1.35, 0.6), [rnd() - 0.5, 8.3, rnd() - 0.5, 1.15]];
+      limbsTo(blobs.slice(1, 7), 3.2, 0x4e3626, 0.2);
+      crown(blobs, [[0xc4471c, 0xdb6a22, 0xeb9a34], [0xa8241c, 0xc93a26, 0xe0643a], [0xd99a1e, 0xe8b830, 0xf2d25a]][v % 3], 0.82, 0.32);
+      break;
+    }
     case 'buisson': {
       const blobs = [[0, 0.75, 0, 1.15], ...ring(4, 0.95, 0.55, 0.85, 0.6)];
       crown(blobs, [0x335f27, 0x3f6f2e, 0x4c7f38], 0.85, 0.3);
@@ -1324,7 +1331,7 @@ void main(){
 // tu étalonnes ; l'aperçu suit ton son (kicks). Un seul rendu WebGL partagé (aperçu + studio).
 const W3_PW = 360;
 const W3_PH = 640;
-const w3 = { scene: null, wait: null, cfg: w3dClean(local.get('promoW3dCfg', null)), tab: 'monde', open: false, t: 0, playing: false, raf: 0, timer: 0, err: null, mapKey: '', map: null };
+const w3 = { scene: null, wait: null, cfg: (() => { const sv = local.get('promoW3dCfg', null); return sv ? w3dClean(sv) : w3dSurprise(); })(), tab: 'lieux', sub: 'monde', open: false, t: 0, playing: false, raf: 0, timer: 0, err: null, mapKey: '', map: null };
 async function w3Scene() {
   if (w3.scene) return w3.scene;
   if (!w3.wait) {
@@ -1470,6 +1477,8 @@ function w3Map(s, t) {
   const key = `${s.wkey}|${s.rkey}`;
   if (w3.mapKey !== key) {
     w3.mapKey = key;
+    const lab = $('.w3-shape b');  // le nom du mouvement suit l'itinéraire calculé
+    if (lab) lab.textContent = W3_SHAPES[s.route.shape] || '';
     const img = g.createImageData(W, W);
     for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
       const i = Math.floor((y / W) * N) * N + Math.floor((x / W) * N);
@@ -1537,18 +1546,14 @@ function w3Group(title, grp, extra) {
     h('label', { class: 'w3-gh' }, h('input', { type: 'checkbox', checked: grp.on, onchange: (e) => { grp.on = e.target.checked; body.hidden = !grp.on; w3Refresh(); } }), h('b', {}, title)),
     body);
 }
-function w3Tab() {
+function w3TabAdv(sub) {
   const c = w3.cfg;
   const T = c.terrain;
   const tch = (k, v) => { T[k] = v; w3Refresh(); };
   const gr = c.grade;
   const gch = (k, v) => { gr[k] = v; gr.preset = gr.preset || 'naturel'; local.set('promoW3dCfg', c); w3.scene?.setGrade(w3dGrade(gr)); w3.dirtyFrame = true; };
-  if (w3.tab === 'monde') {
+  if (sub === 'monde') {
     return [
-      h('p', { class: 'w3-k' }, 'Thèmes tout faits'),
-      h('div', { class: 'w3-themes' }, Object.entries(W3D_THEMES).map(([k, t]) => h('button', { type: 'button', class: `w3-theme${c.theme === k ? ' active' : ''}`, 'data-theme': k,
-        onclick: () => { w3.cfg = w3dTheme(k, c.seed); w3.t = 0; w3Refresh(true); w3Panel(); } }, t.label))),
-      h('p', { class: 'hint' }, 'Un monde complet d’un clic (paysage, nature, décor, ciel, caméra, étalonnage). Tout reste modifiable dans les onglets.'),
       h('p', { class: 'w3-k' }, 'Paysage'),
       w3Seg(Object.fromEntries(Object.entries(W3D_BIOMES).map(([k, v]) => [k, v.label])), c.biome, (k) => {
         const B = W3D_BIOMES[k];
@@ -1574,7 +1579,7 @@ function w3Tab() {
       w3Seg(W3D_SKIES, c.sky, (k) => { c.sky = k; w3Refresh(true); }),
     ];
   }
-  if (w3.tab === 'nature') {
+  if (sub === 'nature') {
     return [
       w3Group('Arbres', c.trees, w3Chips(W3D_TREES, c.trees.types, (v) => { c.trees.types = v; w3Refresh(); })),
       w3Group('Fleurs', c.flowers, w3Chips(W3D_FLOWERS, c.flowers.types, (v) => { c.flowers.types = v; w3Refresh(); })),
@@ -1585,22 +1590,14 @@ function w3Tab() {
       w3Range('Quantité', () => c.ambiance.density, (v) => { c.ambiance.density = v; w3Refresh(true); }, 0, 1, 0.01, w3Pct, 0.5),
     ];
   }
-  if (w3.tab === 'decor') {
+  if (sub === 'decor') {
     return [h('p', { class: 'hint' }, 'Un vrai placement : le château en hauteur au sec, le cachot creusé dans une pente, les chaînes tendues entre deux poteaux ou tombant du ciel, rien dans l’eau.'),
       ...Object.entries(W3D_PROPS).map(([k, lab]) => w3Group(lab, c.props[k]))];
   }
-  if (w3.tab === 'camera') {
+  if (sub === 'camera') {
     const cam = c.camera;
     const cch = (k, v) => { cam[k] = v; w3Refresh(); };
     return [
-      h('p', { class: 'w3-k' }, 'Plan-séquence'),
-      w3Seg(W3D_CAMS, cam.style, (k) => { cam.style = k; w3Refresh(true); }),
-      h('p', { class: 'hint' }, {
-        drone: 'Vol haut et ample, passe à côté des lieux importants, monte au début et à la fin (grue).',
-        rase: 'Vol au ras du relief, plus rapide, qui épouse les vallées.',
-        promenade: 'À pied, à hauteur d’yeux : le chemin évite l’eau, les pentes et les bâtiments, il est dégagé et éclairé.',
-        orbite: 'Tourne autour du lieu principal (château, cachot…).' }[cam.style]),
-      h('button', { type: 'button', class: 'ghost', onclick: () => { cam.seed = (cam.seed % 99999) + 1; w3Refresh(true); w3.t = 0; } }, icon('shuffle'), 'Calculer un autre itinéraire'),
       w3Range('Hauteur', () => cam.height, (v) => cch('height', v), 0.3, 3, 0.05, w3X, 1),
       w3Range('Secousse sur les kicks', () => cam.shake, (v) => cch('shake', v), 0, 1, 0.01, w3Pct, 0.35),
       w3Range('Focale (angle de vue)', () => cam.fov, (v) => cch('fov', v), 30, 90, 1, w3Deg, 55),
@@ -1630,7 +1627,47 @@ function w3Tab() {
     R('Glitch', 'glitch', 0, 1, 0.01, w3Pct, 0), w3Check('Glitch surtout sur les kicks', () => gr.glitchKick, (v) => gch('glitchKick', v)),
   ];
 }
-const W3_TABS = { monde: 'Monde', nature: 'Nature', decor: 'Décor', camera: 'Caméra', etalo: 'Étalonnage' };
+const W3_SHAPES = { tour: 'Survol des lieux', boucle: 'Grande boucle', ligne: 'Long travelling', envol: 'Envol depuis le sol', spirale: 'Spirale vers le lieu' };
+const w3NewWorld = () => {  // une autre version du même lieu (heure, relief, eau, végétation, plan)
+  const seed = 2 + Math.floor(Math.random() * 999990);
+  w3.cfg = w3.cfg.theme ? w3dTheme(w3.cfg.theme, seed) : { ...w3.cfg, seed };
+  w3.t = 0; w3Refresh(true); w3Panel();
+};
+const w3NewRoute = () => { w3.cfg.camera.seed = (w3.cfg.camera.seed % 99999) + 1; w3.t = 0; w3Refresh(true); w3Panel(); };
+function w3Tab() {
+  const c = w3.cfg;
+  if (w3.tab === 'lieux') {
+    return [
+      h('div', { class: 'w3-themes' }, Object.entries(W3D_THEMES).map(([k, t]) => h('button', { type: 'button', class: `w3-theme${c.theme === k ? ' active' : ''}`, 'data-theme': k,
+        style: `--a:${t.sw[0]};--b:${t.sw[1]}`,
+        onclick: () => { w3.cfg = c.theme === k ? w3dTheme(k, 2 + Math.floor(Math.random() * 999990)) : w3dTheme(k, 1); w3.t = 0; w3Refresh(true); w3Panel(); } }, h('span', {}, t.label)))),
+      h('button', { type: 'button', class: 'ghost', onclick: () => { w3.cfg = w3dSurprise(); w3.t = 0; w3Refresh(true); w3Panel(); } }, icon('shuffle'), 'Surprends-moi'),
+      h('p', { class: 'hint' }, 'Choisis un lieu : tout est déjà réglé (relief, nature, ciel, caméra, couleurs). « Nouveau monde » en donne une autre version (autre heure, autre relief, autre plan) ; recliquer sur le lieu aussi. Les réglages fins sont dans « Avancé ».'),
+    ];
+  }
+  if (w3.tab === 'camera') {
+    const cam = c.camera;
+    const shape = w3.scene?.route?.shape;
+    return [
+      h('p', { class: 'w3-k' }, 'Plan-séquence'),
+      w3Seg(W3D_CAMS, cam.style, (k) => { cam.style = k; w3.t = 0; w3Refresh(true); w3Panel(); }),
+      h('p', { class: 'hint' }, {
+        drone: 'Vol haut et ample, passe à côté des lieux importants.',
+        rase: 'Vol au ras du relief, plus rapide, qui épouse les vallées (en ville : entre les immeubles).',
+        promenade: 'À pied, à hauteur d’yeux : le chemin évite l’eau, les pentes et les bâtiments.',
+        orbite: 'Tourne autour du lieu principal.' }[cam.style]),
+      h('p', { class: 'w3-shape' }, 'Mouvement : ', h('b', {}, W3_SHAPES[shape] || '…')),
+      h('p', { class: 'hint' }, '« Autre itinéraire » (en bas) change vraiment de mouvement : survol des lieux, grande boucle, long travelling, envol depuis le sol, spirale…'),
+    ];
+  }
+  return [
+    h('div', { class: 'seg w3-tabs', id: 'w3Sub' }, Object.entries(W3_SUBS).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${w3.sub === k ? ' active' : ''}`,
+      onclick: () => { w3.sub = k; w3Panel(); $('#w3Panel').scrollTop = 0; } }, lab))),
+    ...w3TabAdv(w3.sub),
+  ];
+}
+const W3_SUBS = { monde: 'Monde', nature: 'Nature', decor: 'Décor', camera: 'Caméra', etalo: 'Étalonnage' };
+const W3_TABS = { lieux: 'Lieux', camera: 'Caméra', avance: 'Avancé' };
 function w3Panel() {
   const p = $('#w3Panel');
   if (!p) return;
@@ -1670,8 +1707,8 @@ function w3Build() {
           onclick: () => { w3.tab = k; w3Panel(); $('#w3Panel').scrollTop = 0; } }, lab))),
         h('div', { class: 'w3-panel', id: 'w3Panel' }))),
     h('div', { class: 'w3-bottom' },
-      h('button', { type: 'button', class: 'ghost', onclick: () => { w3.cfg.seed = 1 + Math.floor(Math.random() * 999999); w3Refresh(true); toast('Nouveau monde'); } }, icon('shuffle'), 'Nouveau monde'),
-      h('button', { type: 'button', class: 'ghost', onclick: () => { w3.cfg.camera.seed = (w3.cfg.camera.seed % 99999) + 1; w3.t = 0; w3Refresh(true); toast('Nouvel itinéraire calculé'); } }, icon('loop'), 'Autre itinéraire'),
+      h('button', { type: 'button', class: 'ghost', onclick: () => { w3NewWorld(); toast('Nouveau monde'); } }, icon('shuffle'), 'Nouveau monde'),
+      h('button', { type: 'button', class: 'ghost', onclick: () => { w3NewRoute(); toast('Nouvel itinéraire'); } }, icon('loop'), 'Autre itinéraire'),
       h('button', { type: 'button', class: 'primary', onclick: () => { promoW3dUse(w3.cfg); w3Close(); toast('Monde 3D choisi : il sera filmé dans ta vidéo'); } }, icon('check'), 'Utiliser ce monde')));
   queueMicrotask(w3Panel);
   return root;

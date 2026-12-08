@@ -192,3 +192,22 @@ test('monde 3D : les thèmes tout faits se construisent, tout est posé au sol, 
   }
   for (const o of w.objects) if (o.k === 'arbre' && w3dInCity(w, o.x, o.z, -1)) assert.ok(!(w3dOnRoad(w, o.x, o.z, -w.city.walk) ), 'ville : arbre sur la chaussée');
 });
+
+test('monde 3D : chaque « Nouveau monde » varie le lieu, chaque « Autre itinéraire » change de mouvement, la caméra reste au-dessus du sol', () => {
+  const v = new Set();
+  for (let s = 2; s < 14; s++) { const c = w3dTheme('montagnes', s); v.add(`${c.sky}|${c.camera.style}|${c.terrain.mountains.toFixed(2)}`); }
+  assert.ok(v.size >= 8, 'les variantes se ressemblent trop');
+  assert.deepEqual(w3dTheme('plage', 1), w3dTheme('plage', 1), 'même graine = même monde');
+  const shapes = new Set();
+  const w = w3dWorld(w3dTheme('montagnes', 1));
+  for (const style of ['drone', 'rase', 'promenade', 'orbite']) for (let cs = 2; cs < 12; cs++) {
+    w.cfg.camera.style = style; w.cfg.camera.seed = cs;
+    const r = w3dRoute(w, 15);
+    shapes.add(r.shape);
+    for (let t = 0; t < 15; t += 0.25) {
+      const c = w3dCam(r, t);
+      assert.ok(c.y > Math.max(w.water, w3dHeight(w, c.x, c.z)) + 0.3, `${style}/${r.shape} : sous le sol à ${t} s`);
+    }
+  }
+  for (const s of ['tour', 'boucle', 'ligne', 'envol', 'spirale']) assert.ok(shapes.has(s), `mouvement jamais tiré : ${s}`);
+});

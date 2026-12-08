@@ -34,14 +34,21 @@ try {
   await page.click('text=Ouvrir le studio 3D');
   await page.waitForSelector('#w3Load[hidden]', { state: 'attached', timeout: 120000 });
   res.chargement_s = Math.round((Date.now() - t0) / 1000);
+  // un lieu tout fait, puis une autre version de ce lieu
+  await page.click('#w3Panel .w3-theme[data-theme="lac"]');
+  await page.click('text=Nouveau monde');
+  // réglages avancés : paysage, décor, caméra, étalonnage
+  await page.click('#w3Tabs .seg-btn:has-text("Avancé")');
   await page.click('#w3Panel .seg-btn:has-text("Montagnes")');
-  await page.click('#w3Tabs .seg-btn:has-text("Décor")');
+  await page.click('#w3Sub .seg-btn:has-text("Décor")');
   await page.click('#w3Panel .w3-gh:has-text("Chaînes") input');
   await page.click('#w3Panel .w3-gh:has-text("Cristaux") input');
   await page.locator('#w3Panel .w3-group:has-text("Cristaux") .seg-btn:has-text("Glitch")').click();
   await page.click('#w3Tabs .seg-btn:has-text("Caméra")');
   await page.click('#w3Panel .seg-btn:has-text("Rase-mottes")');
-  await page.click('#w3Tabs .seg-btn:has-text("Étalonnage")');
+  await page.click('.w3-bottom button:has-text("Autre itinéraire")');
+  await page.click('#w3Tabs .seg-btn:has-text("Avancé")');
+  await page.click('#w3Sub .seg-btn:has-text("Étalonnage")');
   await page.click('#w3Panel .seg-btn:has-text("Ciné")');
   await page.waitForTimeout(1500);
   await page.screenshot({ path: join(D, 'studio.png') });
