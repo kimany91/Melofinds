@@ -6044,7 +6044,8 @@ self.onmessage = async (e) => {
     throw last || new Error('aucun moteur');
   } catch (err) { self.postMessage({ id, type: 'err', msg: String((err && err.message) || err) }); }
 };`;
-const asr = { worker: null, jobs: new Map(), gpu: null, gpuProbe: null };
+const asr = { worker: null, jobs: new Map(), gpu: null, gpuProbe: null, gpuBad: false };
+const PHONE_GPU_MAX = 120;  // s : une écoute sur la carte graphique prend quelques secondes sur un gros téléphone
 // carte graphique utilisable par le navigateur ? (et calcul en demi-précision, pour Whisper Turbo)
 function asrGpuProbe() {
   if (!asr.gpuProbe) {
@@ -6062,7 +6063,7 @@ function asrPlan(model) {
   const wasm = (mid) => [[mid, 'wasm', { encoder_model: 'q8', decoder_model_merged: 'q8' }], [mid, 'wasm', 'fp32']];
   const small = ASR_MODELS.precis.id;
   if (model !== 'puissant' && model !== 'gpu-small') return wasm((ASR_MODELS[model] || ASR_MODELS.precis).id);
-  const g = asr.gpu || {};
+  const g = asr.gpuBad ? {} : asr.gpu || {};
   return [
     ...(g.ok && g.f16 && model === 'puissant' ? [[ASR_MODELS.puissant.id, 'webgpu', { encoder_model: 'fp16', decoder_model_merged: 'q4' }]] : []),
     ...(g.ok ? [[small, 'webgpu', { encoder_model: 'fp32', decoder_model_merged: 'q4' }]] : []),
@@ -6114,7 +6115,20 @@ function asrRun(samples16k, model, step, lead) {
   const id = randHex(6);
   const files = {};
   return new Promise((resolve, reject) => {
+    let slow = null;
     asr.jobs.set(id, (m) => {
+      if (m.type === 'run' && m.device === 'webgpu') {
+        // carte graphique bloquée ou trop lente sur ce téléphone : arrêtée, l'écoute reprend sur le processeur
+        slow = setTimeout(() => {
+          asr.gpuBad = true;
+          asr.jobs.delete(id);
+          try { asr.worker?.terminate(); } catch { /* déjà arrêté */ }
+          asr.worker = null;
+          step('Carte graphique trop lente ici : écoute sur le processeur…', null);
+          asrRun(samples16k, model, step, lead).then(resolve, reject);
+        }, PHONE_GPU_MAX * 1000);
+      }
+      if (m.type === 'done' || m.type === 'err') clearTimeout(slow);
       if (m.type === 'dl') {
         files[m.file] = [m.loaded, m.total];
         const v = Object.values(files);
