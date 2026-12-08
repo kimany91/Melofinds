@@ -1292,7 +1292,7 @@ body.mobile .chan-txt b { font-size: 17px; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 07/12/2026 à 23:40</p>
+    <p class="build-stamp">Version du 08/12/2026 à 07:04</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -10981,13 +10981,16 @@ function asrRun(samples16k, model, step, lead) {
     asrWorker().postMessage({ id, model: (ASR_MODELS[model] || ASR_MODELS.precis).id, audio, language: 'french' }, [audio.buffer]);
   });
 }
+const ASR_MUSIC = /^\W*(musique|music|applaudissements|rires|silence|instrumental)\W*$/i;
 const ASR_JUNK = /amara\.org|sous-titr|merci d'avoir regard|abonnez-vous/i;
 // Les mots rendus par Whisper → mots datés sur l'extrait (le silence ajouté devant est retiré)
 function asrWords(chunks, lead, dur, real) {
   const lim = Math.min(dur, real - 0.1);
   const out = [];
   for (const c of chunks || []) {
-    const w = String(c?.text || '').trim();
+    // « ... », « ♪ », « [Musique] » : du bruit, pas des paroles (sinon des lignes vides s'affichent)
+    const w = String(c?.text || '').replace(/[♪♫♬*]/g, '').trim();
+    if (!/[\p{L}\p{N}]/u.test(w) || ASR_MUSIC.test(w)) continue;
     const ts = Array.isArray(c?.timestamp) ? c.timestamp : [];
     const a = ts[0] == null ? NaN : Number(ts[0]);
     const b = ts[1] == null ? NaN : Number(ts[1]);
@@ -10996,6 +10999,8 @@ function asrWords(chunks, lead, dur, real) {
     if (!w || ASR_JUNK.test(w)) continue;
     const s = Math.max(0, s0 - PHONE_SHIFT);
     if (s >= lim) continue;
+    // « d » + « 'aigle » : un seul mot
+    if (/^['’]/.test(w) && out.length) { const p = out[out.length - 1]; p.w += w; if (Number.isFinite(b)) p.e = b - lead + 0.01; continue; }
     const e = Number.isFinite(b) ? b - lead + 0.01 : s + 0.25;
     out.push({ w, s, e, g: 0 });
   }
@@ -11014,14 +11019,14 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
   let raw = '';
   for (const lead of [PHONE_LEAD, 0]) {
     const res = await asrRun(ext.samples, model, step, lead);
-    raw = String(res.text || '').trim();
+    raw = String(res.text || '').replace(/[♪♫♬*]|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
     words = asrWords(res.chunks, lead, dur, real);
     log.push({ lead, chunks: (res.chunks || []).length, mots: words.length, texte: raw.slice(0, 300) });
     if (words.length) break;
   }
   // Whisper a écrit du texte sans le dater : ce texte est quand même placé sur ta voix
   const mine = Boolean(String(text || '').trim());
-  if (!words.length && raw && !ASR_JUNK.test(raw) && !mine) text = raw;
+  if (!words.length && /[\p{L}\p{N}]/u.test(raw) && !ASR_JUNK.test(raw) && !ASR_MUSIC.test(raw) && !mine) text = raw;
   try { window.__mfAsrLog = log; } catch { /* rien */ }
   words = cutLoops(words);
   words.forEach((w) => { if (!(w.e > w.s)) w.e = w.s + 0.25; w.s = Math.round(w.s * 100) / 100; w.e = Math.round(Math.min(dur, w.e) * 100) / 100; });
