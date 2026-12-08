@@ -63,20 +63,35 @@ export const W3D_BIOMES = {
   canyon: { label: 'Canyon', mountains: 0.55, hills: 0.3, rough: 0.5, scale: 1, water: 0.06, river: true },
   desert: { label: 'Désert', mountains: 0.15, hills: 0.5, rough: 0.3, scale: 1.2, water: 0, river: false },
   neige: { label: 'Neige', mountains: 0.75, hills: 0.45, rough: 0.55, scale: 1, water: 0.1, river: false },
+  plage: { label: 'Plage', mountains: 0.1, hills: 0.4, rough: 0.35, scale: 1.1, water: 0.42, river: false },
+  foret: { label: 'Forêt', mountains: 0.18, hills: 0.55, rough: 0.5, scale: 1, water: 0.08, river: true },
+  feerique: { label: 'Féerique', mountains: 0.25, hills: 0.6, rough: 0.5, scale: 0.9, water: 0.12, river: true },
+  ville: { label: 'Ville', mountains: 0.1, hills: 0.2, rough: 0.2, scale: 1.2, water: 0.06, river: false },
+  ciel: { label: 'Nuages', mountains: 1, hills: 0.35, rough: 0.6, scale: 0.8, water: 0.58, river: false },
+  volcan: { label: 'Volcan', mountains: 0.7, hills: 0.35, rough: 0.7, scale: 1, water: 0.1, river: true },
 };
 // couleurs du sol (RGB 0..1) : herbe, herbe sombre, sable, roche, neige, terre
 const GROUND = {
   plaine: [[0.42, 0.62, 0.25], [0.3, 0.5, 0.2], [0.82, 0.76, 0.55], [0.5, 0.48, 0.45], [0.95, 0.96, 0.98], [0.45, 0.35, 0.24]],
   collines: [[0.4, 0.6, 0.26], [0.27, 0.46, 0.2], [0.8, 0.74, 0.54], [0.48, 0.46, 0.44], [0.95, 0.96, 0.98], [0.44, 0.34, 0.24]],
   montagnes: [[0.36, 0.52, 0.24], [0.24, 0.4, 0.2], [0.76, 0.71, 0.55], [0.45, 0.44, 0.44], [0.96, 0.97, 0.99], [0.4, 0.33, 0.26]],
-  ile: [[0.38, 0.64, 0.28], [0.22, 0.5, 0.24], [0.93, 0.86, 0.62], [0.52, 0.5, 0.46], [0.95, 0.96, 0.98], [0.5, 0.4, 0.28]],
+  ile: [[0.38, 0.64, 0.28], [0.22, 0.5, 0.24], [0.93, 0.86, 0.62], [0.52, 0.5, 0.46], [0.34, 0.48, 0.3], [0.5, 0.4, 0.28]],
   canyon: [[0.62, 0.48, 0.28], [0.55, 0.38, 0.22], [0.86, 0.66, 0.44], [0.66, 0.34, 0.2], [0.92, 0.84, 0.74], [0.56, 0.32, 0.2]],
   desert: [[0.86, 0.72, 0.46], [0.8, 0.64, 0.4], [0.92, 0.8, 0.56], [0.72, 0.52, 0.34], [0.96, 0.9, 0.78], [0.7, 0.54, 0.36]],
   neige: [[0.86, 0.9, 0.95], [0.74, 0.8, 0.86], [0.8, 0.8, 0.78], [0.42, 0.44, 0.48], [0.97, 0.98, 1], [0.5, 0.48, 0.48]],
+  plage: [[0.42, 0.62, 0.3], [0.3, 0.52, 0.26], [0.95, 0.88, 0.68], [0.56, 0.52, 0.47], [0.46, 0.54, 0.36], [0.62, 0.52, 0.36]],
+  foret: [[0.3, 0.46, 0.2], [0.24, 0.34, 0.16], [0.72, 0.66, 0.5], [0.42, 0.42, 0.38], [0.94, 0.95, 0.97], [0.36, 0.28, 0.18]],
+  feerique: [[0.2, 0.42, 0.36], [0.16, 0.3, 0.3], [0.58, 0.6, 0.7], [0.34, 0.34, 0.44], [0.86, 0.9, 1], [0.3, 0.22, 0.34]],
+  ville: [[0.38, 0.54, 0.26], [0.3, 0.46, 0.22], [0.72, 0.68, 0.58], [0.46, 0.45, 0.44], [0.94, 0.95, 0.97], [0.4, 0.34, 0.28]],
+  ciel: [[0.34, 0.5, 0.26], [0.24, 0.38, 0.2], [0.7, 0.66, 0.56], [0.48, 0.47, 0.48], [0.97, 0.98, 1], [0.4, 0.34, 0.28]],
+  volcan: [[0.2, 0.18, 0.17], [0.13, 0.12, 0.12], [0.32, 0.2, 0.14], [0.24, 0.21, 0.2], [0.42, 0.4, 0.38], [0.36, 0.14, 0.07]],
 };
-export const W3D_TREES = { sapin: 'Sapin', chene: 'Chêne', bouleau: 'Bouleau', palmier: 'Palmier', cerisier: 'Cerisier', mort: 'Arbre mort', cactus: 'Cactus' };
+export const W3D_TREES = { sapin: 'Sapin', chene: 'Chêne', bouleau: 'Bouleau', palmier: 'Palmier', cerisier: 'Cerisier', mort: 'Arbre mort', cactus: 'Cactus', feerique: 'Arbre féerique', coeur: 'Cœur taillé', buisson: 'Buisson' };
 export const W3D_FLOWERS = { coquelicot: 'Coquelicot', tulipe: 'Tulipe', marguerite: 'Marguerite', lavande: 'Lavande', tournesol: 'Tournesol', rose: 'Rose' };
-export const W3D_PROPS = { chateau: 'Château', cachot: 'Cachot', chaines: 'Chaînes', ruines: 'Ruines', cristaux: 'Cristaux', lanternes: 'Lanternes', statues: 'Statues' };
+export const W3D_PROPS = { chateau: 'Château', cachot: 'Cachot', chaines: 'Chaînes', ruines: 'Ruines', cristaux: 'Cristaux', lanternes: 'Lanternes', statues: 'Statues',
+  immeubles: 'Ville (rues et immeubles)', champignons: 'Champignons', parasols: 'Parasols de plage', coeurs: 'Arches en cœur' };
+// ambiance : ce qui flotte dans l'air autour de la caméra
+export const W3D_AMBIANCE = { aucune: 'Aucune', petales: 'Pétales', lucioles: 'Lucioles', neige: 'Neige qui tombe', pluie: 'Pluie', braises: 'Braises', feuilles: 'Feuilles' };
 export const W3D_FX = { aucun: 'Aucun', glitch: 'Glitch', lueur: 'Lueur', pulse: 'Pulse au son' };
 export const W3D_SKIES = { jour: 'Jour', aube: 'Aube', coucher: 'Coucher', nuit: 'Nuit', brume: 'Brume', orage: 'Orage' };
 export const W3D_CAMS = { drone: 'Drone', rase: 'Rase-mottes', promenade: 'Promenade', orbite: 'Orbite' };
@@ -91,6 +106,47 @@ export const W3D_GRADES = {
   neon: { label: 'Néon', saturation: 0.6, contrast: 0.3, tint: 0.3, shadowsHue: 280, shadows: 0.45, highlightsHue: 180, highlights: 0.35, glitch: 0.25 },
   reve: { label: 'Rêve', exposure: 0.2, contrast: -0.2, saturation: -0.1, blur: 0.25, highlightsHue: 320, highlights: 0.25, grain: 0.12 },
 };
+// thèmes tout faits : un monde complet d'un clic (tout reste modifiable ensuite)
+const OFF = { on: false };
+export const W3D_THEMES = {
+  plage: { label: 'Plage', cfg: { biome: 'plage', sky: 'jour', trees: { types: ['palmier'], density: 0.45 }, flowers: OFF, rocks: { on: true, density: 0.25 },
+    props: { chateau: OFF, lanternes: OFF, parasols: { on: true, density: 0.6 } }, camera: { style: 'rase', height: 0.7 }, grade: { preset: 'naturel', saturation: 0.12 } } },
+  coucherplage: { label: 'Plage au coucher', cfg: { biome: 'plage', sky: 'coucher', trees: { types: ['palmier'], density: 0.5 }, flowers: OFF, rocks: { on: true, density: 0.25 },
+    props: { chateau: OFF, lanternes: { on: true, density: 0.3 }, parasols: { on: true, density: 0.35 } }, camera: { style: 'drone', height: 0.6 }, grade: { preset: 'cine' } } },
+  amour: { label: 'L’amour', cfg: { biome: 'collines', sky: 'coucher', trees: { types: ['cerisier', 'coeur'], density: 0.55 }, flowers: { on: true, types: ['rose', 'tulipe'], density: 0.85 },
+    props: { chateau: OFF, lanternes: { on: true, density: 0.6 }, coeurs: { on: true, density: 0.6 } }, ambiance: { type: 'petales', density: 0.6 }, camera: { style: 'rase', height: 0.6 }, grade: { preset: 'reve' } } },
+  ciel: { label: 'Au-dessus des nuages', cfg: { biome: 'ciel', sky: 'aube', trees: { types: ['sapin'], density: 0.35 }, props: { chateau: { on: true }, lanternes: OFF },
+    camera: { style: 'drone', height: 1.2 }, grade: { preset: 'cine', contrast: 0.1 } } },
+  enchantee: { label: 'Forêt enchantée', cfg: { biome: 'feerique', sky: 'nuit', trees: { types: ['feerique', 'sapin'], density: 0.85 }, flowers: { on: true, types: ['lavande', 'marguerite'], density: 0.4 },
+    props: { chateau: OFF, lanternes: { on: true, density: 0.5 }, champignons: { on: true, density: 0.8 }, cristaux: { on: true, density: 0.4 } }, ambiance: { type: 'lucioles', density: 0.75 },
+    camera: { style: 'promenade' }, grade: { preset: 'reve', bloom: 0.55, highlightsHue: 280 } } },
+  foret: { label: 'Forêt', cfg: { biome: 'foret', sky: 'jour', trees: { density: 1 }, props: { chateau: OFF, lanternes: OFF, champignons: { on: true, density: 0.35 } },
+    rocks: { on: true, density: 0.5 }, ambiance: { type: 'feuilles', density: 0.35 }, camera: { style: 'promenade' }, grade: { preset: 'cine', saturation: 0 } } },
+  ville: { label: 'City la nuit', cfg: { biome: 'ville', sky: 'nuit', props: { chateau: OFF, immeubles: { on: true, density: 0.75 }, lanternes: { on: true, density: 0.6 } },
+    camera: { style: 'drone', height: 0.75 }, grade: { preset: 'cine', bloom: 0.5 } } },
+  villepluie: { label: 'City sous la pluie', cfg: { biome: 'ville', sky: 'orage', props: { chateau: OFF, immeubles: { on: true, density: 0.6 }, lanternes: { on: true } },
+    ambiance: { type: 'pluie', density: 0.8 }, camera: { style: 'rase', height: 0.9 }, grade: { preset: 'cine', saturation: -0.3, bloom: 0.45 } } },
+  matrix: { label: 'Matrix', cfg: { biome: 'ville', sky: 'nuit', props: { chateau: OFF, immeubles: { on: true, density: 0.9 }, lanternes: OFF },
+    ambiance: { type: 'pluie', density: 0.5 }, camera: { style: 'drone', height: 0.7 }, grade: { preset: 'matrix', keepHue: 32, keepWidth: 80, hueShift: 88, bloom: 0.5 } } },
+  sakura: { label: 'Cerisiers du Japon', cfg: { biome: 'collines', sky: 'aube', terrain: { river: true }, trees: { types: ['cerisier'], density: 0.6 }, flowers: { on: true, types: ['tulipe', 'marguerite'], density: 0.4 },
+    props: { chateau: OFF, lanternes: { on: true, density: 0.7 } }, ambiance: { type: 'petales', density: 0.45 }, camera: { style: 'promenade' }, grade: { preset: 'reve', saturation: 0.1 } } },
+  hiver: { label: 'Hiver', cfg: { biome: 'neige', sky: 'brume', props: { chateau: { on: true }, lanternes: { on: true } }, ambiance: { type: 'neige', density: 0.7 },
+    camera: { style: 'drone' }, grade: { preset: 'naturel', temp: -0.25 } } },
+  desert: { label: 'Désert', cfg: { biome: 'desert', sky: 'coucher', props: { chateau: OFF, ruines: { on: true, density: 0.5 }, statues: { on: true, density: 0.4 } },
+    camera: { style: 'rase' }, grade: { preset: 'vintage' } } },
+  volcan: { label: 'Volcan', cfg: { biome: 'volcan', sky: 'orage', trees: { types: ['mort'], density: 0.2 }, props: { chateau: OFF, lanternes: OFF, cachot: { on: true }, chaines: { on: true, density: 0.3 } },
+    ambiance: { type: 'braises', density: 0.8 }, camera: { style: 'drone', height: 0.8 }, grade: { preset: 'cine', bloom: 0.6 } } },
+  sombre: { label: 'Nuit sombre', cfg: { biome: 'foret', sky: 'nuit', trees: { types: ['mort', 'sapin'], density: 0.5 }, flowers: OFF,
+    props: { chateau: OFF, ruines: { on: true }, statues: { on: true }, chaines: { on: true }, cachot: { on: true }, lanternes: { on: true, density: 0.3 } },
+    camera: { style: 'rase' }, grade: { preset: 'cine', saturation: -0.5, contrast: 0.35 } } },
+  montagnes: { label: 'Montagnes', cfg: { biome: 'montagnes', sky: 'jour', camera: { style: 'drone' }, grade: { preset: 'naturel' } } },
+  ile: { label: 'Île tropicale', cfg: { biome: 'ile', sky: 'jour', trees: { types: ['palmier', 'buisson'] }, props: { chateau: OFF, lanternes: OFF, parasols: { on: true, density: 0.4 } },
+    camera: { style: 'drone' }, grade: { preset: 'naturel', saturation: 0.2 } } },
+};
+export function w3dTheme(key, seed = 1) {
+  const t = W3D_THEMES[key] || W3D_THEMES.montagnes;
+  return w3dClean({ ...JSON.parse(JSON.stringify(t.cfg)), seed, theme: W3D_THEMES[key] ? key : 'montagnes' });
+}
 const GRADE_KEYS = { exposure: [-1, 1, 0], contrast: [-1, 1, 0], saturation: [-1, 1, 0], temp: [-1, 1, 0], tint: [-1, 1, 0], blacks: [-1, 1, 0],
   shadows: [0, 1, 0], shadowsHue: [0, 360, 210], highlights: [0, 1, 0], highlightsHue: [0, 360, 40], keepHue: [0, 360, 120], keepWidth: [10, 180, 60],
   hueShift: [-180, 180, 0], vignette: [0, 1, 0.2], grain: [0, 1, 0], blur: [0, 1, 0], sharpen: [0, 1, 0], glitch: [0, 1, 0], bloom: [0, 1, 0.15] };
@@ -114,13 +170,15 @@ export function w3dClean(c) {
   const t = c.terrain || {};
   const props = {};
   for (const k of Object.keys(W3D_PROPS)) {
-    const d = { on: k === 'chateau' || k === 'lanternes', density: k === 'chaines' ? 0.4 : 0.5, size: 1 };
+    const d = { on: k === 'immeubles' ? biome === 'ville' : (k === 'chateau' && biome !== 'ville') || k === 'lanternes', density: k === 'chaines' ? 0.4 : 0.5, size: 1 };
     props[k] = groupClean(c.props?.[k], d);
     props[k].on = Boolean(props[k].on);
   }
-  const trees = groupClean(c.trees, { on: true, density: biome === 'desert' ? 0.15 : 0.5, size: 1 });
-  trees.types = many(c.trees?.types, W3D_TREES, biome === 'desert' ? ['cactus', 'palmier'] : biome === 'neige' || biome === 'montagnes' ? ['sapin'] : biome === 'ile' ? ['palmier', 'chene'] : ['chene', 'sapin', 'bouleau']);
-  const flowers = groupClean(c.flowers, { on: biome !== 'desert' && biome !== 'neige', density: 0.45, size: 1 });
+  const bare = biome === 'desert' || biome === 'neige' || biome === 'volcan';
+  const trees = groupClean(c.trees, { on: true, density: biome === 'desert' || biome === 'volcan' ? 0.15 : biome === 'foret' || biome === 'feerique' ? 0.95 : biome === 'ville' ? 0.35 : 0.5, size: 1 });
+  trees.types = many(c.trees?.types, W3D_TREES, { desert: ['cactus', 'palmier'], neige: ['sapin'], montagnes: ['sapin'], ciel: ['sapin'], ile: ['palmier', 'chene'], plage: ['palmier'],
+    volcan: ['mort'], feerique: ['feerique', 'sapin'], foret: ['chene', 'sapin', 'bouleau', 'buisson'], ville: ['chene', 'bouleau'] }[biome] || ['chene', 'sapin', 'bouleau']);
+  const flowers = groupClean(c.flowers, { on: !bare && biome !== 'ciel', density: 0.45, size: 1 });
   flowers.types = many(c.flowers?.types, W3D_FLOWERS, ['coquelicot', 'marguerite', 'lavande']);
   const cam = c.camera || {};
   return {
@@ -134,7 +192,9 @@ export function w3dClean(c) {
     trees: { ...trees, on: Boolean(trees.on) },
     flowers: { ...flowers, on: Boolean(flowers.on) },
     rocks: (() => { const r = groupClean(c.rocks, { on: true, density: 0.35, size: 1 }); r.on = Boolean(r.on); return r; })(),
-    grass: { on: c.grass?.on == null ? biome !== 'desert' && biome !== 'neige' : Boolean(c.grass.on), density: num(c.grass?.density, 0, 1, 0.5) },
+    grass: { on: c.grass?.on == null ? !bare : Boolean(c.grass.on), density: num(c.grass?.density, 0, 1, 0.5) },
+    ambiance: { type: pick(c.ambiance?.type, W3D_AMBIANCE, 'aucune'), density: num(c.ambiance?.density, 0, 1, 0.5) },
+    theme: pick(c.theme, W3D_THEMES, ''),
     props,
     sky: pick(c.sky, W3D_SKIES, 'jour'),
     camera: { style: pick(cam.style, W3D_CAMS, 'drone'), height: num(cam.height, 0.3, 3, 1), seed: (Number(cam.seed) >>> 0) || 1, shake: num(cam.shake, 0, 1, 0.35), fov: num(cam.fov, 30, 90, 55) },
@@ -165,6 +225,9 @@ export function w3dWorld(cfg) {
       let h = base * 0.04 + hills + mount;
       if (cfg.biome === 'ile') { const r = Math.hypot(u, v) * 2; h = h * 0.85 + 0.14 - smooth(0.35, 0.95, r) * 0.42; }
       if (cfg.biome === 'canyon') { const k = 7; const q = h * k; h = (Math.floor(q) + smooth(0.75, 1, q - Math.floor(q))) / k; const c2 = Math.abs(fbm(n2, u * f * 0.7 + 50, v * f * 0.7, 3, 0.5)); h -= smooth(0.12, 0, c2) * 0.22; }
+      if (cfg.biome === 'plage') h = h * 0.55 + (u * 0.55 + fbm(n3, v * f * 0.6, 3, 2, 0.5) * 0.12);  // la terre descend vers la mer : une longue côte
+      if (cfg.biome === 'volcan') { const r = Math.hypot(u - 0.08, v + 0.05); h += Math.pow(Math.max(0, 1 - r / 0.33), 1.7) * 0.55 * (0.5 + T.mountains) - smooth(0.06, 0.0, r) * 0.2; }
+      if (cfg.biome === 'ville') h *= 0.5;
       if (cfg.biome === 'desert') { const w = fbm(n3, u * f + 40, v * f, 3, 0.5); h += Math.abs(Math.sin((u * f * 3.2 + v * f * 1.1 + w * 1.6) * Math.PI)) * 0.05 * (0.4 + T.hills); }
       H[j * N + i] = h * L * 0.28;
     }
@@ -331,16 +394,22 @@ function dry(w, x, z, margin = 1) { return w3dHeight(w, x, z) > w.water + margin
 function inside(w, x, z, m = 0.06) { const e = w.L * (0.5 - m); return Math.abs(x) < e && Math.abs(z) < e; }
 function clearOfRiver(w, x, z, r) { return !w.river.length || w3dRiverDist(w, x, z) > r + (w.riverWidth || 4) * 1.5; }
 // ro : rayon extérieur d'un terrassement (fondu compris) ; deux terrassements ne se recouvrent jamais
-function freeFrom(w, x, z, r, ro = 0) { for (const f of w.flat) if (Math.hypot(f.x - x, f.z - z) < (ro ? (f.ro || f.r) + ro : f.r + r)) return false; return true; }
+function freeFrom(w, x, z, r, ro = 0, park = false) {
+  for (const f of w.flat) {
+    if (f.city && park) { if (w3dInCity(w, x, z, r) && !(inPark(w, x, z) && !w3dOnRoad(w, x, z, r))) return false; continue; }
+    if (Math.hypot(f.x - x, f.z - z) < (ro ? (f.ro || f.r) + ro : f.r + r)) return false;
+  }
+  return true;
+}
 const outer = (w, r) => r * 1.6 + w.cell * 1.5;
 // aplanit le sol sous un bâtiment (fondu sur les bords)
-function flatten(w, x, z, r) {
+function flatten(w, x, z, r, ymin = -Infinity) {
   const ci = Math.round(toI(w, x)), cj = Math.round(toI(w, z));
   const r0 = r + w.cell * 1.5;  // tout à fait plat jusqu'au bord de l'emprise, même entre deux sommets du maillage
   const rc = Math.ceil((r0 + r * 0.6) / w.cell);
   let s = 0, n = 0;
   for (let dj = -rc; dj <= rc; dj++) for (let di = -rc; di <= rc; di++) { const d = Math.hypot(di, dj) * w.cell; if (d <= r) { s += w.H[idx(w, ci + di, cj + dj)]; n++; } }
-  const y = n ? s / n : w3dHeight(w, x, z);
+  const y = Math.max(ymin, n ? s / n : w3dHeight(w, x, z));
   for (let dj = -rc; dj <= rc; dj++) for (let di = -rc; di <= rc; di++) {
     const i = ci + di, j = cj + dj;
     if (i < 0 || j < 0 || i >= w.N || j >= w.N) continue;
@@ -359,14 +428,92 @@ function bestSite(w, rnd, tries, score) {
   }
   return bs > -Infinity ? best : null;
 }
+// ---------- la ville : un quadrillage de rues (avec trottoirs), des immeubles plus hauts au centre, des parcs,
+// des arbres d'alignement et des lampadaires. Le sol de la ville est aplani d'un bloc.
+export function w3dInCity(w, x, z, m = 0) { const C = w.city; return Boolean(C) && x > C.x0 - m && x < C.x0 + C.n * C.B + m && z > C.z0 - m && z < C.z0 + C.n * C.B + m; }
+// sur la chaussée ou le trottoir (m : marge en plus)
+export function w3dOnRoad(w, x, z, m = 0) {
+  const C = w.city;
+  if (!C || !w3dInCity(w, x, z, C.road / 2 + C.walk + m)) return false;
+  const e = C.road / 2 + C.walk + m;
+  const du = (((x - C.x0) % C.B) + C.B) % C.B, dv = (((z - C.z0) % C.B) + C.B) % C.B;
+  return Math.min(du, C.B - du) < e || Math.min(dv, C.B - dv) < e;
+}
+function inPark(w, x, z) { const C = w.city; return C.parks.has(`${Math.floor((x - C.x0) / C.B)},${Math.floor((z - C.z0) / C.B)}`); }
+// ramène un point sur la rue la plus proche (pour marcher dans la ville)
+function snapRoad(w, p) {
+  const C = w.city;
+  if (!C || !w3dInCity(w, p.x, p.z, 0) || w3dOnRoad(w, p.x, p.z)) return p;
+  const gx = C.x0 + Math.round((p.x - C.x0) / C.B) * C.B, gz = C.z0 + Math.round((p.z - C.z0) / C.B) * C.B;
+  return Math.abs(gx - p.x) < Math.abs(gz - p.z) ? { x: gx, z: p.z } : { x: p.x, z: gz };
+}
+function placeCity(w, rnd) {
+  const c = w.cfg, P = c.props.immeubles, sc = w.L / 480;
+  const B = 36 * sc;
+  let n = 3 + Math.round(P.density * 4);
+  while (n > 3 && (n * B) / 2 > w.L * 0.34) n--;
+  const half = (n * B) / 2;
+  const lim = w.L * 0.46 - half;
+  if (lim <= 0) return;
+  const site = bestSite(w, rnd, 300, (x, z) => {
+    if (Math.abs(x) > lim || Math.abs(z) > lim || !clearOfRiver(w, x, z, half * 1.2)) return -Infinity;
+    let wet = 0, sl = 0;
+    for (let k = 0; k < 9; k++) { const px = x + ((k % 3) - 1) * half, pz = z + (Math.floor(k / 3) - 1) * half; if (w3dHeight(w, px, pz) < w.water + 1) wet++; sl += w3dSlope(w, px, pz); }
+    return -wet * 2 - sl - (Math.hypot(x, z) / w.L) * 2;
+  });
+  if (!site) return;
+  const y = flatten(w, site.x, site.z, half * 1.42, w.water + 1.5);
+  const C = { x0: site.x - half, z0: site.z - half, n, B, road: 9 * sc, walk: 2.6 * sc, y, parks: new Set() };
+  w.city = C;
+  w.flat.push({ x: site.x, z: site.z, r: half * 1.42, ro: half * 1.42 + 20 * sc, city: true });
+  const inner = B - C.road - 2 * C.walk;
+  let top = null;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const bx = C.x0 + (i + 0.5) * B, bz = C.z0 + (j + 0.5) * B;
+    const dist = Math.hypot(bx - site.x, bz - site.z) / half;
+    if (dist > 0.45 && rnd() < 0.16) { C.parks.add(`${i},${j}`); if (C.parks.size === 1) w.pois.push({ x: bx, y: y + 2, z: bz, w: 0.8, name: 'parc' }); continue; }
+    const split = rnd() < 0.3 ? 1 : rnd() < 0.5 ? 2 : 4;
+    const lots = split === 1 ? [[0, 0, 1, 1]] : split === 2 ? (rnd() < 0.5 ? [[-0.25, 0, 0.5, 1], [0.25, 0, 0.5, 1]] : [[0, -0.25, 1, 0.5], [0, 0.25, 1, 0.5]])
+      : [[-0.25, -0.25, 0.5, 0.5], [0.25, -0.25, 0.5, 0.5], [-0.25, 0.25, 0.5, 0.5], [0.25, 0.25, 0.5, 0.5]];
+    for (const [ox, oz, fw, fd] of lots) {
+      const bw = inner * fw - 1.6 * sc, bd = inner * fd - 1.6 * sc;
+      const tall = lerp(72, 12, clamp(dist, 0, 1)) * sc * P.size;
+      const h = Math.max(7 * sc, tall * (0.45 + 0.9 * rnd()));
+      const t = h > 40 * sc ? 'tour' : h > 15 * sc ? 'immeuble' : 'maison';
+      const o = { k: 'immeuble', t, x: bx + ox * inner, y, z: bz + oz * inner, w: bw, d: bd, h, v: rnd(), s: sc, r: 0, fx: P.fx };
+      w.objects.push(o);
+      if (!top || o.h > top.h) top = o;
+    }
+  }
+  if (top) w.pois.push({ x: top.x, y: y + top.h * 0.85, z: top.z, w: 2.5, name: 'ville' });
+  // arbres d'alignement et lampadaires, le long des trottoirs, pas aux carrefours
+  const types = c.trees.types.filter((t) => t !== 'cactus' && t !== 'palmier');
+  const off = C.road / 2 + C.walk * 0.55;
+  for (let k = 0; k <= n; k++) for (const axis of [0, 1]) for (const side of [-1, 1]) {
+    const line = (axis ? C.z0 : C.x0) + k * B;
+    for (let q = 0; q < n * B; q += 9 * sc) {
+      const along = (axis ? C.x0 : C.z0) + q;
+      const m = (((along - (axis ? C.x0 : C.z0)) % B) + B) % B;
+      if (Math.min(m, B - m) < C.road / 2 + C.walk + 2 * sc) continue;
+      const x = axis ? along : line + side * off, z = axis ? line + side * off : along;
+      if (!w3dInCity(w, x, z, -0.5)) continue;
+      const slot = Math.round(q / (9 * sc)) % 4;
+      if (slot === 1 && c.trees.on && types.length) w.objects.push({ k: 'arbre', t: types[Math.floor(rnd() * types.length)], x, y: y - 0.1, z, s: c.trees.size * sc * (0.6 + rnd() * 0.2), r: rnd() * Math.PI * 2, v: rnd(), fx: c.trees.fx });
+      if (slot === 3 && c.props.lanternes.on) w.objects.push({ k: 'lanterne', x, y: y + 0.1, z, s: 1.7 * sc * c.props.lanternes.size, r: axis ? (side > 0 ? Math.PI / 2 : -Math.PI / 2) : (side > 0 ? Math.PI : 0), fx: c.props.lanternes.fx });
+    }
+  }
+}
+const beachOf = (w, hmax) => (w.cfg.biome === 'plage' ? clamp((hmax - w.water) * 0.08, 2.5, 7) : clamp((hmax - w.water) * 0.025, 0.6, 2.2));
 function placeProps(w, rnd) {
   const P = w.cfg.props;
   const sc = w.L / 480;
-  const hmax = Math.max(...w.H), hmin = w.water;
+  let hmax = Math.max(...w.H);
+  const hmin = w.water;
   const hn = (x, z) => (w3dHeight(w, x, z) - hmin) / Math.max(1, hmax - hmin);
+  if (P.immeubles.on) { placeCity(w, rnd); hmax = Math.max(...w.H); }
   if (P.chateau.on) {  // sur une hauteur assez plate, loin du bord, au sec
     const r = 30 * P.chateau.size * sc;  // tours d'angle comprises (17·√2 + 4)
-    const site = bestSite(w, rnd, 500, (x, z) => (inside(w, x, z, 0.12) && dry(w, x, z, 3) && clearOfRiver(w, x, z, r) ? hn(x, z) * 2 - w3dSlope(w, x, z) * 3 - (Math.hypot(x, z) / w.L) * 0.6 : -Infinity));
+    const site = bestSite(w, rnd, 500, (x, z) => (inside(w, x, z, 0.12) && dry(w, x, z, 3) && clearOfRiver(w, x, z, r) && freeFrom(w, x, z, r, outer(w, r)) ? hn(x, z) * 2 - w3dSlope(w, x, z) * 3 - (Math.hypot(x, z) / w.L) * 0.6 : -Infinity));
     if (site) {
       const y = flatten(w, site.x, site.z, r);
       w.objects.push({ k: 'chateau', x: site.x, y, z: site.z, s: P.chateau.size * sc, r: rnd() * Math.PI * 2, fx: P.chateau.fx });
@@ -429,6 +576,47 @@ function placeProps(w, rnd) {
       if (k < 2) w.pois.push({ x: site.x, y: w3dHeight(w, site.x, site.z) + 3, z: site.z, w: 0.8, name: 'cristaux' });
     }
   }
+  if (P.coeurs.on) {  // arches en cœur couvertes de roses, posées sur un sol aplani
+    const n = 1 + Math.round(P.coeurs.density * 5);
+    for (let k = 0; k < n; k++) {
+      const r = 3.5 * P.coeurs.size * sc;
+      const site = bestSite(w, rnd, 80, (x, z) => (inside(w, x, z, 0.1) && dry(w, x, z, 1.5) && freeFrom(w, x, z, r, outer(w, r)) && clearOfRiver(w, x, z, r) ? -w3dSlope(w, x, z) * 3 + rnd() : -Infinity));
+      if (!site) continue;
+      const y = flatten(w, site.x, site.z, r);
+      w.objects.push({ k: 'coeur', x: site.x, y, z: site.z, s: P.coeurs.size * sc, r: rnd() * Math.PI * 2, v: rnd(), fx: P.coeurs.fx });
+      w.flat.push({ x: site.x, z: site.z, r, ro: outer(w, r) });
+      if (k < 2) w.pois.push({ x: site.x, y: y + 4 * sc, z: site.z, w: 1.4, name: 'coeur' });
+    }
+  }
+  if (P.parasols.on && w.water > Math.min(...w.H)) {  // sur le sable, entre l'eau et l'herbe
+    const beach = beachOf(w, hmax);
+    const n = 3 + Math.round(P.parasols.density * 25);
+    for (let k = 0; k < n; k++) {
+      const site = bestSite(w, rnd, 70, (x, z) => {
+        const y = w3dHeight(w, x, z);
+        return inside(w, x, z) && y > w.water + 0.35 && y < w.water + beach && w3dSlope(w, x, z) < 0.25 && freeFrom(w, x, z, 3 * sc) ? rnd() : -Infinity;
+      });
+      if (!site) continue;
+      w.objects.push({ k: 'parasol', x: site.x, y: w3dGround(w, site.x, site.z, 1.3 * sc) - 0.05, z: site.z, s: P.parasols.size * sc, r: rnd() * Math.PI * 2, v: rnd(), fx: P.parasols.fx });
+      w.flat.push({ x: site.x, z: site.z, r: 2.4 * sc });
+      if (k === 0) w.pois.push({ x: site.x, y: w3dHeight(w, site.x, site.z) + 2, z: site.z, w: 1.2, name: 'plage' });
+    }
+  }
+  if (P.champignons.on) {  // en ronds, sur le sol plat des sous-bois
+    const n = 4 + Math.round(P.champignons.density * 30);
+    for (let k = 0; k < n; k++) {
+      const site = bestSite(w, rnd, 40, (x, z) => (inside(w, x, z) && dry(w, x, z, 1) && w3dSlope(w, x, z) < 0.45 && freeFrom(w, x, z, 2, 0, true) ? rnd() : -Infinity));
+      if (!site) continue;
+      const m = 3 + Math.floor(rnd() * 6);
+      for (let q = 0; q < m; q++) {
+        const a = rnd() * Math.PI * 2, d = (0.5 + rnd() * 2.5) * sc;
+        const x = site.x + Math.cos(a) * d, z = site.z + Math.sin(a) * d;
+        const ms = P.champignons.size * sc * (0.45 + rnd() * 0.9);
+        w.objects.push({ k: 'champignon', x, y: w3dGround(w, x, z, 0.3 * ms) - 0.05, z, s: ms, r: rnd() * Math.PI * 2, v: rnd(), t: (rnd() - 0.5) * 0.3, fx: P.champignons.fx });
+      }
+      if (k === 0) w.pois.push({ x: site.x, y: w3dHeight(w, site.x, site.z) + 1, z: site.z, w: 0.7, name: 'champignons' });
+    }
+  }
   if (P.chaines.on) {  // des chaînes de partout : entre des poteaux, et qui tombent du ciel
     const n = 2 + Math.round(P.chaines.density * 18);
     for (let k = 0; k < n; k++) {
@@ -454,6 +642,7 @@ function placeProps(w, rnd) {
 const TREE_LIKES = {
   sapin: (h, s, wd) => 0.4 + h * 1.2 - wd * 0.2, chene: (h, s) => 1 - Math.abs(h - 0.3) * 1.5 - s, bouleau: (h, s) => 0.9 - Math.abs(h - 0.25) - s,
   palmier: (h, s, wd) => 1.2 - h * 2 + wd * 0.6, cerisier: (h, s) => 0.9 - Math.abs(h - 0.2) * 2 - s, mort: () => 0.5, cactus: (h, s) => 0.8 - s,
+  feerique: (h, s) => 0.9 - s * 0.5, coeur: (h, s) => 0.7 - s, buisson: (h, s) => 0.75 - Math.abs(h - 0.3) - s * 0.3,
 };
 const FLOWER_COLORS = {
   coquelicot: [[0.86, 0.12, 0.1]], tulipe: [[0.95, 0.3, 0.45], [0.98, 0.8, 0.2], [0.9, 0.2, 0.25]], marguerite: [[0.97, 0.97, 0.95]],
@@ -469,9 +658,14 @@ function placeNature(w, rnd) {
   const scatter = (spacing, max, test) => {
     const out = [];
     const n = Math.floor(w.L / spacing);
-    for (let j = 0; j < n && out.length < max; j++) for (let i = 0; i < n && out.length < max; i++) {
+    // cases visitées dans le désordre : si le plafond est atteint, ce qui manque est réparti partout (pas un bord vide)
+    const order = Uint32Array.from({ length: n * n }, (_, k) => k);
+    for (let k = order.length - 1; k > 0; k--) { const r = Math.floor(rnd() * (k + 1)); const t = order[k]; order[k] = order[r]; order[r] = t; }
+    for (let q = 0; q < order.length && out.length < max; q++) {
+      const i = order[q] % n, j = Math.floor(order[q] / n);
       const x = (i + rnd()) * spacing - w.L / 2, z = (j + rnd()) * spacing - w.L / 2;
       if (!inside(w, x, z, 0.01)) continue;
+      if (w.city && w3dInCity(w, x, z, 1) && (!inPark(w, x, z) || w3dOnRoad(w, x, z, 1))) continue;  // en ville : seulement dans les parcs
       const o = test(x, z);
       if (o) out.push(o);
     }
@@ -480,10 +674,10 @@ function placeNature(w, rnd) {
   if (c.trees.on && c.trees.density > 0) {
     const sp = lerp(26, 7, c.trees.density) * sc;
     const types = c.trees.types;
-    w.objects.push(...scatter(sp, 2600, (x, z) => {
+    w.objects.push(...scatter(sp, 1800, (x, z) => {
       const y = w3dHeight(w, x, z);
       const s = w3dSlope(w, x, z);
-      if (!dry(w, x, z, 1.2) || s > 0.75 || !freeFrom(w, x, z, 2)) return null;
+      if (!dry(w, x, z, 1.2) || s > 0.75 || !freeFrom(w, x, z, 2, 0, true)) return null;
       const forest = fbm(nf, x / (90 * sc), z / (90 * sc), 3, 0.5);
       if (forest < 0.05 - c.trees.density * 0.35) return null;
       let best = types[0], bv = -Infinity;
@@ -497,7 +691,7 @@ function placeNature(w, rnd) {
     const sp = lerp(9, 2.2, c.flowers.density) * sc;
     const types = c.flowers.types;
     w.objects.push(...scatter(sp, 7000, (x, z) => {
-      if (!dry(w, x, z, 0.8) || w3dSlope(w, x, z) > 0.55 || !freeFrom(w, x, z, 0.5)) return null;
+      if (!dry(w, x, z, 0.8) || w3dSlope(w, x, z) > 0.55 || !freeFrom(w, x, z, 0.5, 0, true)) return null;
       const meadow = fbm(nm, x / (60 * sc), z / (60 * sc), 3, 0.5);
       if (meadow < 0.08 - c.flowers.density * 0.3) return null;
       const t = types[((Math.floor((meadow * 7 + rnd() * 0.8) * types.length) % types.length) + types.length) % types.length];  // par massifs
@@ -517,7 +711,7 @@ function placeNature(w, rnd) {
     const sp = lerp(40, 10, c.rocks.density) * sc;
     w.objects.push(...scatter(sp, 900, (x, z) => {
       const s = w3dSlope(w, x, z);
-      if (w3dHeight(w, x, z) < w.water - 1 || !freeFrom(w, x, z, 1)) return null;
+      if (w3dHeight(w, x, z) < w.water - 1 || !freeFrom(w, x, z, 1, 0, true)) return null;
       if (rnd() > 0.25 + s + (w.river.length && w3dRiverDist(w, x, z) < 14 ? 0.5 : 0)) return null;
       const rs = c.rocks.size * sc * (0.5 + rnd() * 1.4);
       const [gx, gz] = w3dGrad(w, x, z);  // couché sur la pente, un tiers dans le sol
@@ -539,7 +733,7 @@ function groundColors(w) {
   const col = new Float32Array(N * N * 3);
   const hmax = Math.max(...H);
   const nz = w3dPerlin(w.cfg.seed + 77);
-  const beach = clamp((hmax - w.water) * 0.025, 0.6, 2.2);  // la plage suit le relief : pas un désert de sable en plaine
+  const beach = beachOf(w, hmax);  // la plage suit le relief : pas un désert de sable en plaine (sauf sur le thème Plage)
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = toX(w, i), z = toX(w, j), y = H[j * N + i];
     const s = w3dSlope(w, x, z);
@@ -550,6 +744,7 @@ function groundColors(w) {
     else if (hn > 0.78 && w.cfg.biome !== 'desert') c = c.map((v, k) => lerp(v, P[4][k], smooth(0.78, 0.86, hn)));
     if (s > 0.55) c = c.map((v, k) => lerp(v, P[3][k], smooth(0.55, 0.95, s)));
     if (w.river.length && w3dRiverDist(w, x, z) < (w.riverWidth || 4) * 1.6) c = c.map((v, k) => lerp(v, P[5][k], 0.6));
+    if (w.city && w3dInCity(w, x, z, w.cell) && !(inPark(w, x, z) && !w3dOnRoad(w, x, z))) c = [0.44, 0.43, 0.42];  // dalles de la ville
     const sh = 0.92 + n * 0.16;
     col.set(c.map((v) => clamp(v * sh, 0, 1)), (j * N + i) * 3);
   }
@@ -576,6 +771,7 @@ export function w3dRoute(w, dur) {
   let pts;
   let orbit = null;
   let objs = w.objects;
+  const streets = (st === 'promenade' || st === 'rase') && Boolean(w.city);  // en ville : on suit les rues
   if (st === 'orbite') {
     const ctr = pois[0] || { x: 0, z: 0, y: w3dHeight(w, 0, 0) };
     const R = (60 + rnd() * 40) * sc * c.camera.height;
@@ -589,9 +785,10 @@ export function w3dRoute(w, dur) {
     const a0 = rnd() * Math.PI * 2;
     const R0 = w.L * (st === 'promenade' ? 0.16 : 0.36);
     let cur = { x: Math.cos(a0) * R0, z: Math.sin(a0) * R0 };
+    if (streets) cur = snapRoad(w, cur);
     if (st === 'promenade') {  // à pied : on part d'un endroit sec près du premier lieu
       const p0 = pois.find((p) => p.name !== 'sommet') || pois[0] || { x: 0, z: 0 };
-      for (let t = 0; t < 60; t++) { const a = rnd() * Math.PI * 2, d = (20 + rnd() * 40) * sc; const x = p0.x + Math.cos(a) * d, z = p0.z + Math.sin(a) * d; if (dry(w, x, z, 0.5) && inside(w, x, z, 0.1) && w3dSlope(w, x, z) < 0.5) { cur = { x, z }; break; } }
+      for (let t = 0; t < 60; t++) { const a = rnd() * Math.PI * 2, d = (20 + rnd() * 40) * sc; const x = p0.x + Math.cos(a) * d, z = p0.z + Math.sin(a) * d; if (dry(w, x, z, 0.5) && inside(w, x, z, 0.1) && w3dSlope(w, x, z) < 0.5) { cur = snapRoad(w, { x, z }); break; } }
     }
     const want = S.speed * dur * 1.15;
     const todo = pois.filter((p) => st !== 'promenade' || dry(w, p.x, p.z, 0));
@@ -606,6 +803,7 @@ export function w3dRoute(w, dur) {
       const side = (st === 'promenade' ? 9 : st === 'rase' ? 22 : 40) * sc;
       const ang = Math.atan2(p.z - cur.z, p.x - cur.x) + (rnd() < 0.5 ? 1 : -1) * Math.PI * 0.35;
       cur = { x: clamp(p.x - Math.cos(ang) * side, -w.L * 0.45, w.L * 0.45), z: clamp(p.z - Math.sin(ang) * side, -w.L * 0.45, w.L * 0.45) };
+      if (streets) cur = snapRoad(w, cur);
       way.push(cur);
       len += d;
     }
@@ -613,7 +811,7 @@ export function w3dRoute(w, dur) {
       const a = rnd() * Math.PI * 2, d = (st === 'promenade' ? 30 : 110) * sc;
       const nx = clamp(cur.x + Math.cos(a) * d, -w.L * 0.42, w.L * 0.42), nz = clamp(cur.z + Math.sin(a) * d, -w.L * 0.42, w.L * 0.42);
       if (st === 'promenade' && !dry(w, nx, nz, 0.5)) { len += d * 0.2; continue; }
-      cur = { x: nx, z: nz }; way.push(cur); len += Math.max(1, Math.hypot(d, 0));
+      cur = streets ? snapRoad(w, { x: nx, z: nz }) : { x: nx, z: nz }; way.push(cur); len += Math.max(1, Math.hypot(d, 0));
     }
     // A* entre chaque étape : le terrain décide (pentes, eau, bâtiments)
     const M = 97;
@@ -626,23 +824,35 @@ export function w3dRoute(w, dur) {
     for (let k = 0; k < M * M; k++) {
       const p = at(k);
       hcache[k] = w3dHeight(w, p.x, p.z);
-      if (st === 'promenade' && !freeFrom(w, p.x, p.z, 1.5)) block[k] = 1;
+      // en ville, à pied : sur la chaussée (le trottoir est trop près des façades une fois le chemin lissé) ou dans un parc
+      if (streets && w3dInCity(w, p.x, p.z, 1)) { if (!w3dOnRoad(w, p.x, p.z, -w.city.walk - w.city.road * 0.12) && !inPark(w, p.x, p.z)) block[k] = 1; }
+      else if (st === 'promenade' && !freeFrom(w, p.x, p.z, 1.5)) block[k] = 1;
     }
+    let goal = -1;  // l'arrivée elle-même peut tomber sur une case bloquée (arrondi de la grille)
     const cost = (a, b) => {
-      if (block[b]) return Infinity;
+      if (block[b] && b !== goal) return Infinity;
       const dh = Math.abs(hcache[b] - hcache[a]) / cell;
       const wet = hcache[b] < w.water + 0.5 ? 1 : 0;
       return 1 + dh * S.slope + wet * S.water + ((hcache[b] - w.water) / Math.max(1, hmax - w.water)) * S.high;
     };
     pts = [];
     for (let k = 0; k < way.length - 1; k++) {
-      const seg = astar(M, cellOf(way[k]), cellOf(way[k + 1]), cost).map(at);
-      if (!seg.length) { pts.push(way[k], way[k + 1]); continue; }
-      pts.push(...(k ? seg.slice(1) : seg));
+      goal = cellOf(way[k + 1]);
+      const seg = astar(M, cellOf(way[k]), goal, cost).map(at);
+      if (!seg.length) {
+        // pas de passage : à pied, on saute cette étape (jamais en ligne droite à travers les murs)
+        const walled = st === 'promenade' || streets;
+        if (walled && k + 2 < way.length) { way.splice(k + 1, 1); k--; continue; }
+        if (!walled || !pts.length) pts.push(way[k], way[k + 1]);
+        continue;
+      }
+      pts.push(...(pts.length ? seg.slice(1) : seg));
     }
+    if (pts.length < 2) pts = [way[0], way[1] || { x: way[0].x + 1, z: way[0].z }];
     // simplifie (retire les petits zigzags de la grille) puis lisse
     const simp = [pts[0]];
-    for (let k = 1; k < pts.length - 1; k++) if (k % 3 === 0) simp.push(pts[k]);
+    // en ville on garde tous les points : couper les virages = traverser un immeuble
+    for (let k = 1; k < pts.length - 1; k++) if (streets || k % 3 === 0) simp.push(pts[k]);
     simp.push(pts[pts.length - 1]);
     pts = simp;
     for (let it = 0; it < 4; it++) pts = chaikin(pts);
@@ -691,9 +901,10 @@ export function w3dRoute(w, dur) {
   const tkey = (x, z) => `${Math.floor(x / 6)},${Math.floor(z / 6)}`;
   for (const o of objs) {
     const ht = o.k === 'arbre' ? 12 * o.s : o.k === 'chateau' ? 37 * o.s : o.k === 'cachot' ? 11 * o.s : o.k === 'ruines' ? 9 * o.s : o.k === 'statue' ? 9 * o.s
-      : o.k === 'chaine' ? o.h + 1 : o.k === 'lanterne' ? 3 * o.s : o.k === 'cristal' ? 5 * o.s : 0;
+      : o.k === 'chaine' ? o.h + 1 : o.k === 'lanterne' ? 3.4 * o.s : o.k === 'cristal' ? 5 * o.s : o.k === 'immeuble' ? o.h + 3 * o.s : o.k === 'coeur' ? 8 * o.s
+      : o.k === 'parasol' ? 3 * o.s : 0;
     if (!ht) continue;
-    const span = o.k === 'chateau' ? Math.ceil((29 * o.s) / 6) : o.k === 'chaine' ? 0 : 1;
+    const span = o.k === 'chateau' ? Math.ceil((29 * o.s) / 6) : o.k === 'immeuble' ? Math.ceil(Math.max(o.w, o.d) / 12) + 1 : o.k === 'chaine' ? 0 : 1;
     for (let dz = -span; dz <= span; dz++) for (let dx = -span; dx <= span; dx++) {
       const k = `${Math.floor(o.x / 6) + dx},${Math.floor(o.z / 6) + dz}`;
       tops.set(k, Math.max(tops.get(k) || -Infinity, o.y + ht));
@@ -705,8 +916,15 @@ export function w3dRoute(w, dur) {
     if (st !== 'promenade') {
       const r = st === 'rase' ? 6 * sc : 14 * sc;
       for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) g = Math.max(g, w.water, w3dHeight(w, p.x + dx, p.z + dz));
-      const t = tops.get(tkey(p.x, p.z));
+      const t = streets && w3dInCity(w, p.x, p.z, 2) ? null : tops.get(tkey(p.x, p.z));  // dans la rue : entre les immeubles, pas au-dessus
       if (t != null) g = Math.max(g, t + 2 * sc - (st === 'rase' ? clearOf * 0.9 : clearOf * 0.5));
+      if (st === 'drone' && w.city) {  // le drone survole la ville d'assez haut : la ligne des toits, pas un toit plein cadre
+        for (let q = 0; q < 17; q++) {  // le point + deux anneaux : jamais le long d'une façade
+          const a = (q * Math.PI) / 4, d = q ? (q > 8 ? 2 * r : r) : 0;
+          const tt = tops.get(tkey(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d));
+          if (tt != null) g = Math.max(g, tt + (q > 8 ? 8 : 22) * sc - clearOf * 0.55);
+        }
+      }
     }
     return g;
   });
@@ -760,11 +978,13 @@ export function w3dRoute(w, dur) {
       ty = Math.max(w.water, w3dHeight(w, tx, tz)) + (st === 'promenade' ? 1.4 : st === 'rase' ? 3 * sc : 0);
       let best = null, bw = 0;
       for (const q of pois) {
+        if (streets && q.name === 'ville') continue;  // dans la rue, on ne lève pas les yeux vers le haut de la tour
         const d = Math.hypot(q.x - x, q.z - z);
         const a = q.w * (1 - smooth(S.attract * 0.3 * sc, S.attract * sc, d)) * smooth(3 * sc, 14 * sc, d);  // pas quand on est dessus
         if (a > bw) { bw = a; best = q; }
       }
-      if (best) { const m = clamp(bw * 0.55, 0, 0.7); tx = lerp(tx, best.x, m); ty = lerp(ty, best.y, m); tz = lerp(tz, best.z, m); }
+      if (best) { const m = clamp(bw * 0.55, 0, streets ? 0.3 : 0.7); tx = lerp(tx, best.x, m); ty = lerp(ty, best.y, m); tz = lerp(tz, best.z, m); }
+      if (streets && w3dInCity(w, x, z)) ty = Math.min(ty, y + 2 * sc);
     }
     ty -= crane * 0.6;  // pendant la grue on regarde vers le bas
     // jamais le nez au sol : l'horizon reste dans l'image (plus penché seulement pendant la grue)

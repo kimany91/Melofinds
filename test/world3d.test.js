@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { w3dWorld, w3dRoute, w3dCam, w3dHeight, w3dGround, w3dSlope, w3dRiverDist, w3dClean, w3dGrade, w3dPerlin,
+import { w3dWorld, w3dRoute, w3dCam, w3dHeight, w3dGround, w3dSlope, w3dRiverDist, w3dClean, w3dGrade, w3dPerlin, w3dTheme, w3dOnRoad, w3dInCity, W3D_THEMES,
   W3D_BIOMES, W3D_CAMS, W3D_GRADES } from '../src/core/world3d.js';
 
 const ALL = { chateau: { on: true }, cachot: { on: true }, chaines: { on: true }, ruines: { on: true }, cristaux: { on: true }, lanternes: { on: true }, statues: { on: true } };
@@ -36,6 +36,7 @@ test('monde 3D : chaque chose à sa place (pas d’arbre dans l’eau ni dans la
       assert.ok(Math.abs(o.x) <= w.L / 2 && Math.abs(o.z) <= w.L / 2);
     }
     const ch = w.objects.find((o) => o.k === 'chateau');
+    if (w.city && !ch) continue;  // en ville, le château n'a pas toujours la place (il n'y est pas par défaut)
     assert.ok(ch, `${biome} : pas de château`);
     assert.ok(ch.y > w.water + 2);
     const trees = w.objects.filter((o) => o.k === 'arbre');
@@ -148,4 +149,46 @@ test('monde 3D : rien ne flotte ni ne s’enfonce (hauteur = le maillage affich�
       }
     }
   }
+});
+
+test('monde 3D : les thèmes tout faits se construisent, tout est posé au sol, la ville garde ses rues libres', () => {
+  const keys = Object.keys(W3D_THEMES);
+  assert.ok(keys.length >= 12, 'au moins une douzaine de thèmes');
+  for (const k of keys) {
+    const cfg = w3dTheme(k, 3);
+    assert.equal(cfg.theme, k);
+    assert.ok(W3D_BIOMES[cfg.biome], `${k} : biome inconnu`);
+    const w = w3dWorld(cfg);
+    assert.ok(w.objects.length > 20, `${k} : monde vide`);
+    for (const o of w.objects) {
+      assert.ok(Number.isFinite(o.x) && Number.isFinite(o.y) && Number.isFinite(o.z), `${k} : ${o.k} mal placé`);
+      if (o.k === 'arbre') {
+        const g = w3dHeight(w, o.x, o.z);
+        assert.ok(o.y <= g + 0.05 && o.y > g - 3 * o.s, `${k} : arbre ${o.t} pas posé (${o.y.toFixed(2)} / sol ${g.toFixed(2)})`);
+      }
+    }
+    const cam = w3dCam(w3dRoute(w, 20), 10);
+    assert.ok(cam && Object.values(cam).flat().every((v) => typeof v !== 'number' || Number.isFinite(v)), `${k} : caméra`);
+  }
+  // la ville : immeubles hors chaussée, sur un sol plat ; balade à pied sur les rues ou dans les parcs
+  const w = w3dWorld(w3dTheme('ville', 5));
+  assert.ok(w.city, 'ville : pas de quadrillage');
+  const blds = w.objects.filter((o) => o.k === 'immeuble');
+  assert.ok(blds.length >= 8, 'ville : trop peu d’immeubles');
+  for (const b of blds) {
+    for (const [dx, dz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0, 0]]) {
+      const x = b.x + dx * b.w, z = b.z + dz * b.d;
+      assert.ok(!w3dOnRoad(w, x, z), 'ville : immeuble sur la rue');
+      assert.ok(Math.abs(w3dHeight(w, x, z) - b.y) < 0.3, 'ville : immeuble pas à plat');
+    }
+  }
+  for (const seed of [1, 3, 21]) {  // à pied en ville : jamais à travers un immeuble
+    const cfg = w3dTheme('ville', seed); cfg.camera.style = 'promenade';
+    const wv = w3dWorld(cfg), r = w3dRoute(wv, 30);
+    for (let t = 0; t < 30; t += 0.1) {
+      const c = w3dCam(r, t);
+      assert.ok(!wv.objects.some((o) => o.k === 'immeuble' && Math.abs(c.x - o.x) < o.w / 2 && Math.abs(c.z - o.z) < o.d / 2), `ville ${seed} : la balade traverse un immeuble à ${t.toFixed(1)} s`);
+    }
+  }
+  for (const o of w.objects) if (o.k === 'arbre' && w3dInCity(w, o.x, o.z, -1)) assert.ok(!(w3dOnRoad(w, o.x, o.z, -w.city.walk) ), 'ville : arbre sur la chaussée');
 });

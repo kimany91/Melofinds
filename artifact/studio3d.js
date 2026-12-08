@@ -14,6 +14,15 @@ const W3_SKY = {
   orage: { top: 0x1d2027, hor: 0x454a54, sun: 0xb8c4d8, el: 0.6, sunI: 0.8, hemi: 0.7, gnd: 0x24262b, fog: 0.55, stars: 0, cl: 0.95, clc: 0x6b7282, cls: 0x1c1f26 },
 };
 
+// ambiances : nombre (à densité 50 %), couleurs, taille (m), vitesse (m/s), balancement, additif (qui brille)
+const W3_AMB = {
+  petales: { n: 900, col: [0xf7a8c4, 0xffc4d8, 0xf08aa8, 0xfff0f4], size: 0.28, vel: [0.6, -0.9, 0.3], sway: 1.2 },
+  lucioles: { n: 420, col: [0xd8ff7a, 0xa8ffde, 0xfff2a0], size: 0.2, vel: [0, 0.06, 0], sway: 0.9, add: true, blink: true, glow: true, hgt: 16 },
+  neige: { n: 2200, col: [0xffffff, 0xeef4ff], size: 0.14, vel: [0.25, -1.3, 0.1], sway: 0.6 },
+  pluie: { n: 3200, col: [0xb4c2d2], size: 0.55, vel: [0.4, -17, 0.2], sway: 0, streak: true },
+  braises: { n: 650, col: [0xff7a2a, 0xffb040, 0xff5a1a], size: 0.15, vel: [0.15, 1.7, 0.05], sway: 0.9, add: true, blink: true, glow: true },
+  feuilles: { n: 420, col: [0xc8742a, 0xa8562a, 0x8a9a3a, 0xd09a3a], size: 0.3, vel: [0.9, -1.2, 0.3], sway: 1.6 },
+};
 // --- les modèles : géométries procédurales fusionnées, couleurs par sommet (ombrage d'occlusion,
 // écorce, mousse, neige), normales lissées là où il faut. Rien n'est chargé : tout est calculé ici.
 const w3Hex = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
@@ -71,7 +80,7 @@ function w3Merge(T, parts) {
     ng.computeVertexNormals();
     if (o.smooth) w3Smooth(ng);
     n += ng.attributes.position.count;
-    return [ng, color, o.mason ? 1 : 0];
+    return [ng, color, o.mason === true ? 1 : Number(o.mason) || 0];
   });
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), mas = new Float32Array(n);
   let anyMas = false;
@@ -79,7 +88,7 @@ function w3Merge(T, parts) {
   let o = 0;
   for (const [g, color, ms] of geos) {
     const p = g.attributes.position, q = g.attributes.normal;
-    if (ms) { mas.fill(1, o, o + p.count); anyMas = true; }
+    if (ms) { mas.fill(ms, o, o + p.count); anyMas = true; }
     if (typeof color !== 'function') c.set(color);
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i), nx = q.getX(i), ny = q.getY(i), nz = q.getZ(i);
@@ -267,6 +276,30 @@ function w3TreeGeo(T, type, v = 0, biome = '') {
         parts.push([ribbed(w3At(new T.SphereGeometry(0.34, 16, 4, 0, Math.PI * 2, 0, Math.PI / 2), x, y + hh, 0)), col, { smooth: true }]);
         parts.push([w3At(new T.SphereGeometry(0.36, 12, 6), x * 0.95, y + 0.1, 0), col, { smooth: true }]);
       }
+      break;
+    }
+    case 'feerique': {  // tronc tordu, couronne violette et bleue qui luit, petits fruits de lumière
+      trunk(0.62, 0.26, 4.4, 0x3b2c3c, 0.7);
+      const blobs = [[0, 6.4, 0, 2.2], ...ring(6, 2.6, 5.6, 1.5, 0.6), ...ring(3, 1.4, 7.6, 1.3, 0.7)];
+      limbsTo(blobs.slice(1, 7), 3.2, 0x3b2c3c, 0.2);
+      crown(blobs, [0x5e4ad0, 0x8a55e0, 0x3f7fd8], 0.8, 0.3);
+      for (let k = 0; k < 10; k++) { const [x, y, z, r] = blobs[1 + (k % 6)]; const a = rnd() * Math.PI * 2; parts.push([w3At(new T.SphereGeometry(0.16, 6, 4), x + Math.cos(a) * r * 0.85, y - r * 0.55, z + Math.sin(a) * r * 0.85), 0x9ff6ff]); }
+      break;
+    }
+    case 'coeur': {  // taillé en cœur, sur un tronc fin, dans un bac
+      parts.push([w3At(new T.BoxGeometry(1.4, 0.9, 1.4), 0, 0.3, 0), w3Stone(0x8a7b6c, v, 1)]);
+      trunk(0.16, 0.12, 2.4, 0x5b4130, 0.05);
+      const leaf = [0xc8324e, 0xdc4a66, 0xe9748c].map(w3Hex);
+      const lc = w3Leaf(leaf, 2.2, 5.6, v + 2, 0, [0, 4, 0], 2.2);
+      for (const sx of [-1, 1]) { const g = w3Bump(new I(1.15, 2), 0.12, 2.2, sx + v); g.scale(1, 1, 0.62); g.translate(sx * 0.78, 4.35, 0); parts.push([g, lc, { smooth: true }]); }
+      const cn = new K(1.62, 2.3, 18, 3);
+      cn.rotateX(Math.PI); w3Bump(cn, 0.06, 2.4, 7); cn.scale(1, 1, 0.62); cn.translate(0, 3.0, 0);
+      parts.push([cn, lc, { smooth: true }]);
+      break;
+    }
+    case 'buisson': {
+      const blobs = [[0, 0.75, 0, 1.15], ...ring(4, 0.95, 0.55, 0.85, 0.6)];
+      crown(blobs, [0x335f27, 0x3f6f2e, 0x4c7f38], 0.85, 0.3);
       break;
     }
     default: {  // chêne
@@ -546,6 +579,87 @@ function w3Statue(T, v) {
   }
   return w3Merge(T, parts);
 }
+function w3Mushroom(T, v) {
+  const caps = [[0xc8231f, 0xb81a17], [0x8a5a36, 0x74492a], [0x7b4ae0, 0x34c8e6]][v];
+  const parts = [[w3At(new T.CylinderGeometry(0.11, 0.16, 1.1, 10), 0, 0.3, 0), (x, y) => [0.93, 0.9, 0.84].map((c) => c * (0.7 + 0.3 * w3C01(y)))]];
+  const cap = new T.SphereGeometry(0.55, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  cap.scale(1, 0.62, 1); cap.translate(0, 0.82, 0);
+  parts.push([cap, (x, y, z) => { const t = w3C01((Math.hypot(x, z)) / 0.55); return w3Mix(w3Hex(caps[0]), w3Hex(caps[1]), t).map((c) => c * (0.8 + 0.3 * w3N3(x * 9, y * 9, z * 9, v))); }, { smooth: true }]);
+  parts.push([w3At(new T.CylinderGeometry(0.54, 0.54, 0.04, 16), 0, 0.81, 0), v === 2 ? 0x9ff0ff : 0xe8dcc8]);
+  if (v !== 1) for (let k = 0; k < 7; k++) { const a = k * 2.4, r = 0.18 + (k % 3) * 0.1; const y = 0.82 + 0.34 * Math.sqrt(Math.max(0, 1 - (r / 0.55) ** 2)); parts.push([w3At(new T.SphereGeometry(0.06, 6, 3), Math.cos(a) * r, y, Math.sin(a) * r, 0, 0, 0, 1, 0.4, 1), v === 2 ? 0xd9fbff : 0xfaf6ee]); }
+  return w3Merge(T, parts);
+}
+function w3Parasol(T, v) {
+  const col = [0xd8342c, 0x2f6fd0, 0xf2b631, 0x22a39b][Math.min(3, Math.floor(v * 4))];
+  const cn = new T.ConeGeometry(1.7, 0.6, 12, 1);
+  cn.translate(0, 2.45, 0);
+  const parts = [[w3At(new T.CylinderGeometry(0.04, 0.05, 2.9, 6), 0, 1.0, 0), 0xe8e4dc],
+    [cn, (x, y, z) => ((Math.round((Math.atan2(z, x) / (Math.PI * 2)) * 12 + 12.5) % 2) ? w3Hex(col) : [0.96, 0.95, 0.92])],
+    [w3At(new T.BoxGeometry(0.9, 0.03, 1.8), 1.4, 0.02, 0.4, 0, 0.2), w3Hex(col).map((c) => Math.min(1, c * 0.8 + 0.2))]];
+  // transat : pieds, toile inclinée
+  const chair = (x) => {
+    for (const [dx, dz] of [[-0.3, -0.7], [0.3, -0.7], [-0.3, 0.7], [0.3, 0.7]]) parts.push([w3At(new T.CylinderGeometry(0.025, 0.025, 0.35, 4), x + dx, 0.12, dz), 0xdedbd2]);
+    parts.push([w3At(new T.BoxGeometry(0.62, 0.04, 1.0), x, 0.33, 0.2), 0xf1eee6]);
+    parts.push([w3At(new T.BoxGeometry(0.62, 0.04, 0.75), x, 0.6, -0.55, -0.75), 0xf1eee6]);
+  };
+  chair(-1.2);
+  return w3Merge(T, parts);
+}
+function w3HeartArch(T, v) {
+  const pts = [];
+  for (let k = 0; k < 64; k++) {
+    const t = (k / 64) * Math.PI * 2;
+    pts.push(new T.Vector3(16 * Math.sin(t) ** 3 * 0.2, (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * 0.2 + 3.75, 0));
+  }
+  const curve = new T.CatmullRomCurve3(pts, true);
+  const parts = [[new T.TubeGeometry(curve, 96, 0.26, 7, true), 0x3d6e2c, { smooth: true }]];
+  const rnd = w3dRng(31 + Math.floor(v * 100));
+  for (let k = 0; k < 46; k++) {  // roses le long de l'arche
+    const p = curve.getPoint(k / 46);
+    const g = w3Bump(new T.IcosahedronGeometry(0.24 + rnd() * 0.1, 1), 0.25, 8, k);
+    g.translate(p.x + (rnd() - 0.5) * 0.2, p.y + (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.35);
+    parts.push([g, [0xd6204a, 0xf05a7e, 0xffb3c6, 0xc0123a][k % 4], { smooth: true }]);
+  }
+  parts.push([w3At(new T.BoxGeometry(2.2, 1.2, 1.3), 0, 0.1, 0), w3Stone(0xbdb3a6, 3, 1)]);
+  return w3Merge(T, parts);
+}
+// la ville : tous les immeubles en une géométrie (fenêtres dessinées au pixel), plus les trottoirs
+function w3City(T, w, list) {
+  const C = w.city, parts = [];
+  const pal = { tour: [0x3e5868, 0x4b6676, 0x31495a, 0x5d7482], immeuble: [0xa39787, 0x8f5d4a, 0xbbb1a2, 0x737980, 0x9a7b62], maison: [0xd9ccb6, 0xcaa58c, 0xe4d8c4] };
+  const B = (wd, h, d, x, y, z, c, mode = 0) => parts.push([w3At(new T.BoxGeometry(wd, h, d), x, y, z), typeof c === 'number' ? c : c, { mason: mode }]);
+  for (const o of list) {
+    const cs = pal[o.t], c = cs[Math.floor(o.v * cs.length) % cs.length];
+    const y0 = o.y - 2;
+    if (o.t === 'tour') {
+      B(o.w, o.h + 2, o.d, o.x, y0 + (o.h + 2) / 2, o.z, c, 3);
+      B(o.w + 0.5, 4.6, o.d + 0.5, o.x, o.y + 2.3, o.z, 0x2a2d31, 4);
+      const k = 0.72, ch = Math.max(3, o.h * 0.08);
+      B(o.w * k, ch, o.d * k, o.x, o.y + o.h + ch / 2, o.z, 0x9aa3a8, 2);
+      parts.push([w3At(new T.CylinderGeometry(0.15, 0.25, o.h * 0.12, 5), o.x, o.y + o.h + ch + o.h * 0.06, o.z), 0x8c8f93]);
+    } else if (o.t === 'immeuble') {
+      B(o.w, o.h + 2, o.d, o.x, y0 + (o.h + 2) / 2, o.z, c, 2);
+      B(o.w + 0.4, 4.6, o.d + 0.4, o.x, o.y + 2.3, o.z, 0x3a3631, 4);
+      for (const [dx, dz, ww, dd] of [[0, o.d / 2 - 0.2, o.w, 0.4], [0, -o.d / 2 + 0.2, o.w, 0.4], [o.w / 2 - 0.2, 0, 0.4, o.d], [-o.w / 2 + 0.2, 0, 0.4, o.d]]) B(ww, 1.1, dd, o.x + dx, o.y + o.h + 0.55, o.z + dz, 0x8a8580);
+      B(o.w * 0.3, 2.2, o.d * 0.25, o.x - o.w * 0.18, o.y + o.h + 1.1, o.z + o.d * 0.15, 0x9c9893);
+      parts.push([w3At(new T.CylinderGeometry(1.1, 1.1, 2.4, 10), o.x + o.w * 0.25, o.y + o.h + 1.6, o.z - o.d * 0.2), 0x6f5a48]);
+    } else {
+      B(o.w, o.h + 2, o.d, o.x, y0 + (o.h + 2) / 2, o.z, c, 2);
+      const r2 = new T.CylinderGeometry(0.01, 1, 1, 4, 1);
+      r2.rotateY(Math.PI / 4); r2.scale(o.w * 0.74, Math.min(o.w, o.d) * 0.45, o.d * 0.74); r2.translate(o.x, o.y + o.h + Math.min(o.w, o.d) * 0.225, o.z);
+      parts.push([r2, o.v < 0.5 ? 0x7a3a2e : 0x4c4f55]);
+    }
+  }
+  // trottoirs : un bloc de pavés par îlot (un anneau autour des parcs)
+  const top = 0.2, inner = C.B - C.road;
+  for (let i = 0; i < C.n; i++) for (let j = 0; j < C.n; j++) {
+    const bx = C.x0 + (i + 0.5) * C.B, bz = C.z0 + (j + 0.5) * C.B;
+    if (C.parks.has(`${i},${j}`)) {
+      for (const [dx, dz, ww, dd] of [[0, inner / 2 - C.walk / 2, inner, C.walk], [0, -inner / 2 + C.walk / 2, inner, C.walk], [inner / 2 - C.walk / 2, 0, C.walk, inner], [-inner / 2 + C.walk / 2, 0, C.walk, inner]]) B(ww, 0.6, dd, bx + dx, C.y + top - 0.3, bz + dz, 0xa9a59e);
+    } else B(inner, 0.6, inner, bx, C.y + top - 0.3, bz, 0xa9a59e);
+  }
+  return w3Merge(T, parts);
+}
 function w3Lantern(T) {
   return w3Merge(T, [[w3At(new T.CylinderGeometry(0.28, 0.36, 0.5, 8), 0, 0.05, 0), w3Stone(0x6a645c, 1, 1)], [w3At(new T.CylinderGeometry(0.08, 0.1, 3.2, 6), 0, 1.7, 0), 0x2a2622],
     [w3Limb(T, [0, 3.1, 0], [0.75, 3.2, 0], 0.05, 0.04, 4), 0x2a2622], [w3At(new T.CylinderGeometry(0.008, 0.008, 0.3, 3), 0.75, 3.05, 0), 0x2a2622],
@@ -577,8 +691,25 @@ function w3Fx(mat, fx, U, glow) {
     if (ud.mason) {
       sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', 'vW3P = (modelMatrix * vec4(transformed, 1.0)).xyz; vW3N = normalize(mat3(modelMatrix) * objectNormal); vW3M = aMason;\n#include <project_vertex>');
       // joints entre les pierres (projection selon la face), chaque pierre d'une teinte un peu différente
-      sh.fragmentShader = `varying vec3 vW3P; varying vec3 vW3N; varying float vW3M;\n${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
-        if (vW3M > 0.5) {
+      sh.uniforms.uNight = U.uNight; sh.uniforms.uWinDay = U.uWinDay; sh.uniforms.uCityY = U.uCityY;
+      sh.fragmentShader = `uniform float uNight, uCityY; uniform vec3 uWinDay; varying vec3 vW3P; varying vec3 vW3N; varying float vW3M;\n${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
+        float w3lit = 0.0;
+        if (vW3M > 1.5) {  // façades : fenêtres (2), verre (3), vitrines du rez-de-chaussée (4) ; allumées au hasard la nuit
+          vec3 an = abs(normalize(vW3N));
+          if (an.y < 0.5) {
+            float u = an.x > an.z ? vW3P.z : vW3P.x;
+            float y = vW3P.y - uCityY;
+            vec2 cell = vec2(floor(u / 2.8), floor(y / 3.3));
+            vec2 f = vec2(fract(u / 2.8), fract(y / 3.3));
+            float win = vW3M > 3.5 ? step(0.05, f.x) * step(f.x, 0.95) * step(0.6, y) * step(y, 3.7)
+              : vW3M > 2.5 ? step(0.04, f.x) * step(f.x, 0.96) * step(0.12, f.y) * step(f.y, 0.9)
+              : step(0.24, f.x) * step(f.x, 0.76) * step(0.28, f.y) * step(f.y, 0.84);
+            win *= step(4.8, y) + step(3.5, vW3M);
+            float id = fract(sin(dot(cell + floor(vW3P.xz / 40.0) * 13.0 + (an.x > an.z ? 7.0 : 0.0), vec2(12.9898, 78.233))) * 43758.5453);
+            diffuseColor.rgb = mix(diffuseColor.rgb, uWinDay * (0.7 + 0.6 * id), win * 0.92);
+            w3lit = win * (vW3M > 3.5 ? uNight : step(1.0 - uNight * 0.55, id) * (0.55 + 0.45 * fract(id * 7.31)));
+          }
+        } else if (vW3M > 0.5) {
           vec3 an = abs(normalize(vW3N));
           vec2 q = an.y > max(an.x, an.z) ? vW3P.xz * vec2(1.0, 2.0) : (an.x > an.z ? vW3P.zy : vW3P.xy);
           float row = floor(q.y / 0.78);
@@ -589,9 +720,11 @@ function w3Fx(mat, fx, U, glow) {
           diffuseColor.rgb *= mix(0.52, 0.86 + 0.26 * id, m);
         }`);
     }
+    if (ud.mason) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance += vec3(1.0, 0.62, 0.3) * w3lit * 0.85;`);
     // lueur : l'élément brille de sa propre couleur, plus fort sur les kicks
     if (fx === 'lueur' || glow) sh.fragmentShader = `uniform float uKick;\n${sh.fragmentShader}`.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      ${ud.glowMask ? 'totalEmissiveRadiance *= smoothstep(0.35, 0.6, vColor.r);' : ''}
+      ${ud.glowMask ? 'totalEmissiveRadiance *= smoothstep(0.18, 0.45, max(vColor.r, max(vColor.g, vColor.b)));' : ''}
       totalEmissiveRadiance *= 1.0 + uKick * 1.6;
       ${fx === 'lueur' ? 'totalEmissiveRadiance += diffuseColor.rgb * (0.3 + uKick * 0.8);' : ''}`);
   };
@@ -664,12 +797,13 @@ class W3Scene {
   constructor(canvas, opts = {}) {
     this.canvas = canvas;
     this.opts = opts;
-    this.U = { uT: { value: 0 }, uKick: { value: 0 } };
+    this.U = { uT: { value: 0 }, uKick: { value: 0 }, uNight: { value: 0 }, uWinDay: { value: null }, uCityY: { value: 0 } };
     this.flash = 0;
   }
   async init() {
     const T = await w3Three();
     this.T = T;
+    this.U.uWinDay.value = new T.Color(0x24323d);
     const r = new T.WebGLRenderer({ canvas: this.canvas, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     r.setPixelRatio(1);
     r.shadowMap.enabled = true;
@@ -764,16 +898,41 @@ class W3Scene {
       sc.add(skirt);
       // eau (lac / mer) et rivière : vagues, reflet du ciel selon l'angle (Fresnel), éclat du soleil
       this.waterMat = new T.ShaderMaterial({ transparent: true, fog: true, side: T.DoubleSide,
-        uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, { uT: { value: 0 }, uDeep: { value: new T.Color(0x1d4f66) }, uTop: { value: new T.Color() }, uHor: { value: new T.Color() }, uSunC: { value: new T.Color() }, uSunD: { value: new T.Vector3(0, 1, 0) }, uSpec: { value: 1 } }]),
-        vertexShader: `uniform float uT; varying vec3 vW3P;
+        uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, { uT: { value: 0 }, uDeep: { value: new T.Color(0x1d4f66) }, uTop: { value: new T.Color() }, uHor: { value: new T.Color() }, uSunC: { value: new T.Color() }, uSunD: { value: new T.Vector3(0, 1, 0) }, uSpec: { value: 1 },
+          uMode: { value: cfg.biome === 'ciel' ? 1 : cfg.biome === 'volcan' ? 2 : 0 }, uCloudC: { value: new T.Color() }, uCloudS: { value: new T.Color() } }]),
+        // uMode : 0 eau, 1 mer de nuages (vue d'en haut), 2 lave
+        vertexShader: `uniform float uT, uMode; varying vec3 vW3P;
+${W3_NOISE_GLSL}
 #include <fog_pars_vertex>
-void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); wp.y += (sin(wp.x * 0.11 + uT * 1.2) + cos(wp.z * 0.09 + uT * 0.9)) * 0.1; vW3P = wp.xyz; vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
+void main(){ vec4 wp = modelMatrix * vec4(position, 1.0);
+  if (uMode > 0.5 && uMode < 1.5) wp.y += (w3vn(wp.xz * 0.02 + uT * 0.01) * 0.65 + w3vn(wp.xz * 0.055) * 0.35) * 9.0 - 3.0;
+  else wp.y += (sin(wp.x * 0.11 + uT * 1.2) + cos(wp.z * 0.09 + uT * 0.9)) * (uMode > 1.5 ? 0.04 : 0.1);
+  vW3P = wp.xyz; vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
 #include <fog_vertex>
 }`,
-        fragmentShader: `uniform float uT, uSpec; uniform vec3 uDeep, uTop, uHor, uSunC, uSunD; varying vec3 vW3P;
+        fragmentShader: `uniform float uT, uSpec, uMode; uniform vec3 uDeep, uTop, uHor, uSunC, uSunD, uCloudC, uCloudS; varying vec3 vW3P;
 #include <common>
 #include <fog_pars_fragment>
+${W3_NOISE_GLSL}
 void main(){
+  if (uMode > 1.5) {  // lave : croûte sombre qui craque sur un magma qui coule
+    vec2 q = vW3P.xz * 0.05 + vec2(uT * 0.03, uT * 0.017);
+    float n = w3vn(q * 3.0) * 0.5 + w3vn(q * 7.0 + uT * 0.05) * 0.3 + w3vn(q * 16.0) * 0.2;
+    float crust = smoothstep(0.48, 0.64, n);
+    vec3 hot = mix(vec3(1.0, 0.22, 0.02), vec3(1.0, 0.72, 0.18), w3vn(q * 5.0 - uT * 0.12));
+    gl_FragColor = vec4(mix(hot * (2.0 + sin(uT * 2.0 + n * 9.0) * 0.4), vec3(0.05, 0.035, 0.03), crust), 1.0);
+    #include <fog_fragment>
+    return;
+  }
+  if (uMode > 0.5) {  // mer de nuages : moutonnements éclairés par le soleil, ombrés en creux
+    vec2 q = vW3P.xz * 0.012 + vec2(uT * 0.004, uT * 0.002);
+    float n = w3vn(q) * 0.5 + w3vn(q * 2.3 + 3.0) * 0.28 + w3vn(q * 5.1 + 7.0) * 0.14 + w3vn(q * 11.0) * 0.08;
+    vec3 col = mix(uCloudS, uCloudC, smoothstep(0.25, 0.75, n));
+    col += uSunC * 0.18 * smoothstep(0.55, 0.9, n);
+    gl_FragColor = vec4(col, 1.0);
+    #include <fog_fragment>
+    return;
+  }
   vec2 p = vW3P.xz; vec2 g = vec2(0.0);
   vec2 d1 = vec2(0.8, 0.6), d2 = vec2(-0.5, 0.86), d3 = vec2(0.2, -0.98), d4 = vec2(-0.9, -0.3);
   g += d1 * cos(dot(d1, p) * 0.35 + uT * 1.4) * 0.35 * 0.09;
@@ -814,7 +973,7 @@ void main(){
       }
       // montagnes à l'horizon (perspective aérienne) : le monde ne s'arrête pas sur un bord plat
       this.far = null;
-      const farAmp = { montagnes: 0.27, neige: 0.27, canyon: 0.14, collines: 0.15, plaine: 0.1, desert: 0.06 }[cfg.biome];
+      const farAmp = { montagnes: 0.27, neige: 0.27, canyon: 0.14, collines: 0.15, plaine: 0.1, desert: 0.06, plage: 0.07, foret: 0.17, feerique: 0.2, ville: 0.1, ciel: 0.42, volcan: 0.3 }[cfg.biome];
       if (farAmp) {
         const nzf = w3dPerlin(cfg.seed + 909), SA = 220, SR = 6, R0 = w.L * 0.95, R1 = w.L * 3, base = Math.min(...w.H) - 3;
         const fp = new Float32Array((SA + 1) * (SR + 1) * 3), fi = [];
@@ -835,6 +994,39 @@ void main(){
         sc.add(this.far);
       }
       this.addObjects(sc, this.route.objects);
+      // ambiance : particules autour de la caméra (pétales, lucioles, neige, pluie, braises, feuilles)
+      this.amb = null;
+      const A = W3_AMB[cfg.ambiance?.type];
+      if (A) {
+        const n = Math.round(A.n * (0.25 + cfg.ambiance.density * 1.5));
+        const box = new T.Vector3(70, A.hgt || 40, 70);
+        const ar = w3dRng(cfg.seed + 71), ap = new Float32Array(n * 3), ac = new Float32Array(n * 3), ah = new Float32Array(n);
+        const cc = A.col.map((c) => new T.Color(c));
+        for (let k = 0; k < n; k++) { ap.set([ar() * box.x, ar() * box.y, ar() * box.z], k * 3); const c = cc[Math.floor(ar() * cc.length)]; ac.set([c.r, c.g, c.b], k * 3); ah[k] = ar(); }
+        const ag = new T.BufferGeometry();
+        ag.setAttribute('position', new T.BufferAttribute(ap, 3));
+        ag.setAttribute('aCol', new T.BufferAttribute(ac, 3));
+        ag.setAttribute('aPh', new T.BufferAttribute(ah, 1));
+        this.amb = new T.Points(ag, new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: A.add ? T.AdditiveBlending : T.NormalBlending,
+          uniforms: { uT: this.U.uT, uScale: { value: 800 }, uSize: { value: A.size }, uBox: { value: box }, uVel: { value: new T.Vector3(...A.vel) }, uSway: { value: A.sway }, uBlink: { value: A.blink ? 1 : 0 }, uStreak: { value: A.streak ? 1 : 0 }, uGlow: { value: A.glow ? 1 : 0 } },
+          vertexShader: `uniform float uT, uScale, uSize, uSway, uBlink; uniform vec3 uBox, uVel; attribute vec3 aCol; attribute float aPh; varying vec3 vCol; varying float vA;
+void main(){
+  vec3 p = position + uVel * uT * (0.75 + 0.5 * aPh);
+  p.x += sin(uT * 0.9 + aPh * 6.28) * uSway; p.z += cos(uT * 0.7 + aPh * 4.0) * uSway * 0.7; p.y += sin(uT * 1.3 + aPh * 9.0) * uSway * 0.25;
+  vec3 rel = mod(p - cameraPosition + uBox * 0.5, uBox) - uBox * 0.5;
+  vec4 mv = viewMatrix * vec4(cameraPosition + rel, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = clamp(uSize * uScale / max(-mv.z, 0.5), 1.0, 64.0);
+  vCol = aCol;
+  vA = 1.0 - smoothstep(0.32, 0.5, max(abs(rel.x / uBox.x), max(abs(rel.y / uBox.y), abs(rel.z / uBox.z))));
+  if (uBlink > 0.5) vA *= 0.25 + 0.75 * (0.5 + 0.5 * sin(uT * 2.6 + aPh * 40.0));
+}`,
+          fragmentShader: `uniform float uStreak, uGlow; varying vec3 vCol; varying float vA;
+void main(){ vec2 c = gl_PointCoord - 0.5; float d = uStreak > 0.5 ? max(abs(c.x) * 9.0, abs(c.y) * 2.0) : length(c) * 2.0;
+  float a = smoothstep(1.0, uGlow > 0.5 ? 0.0 : 0.55, d) * vA; if (a < 0.01) discard; gl_FragColor = vec4(vCol * (1.0 + uGlow * 2.5), a * (uStreak > 0.5 ? 0.55 : 1.0)); }` }));
+        this.amb.frustumCulled = false;
+        sc.add(this.amb);
+      }
       // lumières, ciel
       this.hemi = new T.HemisphereLight(0xffffff, 0x444444, 1);
       this.sun = new T.DirectionalLight(0xffffff, 2);
@@ -896,6 +1088,10 @@ void main(){
       else if (o.k === 'fleur') { add(`tige:${o.fx}`, o); add(`fleur:${o.t}:${o.fx}`, o); } else if (o.k === 'herbe') add(`herbe:${vr(o)}`, o);
       else if (o.k === 'rocher') add(`rocher:${o.fx}:${vr(o)}`, o);
       else if (o.k === 'cristal' || o.k === 'lanterne') add(`${o.k}:${o.fx}`, o);
+      else if (o.k === 'immeuble') add(`ville:${o.fx}`, o);
+      else if (o.k === 'champignon') add(`champignon:${o.fx}:${biome === 'feerique' ? (o.v < 0.3 ? 0 : 2) : night && o.v > 0.7 ? 2 : o.v < 0.6 ? 0 : 1}`, o);
+      else if (o.k === 'parasol') add(`parasol:${o.fx}:${Math.min(3, Math.floor(o.v * 4))}`, o);
+      else if (o.k === 'coeur') add(`coeur:${o.fx}`, o);
       else if (o.k === 'chaine' || o.k === 'chaineciel') add(`maillon:${o.fx}`, o);
       else add(`solo:${o.k}`, o);
     }
@@ -922,7 +1118,8 @@ void main(){
       const [kind, a, b, c] = key.split(':');
       if (kind === 'arbre') {
         const wind = a === 'cactus' || a === 'mort' ? 0 : a === 'palmier' ? 0.0022 : 0.0035;
-        inst(w3TreeGeo(T, a, Number(c) || 0, biome), list, mat(b, a === 'palmier' ? { side: T.DoubleSide } : {}, null, { wind }), (o, m) => std(o, m), true,
+        const fe = a === 'feerique';
+        inst(w3TreeGeo(T, a, Number(c) || 0, biome), list, mat(b, a === 'palmier' ? { side: T.DoubleSide } : {}, fe ? 0x6a4cff : null, { wind, glowMask: fe }), (o, m) => std(o, m), true,
           (o) => col.setHSL(0.1 + (o.v - 0.5) * 0.05, 0.12, 0.78 + o.v * 0.3).convertSRGBToLinear().clone());
       } else if (kind === 'tige') inst(w3Stem(T), list, mat(a, { side: T.DoubleSide }, null, { wind: 0.05, windBase: 0 }), (o, m) => std(o, m, o.s, o.s * (o.t === 'tournesol' ? 1.9 : 1)), false);
       else if (kind === 'fleur') {
@@ -933,6 +1130,41 @@ void main(){
           (o) => col.setHSL(0.25 + (o.v - 0.5) * 0.06, 0.25 + o.v * 0.15, 0.62 + o.v * 0.18).convertSRGBToLinear().clone());
       } else if (kind === 'rocher') {
         inst(w3Rock(T, Number(b) || 0, biome), list, mat(a), (o, m) => onSlope(o, m, 1), true, (o) => col.setHSL(0.08, 0.04, 0.72 + o.v * 0.25).convertSRGBToLinear().clone());
+      } else if (kind === 'ville') {  // tous les immeubles et les trottoirs : une seule géométrie ; la chaussée a ses marquages
+        const geo = w3City(T, this.world, list);
+        const mm = new T.MeshLambertMaterial({ vertexColors: true });
+        mm.userData.mason = true;
+        const me = new T.Mesh(geo, w3Fx(mm, a, U));
+        me.castShadow = true; me.receiveShadow = true;
+        sc.add(me);
+        const C = this.world.city;
+        this.U.uCityY.value = C.y;
+        const span = C.n * C.B + C.road;
+        const road = new T.Mesh(new T.PlaneGeometry(span, span), new T.MeshLambertMaterial({ color: 0x2c2d30 }));
+        road.rotation.x = -Math.PI / 2;
+        road.position.set(C.x0 + (C.n * C.B) / 2, C.y + 0.05, C.z0 + (C.n * C.B) / 2);
+        road.receiveShadow = true;
+        road.material.onBeforeCompile = (sh) => {
+          sh.uniforms.uO = { value: new T.Vector2(C.x0, C.z0) }; sh.uniforms.uB = { value: C.B }; sh.uniforms.uR = { value: C.road };
+          sh.vertexShader = `varying vec3 vW3P;\n${sh.vertexShader}`.replace('#include <project_vertex>', 'vW3P = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>');
+          sh.fragmentShader = `uniform vec2 uO; uniform float uB, uR; varying vec3 vW3P;\n${W3_NOISE_GLSL}${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
+            vec2 m = mod(vW3P.xz - uO, uB); vec2 d = min(m, uB - m);
+            float onX = step(d.x, uR * 0.5), onZ = step(d.y, uR * 0.5);
+            float paint = (1.0 - onZ) * step(d.x, 0.13) * step(fract(vW3P.z / 6.0), 0.5) + (1.0 - onX) * step(d.y, 0.13) * step(fract(vW3P.x / 6.0), 0.5);
+            paint += onX * (1.0 - onZ) * step(uR * 0.5 + 0.6, d.y) * step(d.y, uR * 0.5 + 3.4) * step(0.5, fract(vW3P.x / 0.9));
+            paint += onZ * (1.0 - onX) * step(uR * 0.5 + 0.6, d.x) * step(d.x, uR * 0.5 + 3.4) * step(0.5, fract(vW3P.z / 0.9));
+            paint += (1.0 - onZ) * step(abs(d.x - uR * 0.5 + 0.5), 0.08) + (1.0 - onX) * step(abs(d.y - uR * 0.5 + 0.5), 0.08);
+            diffuseColor.rgb *= 0.8 + 0.4 * w3vn(vW3P.xz * 1.7) * w3vn(vW3P.xz * 0.2);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.79, 0.74), clamp(paint, 0.0, 1.0) * 0.85);`);
+        };
+        sc.add(road);
+      } else if (kind === 'champignon') {
+        const glow = b === '2' ? 0x8a6cff : null;
+        inst(w3Mushroom(T, Number(b) || 0), list, mat(a, {}, glow, { glowMask: Boolean(glow) }), (o, m) => { e.set(o.t || 0, o.r, 0); q.setFromEuler(e); m.compose(v.set(o.x, o.y, o.z), q, s.set(o.s, o.s, o.s)); }, true);
+      } else if (kind === 'parasol') {
+        inst(w3Parasol(T, (Number(b) + 0.5) / 4), list, mat(a), (o, m) => std(o, m), true);
+      } else if (kind === 'coeur') {
+        inst(w3HeartArch(T, 0.3), list, mat(a), (o, m) => std(o, m), true);
       } else if (kind === 'cristal') {
         const cm = new T.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.92 });
         cm.userData.inst = true;
@@ -1019,7 +1251,11 @@ void main(){
     this.scene.fog.far = w.L * 1.6 * S.fog;
     this.stars.material.opacity = S.stars;
     this.stars.visible = S.stars > 0;
+    this.U.uNight.value = { nuit: 1, orage: 0.75, coucher: 0.45, brume: 0.3, aube: 0.3 }[name] || 0;
+    this.U.uWinDay.value.set(S.top).lerp(new T.Color(0x10161c), name === 'nuit' ? 0.4 : 0.62);
+    if (this.cfg.biome === 'volcan') this.hemi.groundColor.set(0x6a2408);
     const wu = this.waterMat.uniforms;
+    wu.uCloudC.value.set(S.clc).lerp(new T.Color(0xffffff), name === 'nuit' || name === 'orage' ? 0 : 0.35); wu.uCloudS.value.set(S.cls);
     wu.uTop.value.set(S.top); wu.uHor.value.set(S.hor); wu.uSunC.value.set(S.sun); wu.uSunD.value.copy(dir);
     wu.uSpec.value = name === 'nuit' || name === 'brume' || name === 'orage' ? 0.25 : 1;
     wu.uDeep.value.set(new T.Color(S.top).lerp(new T.Color(0x174a5c), 0.7)).multiplyScalar(name === 'nuit' ? 0.4 : 0.85);
@@ -1062,6 +1298,7 @@ void main(){
     if (this.skyName === 'orage' && kick > 0.75) this.flash = Math.max(this.flash, kick);
     this.flash *= 0.82;
     this.hemi.intensity = this.baseHemi * (1 + this.flash * 3);
+    if (this.amb) this.amb.material.uniforms.uScale.value = this.h / (2 * Math.tan((cam.fov * Math.PI) / 360));
     this.post.uniforms.uTime.value = t;
     this.post.uniforms.uKick.value = kick;
     this.post.uniforms.uFlash.value = this.skyName === 'orage' ? this.flash * 0.6 : 0;
@@ -1145,10 +1382,10 @@ function promoW3dBox() {
   const on = Boolean(promo.w3d);
   return h('div', { class: `pr-gen pr-w3${on ? ' on' : ''}` },
     h('b', {}, 'Monde 3D : un vrai clip filmé dans un monde que tu crées'),
-    h('p', { class: 'hint' }, 'Plaine, collines, montagnes, rivière, arbres, fleurs, château, chaînes… La caméra calcule son itinéraire et filme un plan-séquence qui suit ton son. Étalonnage complet.'),
+    h('p', { class: 'hint' }, 'Des thèmes tout faits (plage, l’amour, au-dessus des nuages, forêt enchantée, city la nuit, volcan, hiver…) ou ton monde à toi. La caméra calcule son itinéraire et filme un plan-séquence qui suit ton son. Étalonnage complet.'),
     h('div', { class: 'pr-row' },
       h('button', { type: 'button', class: on ? 'ghost' : 'primary', onclick: () => w3Open() }, icon('spark'), on ? 'Modifier le monde 3D' : 'Ouvrir le studio 3D'),
-      on ? h('span', { class: 'chip on' }, `${W3D_BIOMES[promo.w3d.biome].label} · ${W3D_CAMS[promo.w3d.camera.style]} · ${W3D_GRADES[promo.w3d.grade.preset].label}`) : null,
+      on ? h('span', { class: 'chip on' }, `${W3D_THEMES[promo.w3d.theme]?.label || W3D_BIOMES[promo.w3d.biome].label} · ${W3D_CAMS[promo.w3d.camera.style]} · ${W3D_GRADES[promo.w3d.grade.preset].label}`) : null,
       on ? h('button', { type: 'button', class: 'link', onclick: () => { promo.w3d = null; promo.result = null; renderPromoAll(); } }, 'Retirer') : null));
 }
 function promoW3dUse(cfg) {
@@ -1308,6 +1545,10 @@ function w3Tab() {
   const gch = (k, v) => { gr[k] = v; gr.preset = gr.preset || 'naturel'; local.set('promoW3dCfg', c); w3.scene?.setGrade(w3dGrade(gr)); w3.dirtyFrame = true; };
   if (w3.tab === 'monde') {
     return [
+      h('p', { class: 'w3-k' }, 'Thèmes tout faits'),
+      h('div', { class: 'w3-themes' }, Object.entries(W3D_THEMES).map(([k, t]) => h('button', { type: 'button', class: `w3-theme${c.theme === k ? ' active' : ''}`, 'data-theme': k,
+        onclick: () => { w3.cfg = w3dTheme(k, c.seed); w3.t = 0; w3Refresh(true); w3Panel(); } }, t.label))),
+      h('p', { class: 'hint' }, 'Un monde complet d’un clic (paysage, nature, décor, ciel, caméra, étalonnage). Tout reste modifiable dans les onglets.'),
       h('p', { class: 'w3-k' }, 'Paysage'),
       w3Seg(Object.fromEntries(Object.entries(W3D_BIOMES).map(([k, v]) => [k, v.label])), c.biome, (k) => {
         const B = W3D_BIOMES[k];
@@ -1339,6 +1580,9 @@ function w3Tab() {
       w3Group('Fleurs', c.flowers, w3Chips(W3D_FLOWERS, c.flowers.types, (v) => { c.flowers.types = v; w3Refresh(); })),
       w3Group('Rochers', c.rocks),
       w3Group('Herbe', c.grass),
+      h('p', { class: 'w3-k' }, 'Ambiance dans l’air'),
+      w3Seg(W3D_AMBIANCE, c.ambiance.type, (k) => { c.ambiance.type = k; w3Refresh(true); }),
+      w3Range('Quantité', () => c.ambiance.density, (v) => { c.ambiance.density = v; w3Refresh(true); }, 0, 1, 0.01, w3Pct, 0.5),
     ];
   }
   if (w3.tab === 'decor') {
