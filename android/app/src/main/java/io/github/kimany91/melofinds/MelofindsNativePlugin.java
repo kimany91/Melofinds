@@ -588,7 +588,7 @@ public class MelofindsNativePlugin extends Plugin {
         call.resolve(PhonePlayerService.snapshot());
     }
 
-    private static final ExecutorService PLAY = Executors.newFixedThreadPool(2);
+    private static final ExecutorService YT_AUDIO = Executors.newFixedThreadPool(2);
 
     /**
      * Écoute SANS PUB : le lien du son de la prod (NewPipe Extractor, sur ce téléphone), lu
@@ -598,7 +598,7 @@ public class MelofindsNativePlugin extends Plugin {
     public void ytAudio(PluginCall call) {
         String id = call.getString("id", "");
         if (!YtStream.VIDEO_ID.matcher(id).matches()) { call.reject("Vidéo invalide"); return; }
-        PLAY.submit(() -> {
+        YT_AUDIO.submit(() -> {
             try {
                 YtStream.Pick p = YtStream.streams(id).get(0);
                 JSObject r = new JSObject();
