@@ -3183,6 +3183,43 @@ class FondGenere(unittest.TestCase):
             self.assertIsNone(PM._gen_arg(bad))
 
 
+class ExtraitPrecis(unittest.TestCase):
+    """Choix de l'extrait à la milliseconde : même calcul que le site (fixture), paroles décalées, forme d'onde."""
+
+    def test_meme_calcul_que_le_site(self):
+        import mf_trim as TR
+        fx = json.loads((Path(__file__).resolve().parent.parent / "test" / "fixtures" / "trim.json").read_text(encoding="utf-8"))
+        for c in fx["clamp"]:
+            self.assertEqual(TR.clamp(*c["in"]), c["out"], c["in"])
+        for t, txt in fx["fmt"]:
+            self.assertEqual(TR.fmt(t), txt)
+
+    def test_temps_ecrits(self):
+        import mf_trim as TR
+        self.assertEqual(TR.parse("1:23.046"), 83.046)
+        self.assertEqual(TR.parse("1:23,5"), 83.5)
+        self.assertEqual(TR.parse("83.046"), 83.046)
+        self.assertIsNone(TR.parse("1:75"))
+        self.assertIsNone(TR.parse("abc"))
+        self.assertEqual(TR.parse(TR.fmt(12.345)), 12.345)
+        self.assertEqual(TR.clamp(10, 10.2, 200, "end"), {"start": 10, "end": 11, "dur": 1})
+        self.assertEqual(TR.clamp(29.8, 30, 200, "start"), {"start": 29, "end": 30, "dur": 1})
+
+    def test_paroles_suivent_le_debut(self):
+        import mf_trim as TR
+        ls = [{"t": "a", "s": 0.2, "e": 1.5}, {"t": "b", "s": 1.5, "e": 4}, {"t": "c", "s": 9.5, "e": 10}]
+        self.assertEqual(TR.shift_lines(ls, 1, 8), [{"t": "a", "s": 0, "e": 0.5}, {"t": "b", "s": 0.5, "e": 3}])
+        self.assertEqual(TR.shift_lines(ls, -0.5, 10), [{"t": "a", "s": 0.7, "e": 2}, {"t": "b", "s": 2, "e": 4.5}])
+
+    def test_forme_d_onde(self):
+        import array
+        import mf_trim as TR
+        sm = array.array("h", [0] * 800)
+        sm[100], sm[700] = -16000, 8000
+        self.assertEqual(TR.peaks(sm, 100, 0, 8, 4), [1, 0, 0, 0.5])
+        self.assertEqual(TR.peaks(sm, 100, 1, 2, 2), [1, 0])
+
+
 class TexteGeant(unittest.TestCase):
     """Texte géant adaptatif : même plan que le site (fixture), vidéo ASS, polices lues sans rien installer."""
 

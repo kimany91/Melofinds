@@ -334,6 +334,14 @@ class Player:
             self._cmd("play mfplay")
         return ok
 
+    def play_range(self, path, a, b):
+        """Joue le son de `a` à `b` secondes, puis s'arrête (écoute de l'extrait choisi, à la milliseconde)."""
+        if not self.ok:
+            return False
+        if not self.is_(path) and not self.play(path):
+            return False
+        return self._cmd(f"play mfplay from {max(0, int(round(a * 1000)))} to {max(1, int(round(b * 1000)))}") is not None
+
     def stop(self):
         if self.path:
             self._cmd("close mfplay")

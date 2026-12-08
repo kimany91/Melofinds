@@ -6448,7 +6448,7 @@ function renderPromo() {
         h('div', { class: 'pr-job', id: 'prJob', hidden: true }))));
   $('#prBg').muted = true;
   $('#prBg').addEventListener('timeupdate', promoBgLoop);
-  $('#prAudio').addEventListener('pause', () => { $('#prBg').pause(); syncPromoPlay(); });
+  $('#prAudio').addEventListener('pause', () => { $('#prBg').pause(); const was = promo.listen; promo.listen = null; syncPromoPlay(); if (was) promo.lastT = 0; promoTrimDraw(); });
   $('#prAudio').addEventListener('play', syncPromoPlay);
   renderPromoAll();
   if (promoPcOk()) {  // tes projets FL et tes visuels du PC (facultatif)
@@ -6473,7 +6473,8 @@ function setPromoAudio(a) {
   promo.lines = [];
   promo.result = null;
   promo.desc = null;
-  promo.start = Math.min(promo.start, Math.max(0, (a.dur || 0) - promo.dur));
+  { const r = trimClamp(promo.start, promo.start + promo.dur, a.dur || 0, 'move'); promo.start = r.start; promo.dur = r.dur; }
+  promoWaveLoad(a);
   if (a.dur == null && a.token) prCall('info', { token: a.token }).then((r) => { if (promo.audio === a) { a.dur = r.dur; renderPromoSound(); } }).catch(() => {});
   const au = $('#prAudio');
   if (pcBridge()) au.src = prUrl(a.token);
@@ -6481,7 +6482,7 @@ function setPromoAudio(a) {
   else {
     au.removeAttribute('src');
     prFetch('preview', { token: a.token }, `pv:${a.token}`, 'Ton son arrive sur ce téléphone…')
-      .then((m) => { if (promo.audio === a) au.src = m.url; }).catch(prErr);
+      .then((m) => { if (promo.audio === a) { au.src = m.url; promoWaveLoad(a); } }).catch(prErr);
   }
   renderPromoAll();
 }
@@ -6503,6 +6504,255 @@ async function prPick(kind) {
   if (kind === 'audio') return { local: url, blob: f, title: f.name.replace(/\.[^.]+$/, '').slice(0, 120), dur: await mediaDur(url, 'audio'), voice: true };
   return { local: url, blob: f, file: `tel:${randHex(6)}`, name: f.name, user: '', thumb_data: await videoPoster(url) };
 }
+// ----- Le moment exact de l'extrait (comme CapCut) : forme d'onde du son entier avec deux poignées,
+// loupe pour régler à la milliseconde, écoute de l'extrait, de son début ou de sa fin
+const PR_WAVE_SR = 8000;
+const PR_LOUPES = [1, 4, 15];
+const prTrimUi = { edge: 'start', step: 0.01, loupe: 4, loop: false, drag: null };
+const prEnd = () => trimMs(promo.start + promo.dur);
+const prTotal = () => promo.audio?.dur || (promo.wave?.data ? promo.wave.data.length / promo.wave.sr : 0);
+const prDurTxt = (d) => `${String(trimMs(d)).replace('.', ',')} s`;
+async function promoWaveLoad(a) {
+  const key = a.token || a.local || a.title;
+  if (promo.wave?.key === key) return;
+  if (!a.blob && !pcBridge() && !prRem.media.has(`pv:${a.token}`)) return;  // rappelé quand le son du PC est arrivé
+  promo.wave = { key, data: null, sr: PR_WAVE_SR, overview: null };
+  try {
+    const blob = a.blob || (pcBridge() && a.token ? await (await fetch(prUrl(a.token))).blob() : await promoAudioBlob(a));  // son du PC : sa copie légère, déjà reçue
+    const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const raw = await blob.arrayBuffer();
+    let buf = null;
+    let sr = PR_WAVE_SR;
+    for (const r of [PR_WAVE_SR, 16000, 44100]) {
+      try { buf = await new AC(1, r, r).decodeAudioData(raw.slice(0)); sr = r; break; } catch { /* autre fréquence */ }
+    }
+    if (!buf || promo.wave?.key !== key) return;
+    const out = new Float32Array(buf.length);
+    for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < out.length; i++) out[i] += d[i] / buf.numberOfChannels; }
+    promo.wave = { key, data: out, sr, overview: null };
+    if (!a.dur) a.dur = buf.duration;
+    promoTrimDraw();
+  } catch { /* pas de forme d'onde : les poignées et les champs marchent quand même */ }
+}
+function prCss(name, fb) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fb; }
+function prCanvas(cv) {
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const w = Math.max(10, cv.clientWidth), hh = Math.max(10, cv.clientHeight);
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hh * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, hh);
+  return { g, w, h: hh };
+}
+function prBars(g, peaks, x0, w, hh, colorAt) {
+  const n = peaks.length;
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(0.03, peaks[i]);
+    const x = x0 + (i * w) / n;
+    g.fillStyle = colorAt(i);
+    g.fillRect(x, hh / 2 - (v * hh) / 2 * 0.92, Math.max(1, w / n - 1), v * hh * 0.92);
+  }
+}
+function promoTrimDraw() {
+  const ov = $('#prWave');
+  const lp = $('#prLoupe');
+  if (!ov || !lp || !promo.audio) return;
+  const T = prTotal() || Math.max(prEnd(), 1);
+  const s = promo.start, e = prEnd();
+  const acc = prCss('--accent', '#f2a33a'), mut = prCss('--line-2', '#33363d'), txt = prCss('--text', '#eee'), dim = prCss('--faint', '#777');
+  const au = $('#prAudio');
+  const head = au && !au.paused ? au.currentTime : null;
+  const W = promo.wave;
+  // vue d'ensemble : le son entier
+  {
+    const { g, w, h: hh } = prCanvas(ov);
+    const bins = Math.max(40, Math.floor(w / 3));
+    if (W?.data && (!W.overview || W.overview.length !== bins)) W.overview = trimPeaks(W.data, W.sr, 0, W.data.length / W.sr, bins);
+    const pk = W?.overview || new Array(bins).fill(0.04);
+    prBars(g, pk, 0, w, hh, (i) => { const t = ((i + 0.5) / pk.length) * T; return t >= s && t <= e ? txt : mut; });
+    const xs = (s / T) * w, xe = (e / T) * w;
+    g.fillStyle = acc; g.globalAlpha = 0.14; g.fillRect(xs, 0, xe - xs, hh); g.globalAlpha = 1;
+    g.strokeStyle = acc; g.lineWidth = 2; g.strokeRect(xs + 1, 1, Math.max(2, xe - xs - 2), hh - 2);
+    for (const [x, k] of [[xs, 'start'], [xe, 'end']]) {
+      g.fillStyle = acc;
+      g.fillRect(k === 'start' ? x : x - 10, 0, 10, hh);
+      g.fillStyle = prCss('--on-accent', '#1b1204');
+      g.fillRect((k === 'start' ? x : x - 10) + 4, hh / 2 - 8, 2, 16);
+      if (prTrimUi.edge === k) { g.fillStyle = acc; g.fillRect((k === 'start' ? x : x - 10), hh - 3, 10, 3); }
+    }
+    if (head != null) { g.fillStyle = txt; g.fillRect((head / T) * w - 1, 0, 2, hh); }
+  }
+  // loupe : autour du bord choisi, à la milliseconde
+  {
+    const { g, w, h: hh } = prCanvas(lp);
+    const c = prTrimUi.edge === 'end' ? e : s;
+    const span = prTrimUi.loupe;
+    const a0 = c - span / 2, a1 = c + span / 2;
+    const bins = Math.max(40, Math.floor(w / 2));
+    const pk = W?.data ? trimPeaks(W.data, W.sr, a0, a1, bins) : new Array(bins).fill(0.04);
+    prBars(g, pk, 0, w, hh - 14, (i) => { const t = a0 + ((i + 0.5) / bins) * span; return t >= s && t <= e && t >= 0 && t <= T ? txt : mut; });
+    g.fillStyle = dim; g.font = '600 10px system-ui, sans-serif';
+    // graduations : 10 par fenêtre
+    const tick = span <= 1 ? 0.1 : span <= 4 ? 0.5 : 1;
+    for (let t = Math.ceil(a0 / tick) * tick; t <= a1; t += tick) {
+      const x = ((t - a0) / span) * w;
+      g.fillRect(x, hh - 12, 1, 4);
+    }
+    g.textAlign = 'left'; g.fillText(trimFmt(Math.max(0, a0)), 2, hh - 1);
+    g.textAlign = 'right'; g.fillText(trimFmt(a1), w - 2, hh - 1);
+    g.fillStyle = acc; g.fillRect(w / 2 - 1, 0, 2, hh - 14);
+    g.beginPath(); g.moveTo(w / 2 - 6, 0); g.lineTo(w / 2 + 6, 0); g.lineTo(w / 2, 7); g.fill();
+    if (head != null && head >= a0 && head <= a1) { g.fillStyle = txt; g.fillRect(((head - a0) / span) * w - 1, 0, 2, hh - 14); }
+  }
+}
+// Applique un nouveau début / fin : les paroles déjà écrites restent calées sur ta voix
+function promoTrimSet(start, end, which, from) {
+  const r = trimClamp(start, end, prTotal(), which);
+  const base = from || { start: promo.start, lines: promo.lines };
+  promo.start = r.start;
+  promo.dur = r.dur;
+  promo.lines = trimShiftLines(base.lines, r.start - base.start, r.dur);
+  promo.result = null;
+  promoTrimText();
+  promoTrimDraw();
+  return r;
+}
+function promoTrimText() {
+  const si = $('#prTrimS'), ei = $('#prTrimE'), d = $('#prTrimD');
+  if (si && document.activeElement !== si) si.value = trimFmt(promo.start);
+  if (ei && document.activeElement !== ei) ei.value = trimFmt(prEnd());
+  if (d) d.textContent = prDurTxt(promo.dur);
+  $$('#prSound .pr-trim-edge').forEach((b) => b.classList.toggle('on', b.dataset.edge === prTrimUi.edge));
+  $$('#prSound .pr-dur-btn').forEach((b) => b.classList.toggle('active', Math.abs(Number(b.dataset.d) - promo.dur) < 0.0005));
+}
+function promoTrimDone() { renderPromoLyrics(); renderPromoExport(); renderPromoPreview(); }
+// Écoute de a à b (secondes du son), puis arrêt (ou en boucle)
+function promoListen(a, b, loop = false) {
+  const au = $('#prAudio');
+  if (!au || !promo.audio) return;
+  if (isPlaying()) { player.userPaused = true; ytSend('pauseVideo'); }
+  promo.listen = { a: Math.max(0, a), b, loop };
+  au.currentTime = Math.max(0, a);
+  au.play().catch(() => toast('Lecture impossible'));
+}
+function promoTrimPoint(e, cv) {
+  const r = cv.getBoundingClientRect();
+  return { x: e.clientX - r.left, w: r.width };
+}
+function promoTrimWire() {
+  const ov = $('#prWave'), lp = $('#prLoupe');
+  if (!ov || !lp) return;
+  ov.addEventListener('pointerdown', (e) => {
+    const { x, w } = promoTrimPoint(e, ov);
+    const T = prTotal() || Math.max(prEnd(), 1);
+    const xs = (promo.start / T) * w, xe = (prEnd() / T) * w;
+    const t = (x / w) * T;
+    let mode = null;
+    if (Math.abs(x - xs) <= 16 && Math.abs(x - xs) <= Math.abs(x - xe)) mode = 'start';
+    else if (Math.abs(x - xe) <= 16) mode = 'end';
+    else if (x > xs && x < xe) mode = 'move';
+    prTrimUi.drag = { mode, x0: x, t0: t, moved: false, from: { start: promo.start, end: prEnd(), lines: promo.lines }, cv: 'ov', T, w };
+    if (mode === 'start' || mode === 'end') prTrimUi.edge = mode;
+    ov.setPointerCapture(e.pointerId);
+    promoTrimText();
+    promoTrimDraw();
+  });
+  ov.addEventListener('pointermove', (e) => {
+    const d = prTrimUi.drag;
+    if (!d || d.cv !== 'ov') return;
+    const { x } = promoTrimPoint(e, ov);
+    if (!d.moved && Math.abs(x - d.x0) < 4) return;
+    d.moved = true;
+    const dt = ((x - d.x0) / d.w) * d.T;
+    if (d.mode === 'start') promoTrimSet(d.from.start + dt, d.from.end, 'start', d.from);
+    else if (d.mode === 'end') promoTrimSet(d.from.start, d.from.end + dt, 'end', d.from);
+    else if (d.mode === 'move') promoTrimSet(d.from.start + dt, d.from.end + dt, 'move', d.from);
+  });
+  const ovUp = () => {
+    const d = prTrimUi.drag;
+    if (!d || d.cv !== 'ov') return;
+    prTrimUi.drag = null;
+    if (!d.moved) { promoListen(d.t0, d.mode ? prEnd() : d.t0 + 6); return; }  // un tap : écoute depuis là
+    promoTrimDone();
+    if (d.mode === 'end') promoListen(prEnd() - 1.5, prEnd()); else promoListen(promo.start, promo.start + 1.5);
+  };
+  ov.addEventListener('pointerup', ovUp);
+  ov.addEventListener('pointercancel', ovUp);
+  // loupe : on fait glisser le son sous le trait (comme CapCut)
+  lp.addEventListener('pointerdown', (e) => {
+    const { x, w } = promoTrimPoint(e, lp);
+    prTrimUi.drag = { cv: 'lp', x0: x, w, moved: false, from: { start: promo.start, end: prEnd(), lines: promo.lines } };
+    lp.setPointerCapture(e.pointerId);
+  });
+  lp.addEventListener('pointermove', (e) => {
+    const d = prTrimUi.drag;
+    if (!d || d.cv !== 'lp') return;
+    const { x } = promoTrimPoint(e, lp);
+    if (!d.moved && Math.abs(x - d.x0) < 3) return;
+    d.moved = true;
+    const dt = -((x - d.x0) / d.w) * prTrimUi.loupe;
+    if (prTrimUi.edge === 'end') promoTrimSet(d.from.start, d.from.end + dt, 'end', d.from);
+    else promoTrimSet(d.from.start + dt, d.from.end, 'start', d.from);
+  });
+  const lpUp = () => {
+    const d = prTrimUi.drag;
+    if (!d || d.cv !== 'lp') return;
+    prTrimUi.drag = null;
+    if (!d.moved) { promoTrimListenEdge(); return; }
+    promoTrimDone();
+    promoTrimListenEdge();
+  };
+  lp.addEventListener('pointerup', lpUp);
+  lp.addEventListener('pointercancel', lpUp);
+  if (!promo.trimRO && window.ResizeObserver) { promo.trimRO = new ResizeObserver(() => promoTrimDraw()); }
+  promo.trimRO?.observe(ov);
+}
+function promoTrimListenEdge() { if (prTrimUi.edge === 'end') promoListen(prEnd() - 1.5, prEnd()); else promoListen(promo.start, promo.start + 1.5); }
+function promoTrimNudge(sign) {
+  const from = { start: promo.start, end: prEnd(), lines: promo.lines };
+  const d = sign * prTrimUi.step;
+  if (prTrimUi.edge === 'end') promoTrimSet(from.start, from.end + d, 'end', from);
+  else promoTrimSet(from.start + d, from.end, 'start', from);
+  promoTrimDone();
+}
+function promoTrimUI() {
+  const field = (id, edge, label) => h('label', { class: 'pr-trim-f' }, h('button', { type: 'button', class: `pr-trim-edge${prTrimUi.edge === edge ? ' on' : ''}`, 'data-edge': edge,
+    onclick: () => { prTrimUi.edge = edge; promoTrimText(); promoTrimDraw(); promoTrimListenEdge(); } }, label),
+  h('input', { id, class: 'pr-trim-in', inputmode: 'decimal', value: trimFmt(edge === 'end' ? prEnd() : promo.start), 'aria-label': `${label} (minutes:secondes.millisecondes)`,
+    onfocus: () => { prTrimUi.edge = edge; promoTrimText(); promoTrimDraw(); },
+    onchange: (e) => {
+      const v = trimParse(e.target.value);
+      if (v == null) { toast('Écris le temps comme 1:23.456 (minutes:secondes.millisecondes)'); promoTrimText(); return; }
+      if (edge === 'end') promoTrimSet(promo.start, v, 'end'); else promoTrimSet(v, prEnd(), 'start');
+      e.target.value = trimFmt(edge === 'end' ? prEnd() : promo.start);
+      promoTrimDone();
+    } }));
+  const wrap = h('div', { class: 'pr-trim' },
+    h('canvas', { id: 'prWave', class: 'pr-wave', 'aria-label': 'Ton son entier : fais glisser les poignées du début et de la fin, touche pour écouter' }),
+    h('div', { class: 'pr-loupe-row' },
+      h('canvas', { id: 'prLoupe', class: 'pr-loupe', 'aria-label': 'Loupe : fais glisser le son sous le trait pour régler à la milliseconde' })),
+    h('div', { class: 'pr-trim-fields' }, field('prTrimS', 'start', 'Début'), field('prTrimE', 'end', 'Fin')),
+    h('div', { class: 'pr-trim-row' },
+      h('button', { type: 'button', class: 'pr-trim-nb', title: 'Plus tôt', 'aria-label': 'Plus tôt', onclick: () => promoTrimNudge(-1) }, '−'),
+      h('div', { class: 'seg' }, [[0.001, '1 ms'], [0.01, '10 ms'], [0.1, '0,1 s'], [1, '1 s']].map(([v, l]) => h('button', { type: 'button', class: `seg-btn${prTrimUi.step === v ? ' active' : ''}`,
+        onclick: (e) => { prTrimUi.step = v; $$('.seg-btn', e.target.parentNode).forEach((b) => b.classList.toggle('active', b === e.target)); } }, l))),
+      h('button', { type: 'button', class: 'pr-trim-nb', title: 'Plus tard', 'aria-label': 'Plus tard', onclick: () => promoTrimNudge(1) }, '+')),
+    h('div', { class: 'pr-trim-row' },
+      h('span', { class: 'hint pr-trim-k' }, 'Loupe'),
+      h('div', { class: 'seg' }, PR_LOUPES.map((v) => h('button', { type: 'button', class: `seg-btn${prTrimUi.loupe === v ? ' active' : ''}`,
+        onclick: (e) => { prTrimUi.loupe = v; $$('.seg-btn', e.target.parentNode).forEach((b) => b.classList.toggle('active', b === e.target)); promoTrimDraw(); } }, `${v} s`))),
+      h('span', { class: 'hint pr-trim-dur' }, 'Durée ', h('b', { id: 'prTrimD' }, prDurTxt(promo.dur)))),
+    h('div', { class: 'pr-trim-row pr-trim-listen' },
+      h('button', { type: 'button', class: 'ghost', onclick: () => promoListen(promo.start, prEnd(), prTrimUi.loop) }, icon('play'), 'Extrait'),
+      h('button', { type: 'button', class: 'ghost', onclick: () => promoListen(promo.start, promo.start + 2) }, icon('play'), 'Début'),
+      h('button', { type: 'button', class: 'ghost', onclick: () => promoListen(prEnd() - 2, prEnd()) }, icon('play'), 'Fin'),
+      h('label', { class: 'pr-adapt' }, h('input', { type: 'checkbox', checked: prTrimUi.loop, onchange: (e) => { prTrimUi.loop = e.target.checked; if (promo.listen) promo.listen.loop = prTrimUi.loop; } }), 'En boucle')),
+    h('div', { class: 'pr-trim-row' },
+      h('div', { class: 'seg' }, PROMO_DURS.map((d) => h('button', { type: 'button', class: `seg-btn pr-dur-btn${Math.abs(promo.dur - d) < 0.0005 ? ' active' : ''}`, 'data-d': d,
+        onclick: () => { promoTrimSet(promo.start, promo.start + d, 'end'); promoTrimDone(); } }, `${d} s`)))));
+  requestAnimationFrame(() => { promoTrimWire(); promoTrimDraw(); });
+  return wrap;
+}
 function renderPromoSound() {
   const el = $('#prSound');
   if (!el) return;
@@ -6516,15 +6766,7 @@ function renderPromoSound() {
         h('span', { class: 'hint' }, dur ? `${fmtSec(dur).slice(0, -2)} au total` : '…'),
         h('button', { type: 'button', class: 'link', onclick: () => { promo.audio = null; renderPromoAll(); } }, 'Changer de son')),
       a.voice === false ? h('p', { class: 'hint pr-warn' }, 'C’est l’instru (sans ta voix) : choisis plutôt une version pour que les paroles soient écrites.') : null,
-      h('div', { class: 'pr-range' },
-        h('label', {}, 'Début ', h('b', { id: 'prStartTxt' }, fmtSec(promo.start).slice(0, -2))),
-        h('input', { type: 'range', min: 0, max: Math.max(0, Math.floor(dur - 1)), step: 0.5, value: promo.start, oninput: (e) => {
-          promo.start = Number(e.target.value); $('#prStartTxt').textContent = fmtSec(promo.start).slice(0, -2);
-          if (promo.lines.length) { promo.lines = []; renderPromoLyrics(); }
-        } }),
-        h('div', { class: 'seg' }, PROMO_DURS.map((d) => h('button', { type: 'button', class: `seg-btn${promo.dur === d ? ' active' : ''}`, onclick: () => {
-          promo.dur = d; if (promo.lines.length) promo.lines = promo.lines.filter((l) => l.s < d); renderPromoAll();
-        } }, `${d} s`)))),
+      promoTrimUI(),
       promoEngine() !== 'pc' ? null : h('div', { class: 'pr-voc' }, promo.vocals
         ? [h('span', {}, 'Voix seule : ', h('b', {}, promo.vocals.title)), h('button', { type: 'button', class: 'link', onclick: () => { promo.vocals = null; renderPromoSound(); } }, 'Retirer')]
         : h('button', { type: 'button', class: 'link', onclick: async () => {
@@ -6954,7 +7196,10 @@ function promoNow() { const a = $('#prAudio'); return a && !a.paused ? a.current
 function promoTick(once) {
   const a = $('#prAudio');
   const t = promoNow();
-  if (a && !a.paused && t >= promo.dur) { a.pause(); a.currentTime = promo.start; promo.lastT = 0; }
+  if (a && !a.paused && promo.listen) {  // écoute du choix de l'extrait : s'arrête (ou reboucle) pile à la fin demandée
+    if (a.currentTime >= promo.listen.b - 0.01) { if (promo.listen.loop) a.currentTime = promo.listen.a; else a.pause(); }
+  } else if (a && !a.paused && t >= promo.dur) { a.pause(); a.currentTime = promo.start; promo.lastT = 0; }
+  if (a && !a.paused) promoTrimDraw();
   const i = promo.lines.findIndex((l) => t >= l.s && t < l.e);
   const playing = a && !a.paused;
   if (i !== promo.cur || once || (playing && i >= 0 && (promo.fx !== 'aucune' || promoGiant()))) { promo.cur = i; promoSubDraw(i, t, playing); }
@@ -6975,6 +7220,7 @@ function promoPlay(from) {
   if (!a || !promo.audio) { toast('Choisis d’abord ton son'); return; }
   if (from == null && !a.paused) { a.pause(); return; }
   if (isPlaying()) { player.userPaused = true; ytSend('pauseVideo'); }  // la prod du site se tait
+  promo.listen = null;
   const off = from != null ? from : (promo.lastT && promo.lastT < promo.dur - 0.2 ? promo.lastT : 0);
   a.currentTime = promo.start + off;
   a.play().catch(() => toast('Lecture impossible'));
@@ -7018,7 +7264,7 @@ function renderPromoExport() {
           toast(pcBridge() ? 'Vidéo prête : dans le dossier Promo de tes projets' : 'Vidéo prête sur ton PC : récupère-la sur ce téléphone');
         } catch (e) { prErr(e); }
       } }, icon('down'), promoEngine() === 'phone' ? 'Créer la vidéo ici (1080x1920)' : 'Créer la vidéo (1080x1920)'),
-      h('span', { class: 'hint' }, ok ? `${promo.dur} s · ${promo.lines.length} lignes` : 'Son, paroles et visuel d’abord.')),
+      h('span', { class: 'hint' }, ok ? `${prDurTxt(promo.dur)} · ${promo.lines.length} lignes` : 'Son, paroles et visuel d’abord.')),
     r && pcBridge() ? h('div', { class: 'pr-result' },
       h('video', { src: prUrl(r.token), controls: true, playsinline: true, preload: 'metadata' }),
       h('div', {}, h('b', {}, r.name), h('p', { class: 'hint' }, r.path),

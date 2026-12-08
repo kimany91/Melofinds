@@ -17,6 +17,7 @@ from pathlib import Path
 import mf_core as C
 import mf_gen as G
 import mf_kinetic as K
+import mf_trim as TR
 import mf_promo as PM
 import mf_textfx as TFX
 
@@ -76,7 +77,8 @@ def build(ctx):
 
     cfg0 = C.load_config()
     st = {"projects": None, "q": "", "more": False, "audio": None, "title": "", "label": "", "voice": True, "dur_total": 0.0,
-          "vocals": None, "vocals_auto": False, "start": 0.0, "dur": 20, "lines": [], "words": [], "mode": cfg0.get("promo_mode", "court"), "quality": cfg0.get("promo_quality", PM.QUALITY), "visuals": None, "bg": None, "style": cfg0.get("promo_style", "impact") if cfg0.get("promo_style") in PM.STYLES else "impact",
+          "vocals": None, "vocals_auto": False, "start": 0.0, "dur": 20, "wave": None, "trim": {"edge": "start", "step": 0.01, "loupe": 4, "loop": False}, "listen": None,
+          "lines": [], "words": [], "mode": cfg0.get("promo_mode", "court"), "quality": cfg0.get("promo_quality", PM.QUALITY), "visuals": None, "bg": None, "style": cfg0.get("promo_style", "impact") if cfg0.get("promo_style") in PM.STYLES else "impact",
           "fx": cfg0.get("promo_fx", "pop") if cfg0.get("promo_fx") in TFX.FX else "pop", "kin": PM.clean_kin(cfg0.get("promo_kin")), "kplan": None,
           "pos": cfg0.get("promo_pos", "centre"), "scale": float(cfg0.get("promo_scale", 1.0) or 1.0), "busy": None, "result": None,
           "ig_url": None, "accounts": list(cfg0.get("promo_accounts") or PM.ACCOUNTS), "tags": cfg0.get("promo_tags", DEFAULT_TAGS),
@@ -322,7 +324,7 @@ def build(ctx):
         prev.create_text(x, y, fill=("#0c0c0c" if noir else "#ffffff") if fx.get("alpha", 1) >= 0.9 else "#bdbdbd", **kw)
 
     def gen_key():
-        return (str(st["audio"]), round(float(st["start"]), 2), float(st["dur"]))
+        return (str(st["audio"]), round(float(st["start"]), 3), float(st["dur"]))
 
     def with_feats(cb):
         """Mesures de la musique (pour le fond généré), calculées une fois par extrait."""
@@ -378,6 +380,7 @@ def build(ctx):
         if st["playing"]:
             stop_play()
             return
+        st["listen"] = None
         if not PLAYER.play_at(st["audio"], st["start"]):
             ctx.toast("Lecture impossible ici")
             return
@@ -513,7 +516,17 @@ def build(ctx):
         stop_play()
         st.update(audio=Path(path), title=title, label=label_, voice=voice, lines=[], words=[], result=None, cur=-1, dur_total=0.0,
                   vocals=None, vocals_auto=False)
-        bg(lambda: PM.audio_duration(path) or 0.0, lambda d: (st.update(dur_total=d), render_sound()))
+        bg(lambda: PM.audio_duration(path) or 0.0, lambda d: (st.update(dur_total=d), trim_set(st["start"], st["start"] + st["dur"], "move"),
+                                                              render_sound()))
+        st["wave"] = {"path": str(path), "pcm": None, "sr": 8000, "overview": None}
+
+        def got_wave(pcm):
+            if st["wave"] and st["wave"]["path"] == str(path):
+                st["wave"]["pcm"] = pcm
+                if not st["dur_total"] and len(pcm):
+                    st["dur_total"] = len(pcm) / 8000
+                trim_draw()
+        bg(lambda: PM.wave_samples(path), got_wave)
 
         def stem(found):  # ta piste voix exportée dans le projet : utilisée toute seule
             if found and st["audio"] == Path(path):
@@ -521,6 +534,320 @@ def build(ctx):
                 render_sound()
         bg(lambda: PM.find_vocal_stem(path), stem)
         render_all()
+
+    # ---------- le moment exact de l'extrait (comme CapCut) : forme d'onde du son entier avec deux poignées,
+    # loupe pour régler à la milliseconde, écoute de l'extrait, de son début ou de sa fin
+    trim_w = {}
+
+    def t_end():
+        return TR.ms(st["start"] + st["dur"])
+
+    def t_total():
+        w = st["wave"]
+        return st["dur_total"] or (len(w["pcm"]) / w["sr"] if w and w["pcm"] else 0.0)
+
+    def dur_txt(d):
+        return f"{TR.ms(d):g} s".replace(".", ",")
+
+    def trim_set(start, end, which, frm=None):
+        r = TR.clamp(start, end, t_total(), which)
+        frm = frm or {"start": st["start"], "lines": st["lines"], "words": st["words"]}
+        delta = r["start"] - frm["start"]
+        st["start"], st["dur"] = r["start"], r["dur"]
+        st["lines"] = TR.shift_lines(frm["lines"], delta, r["dur"])
+        st["words"] = TR.shift_lines(frm["words"], delta, r["dur"])
+        st["result"] = None
+        trim_text()
+        trim_draw()
+        return r
+
+    def trim_done():
+        render_lyrics()
+        draw_sub()
+
+    def trim_text():
+        for k, v in (("s", st["start"]), ("e", t_end())):
+            e = trim_w.get(k)
+            if e and e.winfo_exists() and root.focus_get() is not e:
+                trim_w[k + "v"].set(TR.fmt(v))
+        if trim_w.get("d") and trim_w["d"].winfo_exists():
+            trim_w["d"].configure(text=f"Durée {dur_txt(st['dur'])}")
+        for c in trim_w.get("presets") or []:
+            if c.winfo_exists():
+                on = abs(st["dur"] - c.v) < 0.0005
+                c.configure(bg=ACCENT if on else PANEL3, fg="#1b1204" if on else FG)
+        for k in ("start", "end"):
+            b = trim_w.get("b" + k)
+            if b and b.winfo_exists():
+                on = st["trim"]["edge"] == k
+                b.configure(bg=ACCENT if on else PANEL3, fg="#1b1204" if on else FG)
+
+    def bars(cv, peaks, w, hh, color_at):
+        n = len(peaks)
+        for i, v in enumerate(peaks):
+            v = max(0.03, v) * 0.92
+            x = i * w / n
+            cv.create_rectangle(x, hh / 2 - v * hh / 2, x + max(1, w / n - 1), hh / 2 + v * hh / 2, fill=color_at(i), width=0)
+
+    def trim_draw(head=None):
+        ov, lp = trim_w.get("ov"), trim_w.get("lp")
+        if not (ov and lp and ov.winfo_exists() and st["audio"]):
+            return
+        T = t_total() or max(t_end(), 1.0)
+        s, e = st["start"], t_end()
+        W = st["wave"]
+        pcm = W["pcm"] if W else None
+        # vue d'ensemble : le son entier
+        ov.delete("all")
+        w, hh = max(10, ov.winfo_width()), int(ov["height"])
+        nb = max(40, w // 4)
+        if pcm and (not W["overview"] or len(W["overview"]) != nb):
+            W["overview"] = TR.peaks(pcm, W["sr"], 0, len(pcm) / W["sr"], nb)
+        pk = (W and W["overview"]) or [0.04] * nb
+        bars(ov, pk, w, hh, lambda i: FG if s <= (i + 0.5) / len(pk) * T <= e else LINE)
+        xs, xe = s / T * w, e / T * w
+        ov.create_rectangle(xs + 1, 1, max(xs + 2, xe - 1), hh - 1, outline=ACCENT, width=2)
+        for x, k in ((xs, "start"), (xe - 9, "end")):
+            ov.create_rectangle(x, 0, x + 9, hh, fill=ACCENT, width=0)
+            ov.create_rectangle(x + 4, hh / 2 - 7, x + 5, hh / 2 + 7, fill="#1b1204", width=0)
+        if head is not None:
+            ov.create_line(head / T * w, 0, head / T * w, hh, fill=FG, width=2)
+        # loupe : autour du bord choisi, à la milliseconde
+        lp.delete("all")
+        w, hh = max(10, lp.winfo_width()), int(lp["height"])
+        c = e if st["trim"]["edge"] == "end" else s
+        span = st["trim"]["loupe"]
+        a0 = c - span / 2
+        nb = max(40, w // 3)
+        pk = TR.peaks(pcm, W["sr"], a0, a0 + span, nb) if pcm else [0.04] * nb
+        bars(lp, pk, w, hh - 14, lambda i: FG if s <= a0 + (i + 0.5) / nb * span <= e and 0 <= a0 + (i + 0.5) / nb * span <= T else LINE)
+        tick = 0.1 if span <= 1 else 0.5 if span <= 4 else 1.0
+        t = (int(a0 / tick) + (1 if a0 > 0 else 0)) * tick
+        while t <= a0 + span:
+            x = (t - a0) / span * w
+            lp.create_line(x, hh - 12, x, hh - 8, fill=FAINT)
+            t += tick
+        lp.create_text(3, hh - 1, text=TR.fmt(max(0.0, a0)), anchor="sw", fill=FAINT, font=(MONO, 7))
+        lp.create_text(w - 3, hh - 1, text=TR.fmt(a0 + span), anchor="se", fill=FAINT, font=(MONO, 7))
+        lp.create_line(w / 2, 0, w / 2, hh - 14, fill=ACCENT, width=2)
+        lp.create_polygon(w / 2 - 6, 0, w / 2 + 6, 0, w / 2, 7, fill=ACCENT)
+        if head is not None and a0 <= head <= a0 + span:
+            x = (head - a0) / span * w
+            lp.create_line(x, 0, x, hh - 14, fill=FG, width=2)
+
+    def listen(a, b, loop=False):
+        if not st["audio"]:
+            return
+        if st["playing"]:
+            stop_play()
+        a = max(0.0, a)
+        if not PLAYER.play_range(st["audio"], a, b):
+            ctx.toast("Écoute possible sur Windows seulement")
+            return
+        st["listen"] = {"a": a, "b": b, "loop": loop, "id": time.time()}
+        tick_listen(st["listen"]["id"])
+
+    def tick_listen(lid):
+        L = st["listen"]
+        if not L or L["id"] != lid:
+            return
+        pos = PLAYER.position() / 1000
+        if pos >= L["b"] - 0.01 or PLAYER.mode() not in ("playing", "seeking"):
+            if L["loop"] and PLAYER.play_range(st["audio"], L["a"], L["b"]):
+                root.after(30, lambda: tick_listen(lid))
+                return
+            st["listen"] = None
+            trim_draw()
+            return
+        trim_draw(pos)
+        root.after(30, lambda: tick_listen(lid))
+
+    def listen_edge():
+        if st["trim"]["edge"] == "end":
+            listen(t_end() - 1.5, t_end())
+        else:
+            listen(st["start"], st["start"] + 1.5)
+
+    def trim_ui(parent):
+        tr = st["trim"]
+        box = tk.Frame(parent, bg=PANEL)
+        box.pack(fill="x", pady=(8, 0))
+        ov = tk.Canvas(box, height=56, bg=PANEL2, highlightthickness=0, cursor="hand2")
+        ov.pack(fill="x")
+        lp = tk.Canvas(box, height=74, bg=PANEL2, highlightthickness=0, cursor="sb_h_double_arrow")
+        lp.pack(fill="x", pady=(6, 0))
+        trim_w.update(ov=ov, lp=lp)
+        drag = {}
+
+        def ov_down(e):
+            T = t_total() or max(t_end(), 1.0)
+            w = max(10, ov.winfo_width())
+            xs, xe = st["start"] / T * w, t_end() / T * w
+            mode = None
+            if abs(e.x - xs) <= 12 and abs(e.x - xs) <= abs(e.x - xe):
+                mode = "start"
+            elif abs(e.x - xe) <= 12:
+                mode = "end"
+            elif xs < e.x < xe:
+                mode = "move"
+            drag.clear()
+            drag.update(cv="ov", mode=mode, x0=e.x, t0=e.x / w * T, moved=False, T=T, w=w,
+                        frm={"start": st["start"], "end": t_end(), "lines": st["lines"], "words": st["words"]})
+            if mode in ("start", "end"):
+                tr["edge"] = mode
+            trim_text()
+            trim_draw()
+
+        def ov_move(e):
+            if drag.get("cv") != "ov" or not drag.get("mode"):
+                return
+            if not drag["moved"] and abs(e.x - drag["x0"]) < 3:
+                return
+            drag["moved"] = True
+            dt = (e.x - drag["x0"]) / drag["w"] * drag["T"]
+            f = drag["frm"]
+            if drag["mode"] == "start":
+                trim_set(f["start"] + dt, f["end"], "start", f)
+            elif drag["mode"] == "end":
+                trim_set(f["start"], f["end"] + dt, "end", f)
+            else:
+                trim_set(f["start"] + dt, f["end"] + dt, "move", f)
+
+        def ov_up(e):
+            if drag.get("cv") != "ov":
+                return
+            d = dict(drag)
+            drag.clear()
+            if not d["moved"]:  # un clic : écoute depuis là
+                listen(d["t0"], t_end() if d["mode"] else d["t0"] + 6)
+                return
+            trim_done()
+            if d["mode"] == "end":
+                listen(t_end() - 1.5, t_end())
+            else:
+                listen(st["start"], st["start"] + 1.5)
+
+        def lp_down(e):
+            drag.clear()
+            drag.update(cv="lp", x0=e.x, w=max(10, lp.winfo_width()), moved=False,
+                        frm={"start": st["start"], "end": t_end(), "lines": st["lines"], "words": st["words"]})
+
+        def lp_move(e):
+            if drag.get("cv") != "lp":
+                return
+            if not drag["moved"] and abs(e.x - drag["x0"]) < 3:
+                return
+            drag["moved"] = True
+            dt = -(e.x - drag["x0"]) / drag["w"] * tr["loupe"]
+            f = drag["frm"]
+            if tr["edge"] == "end":
+                trim_set(f["start"], f["end"] + dt, "end", f)
+            else:
+                trim_set(f["start"] + dt, f["end"], "start", f)
+
+        def lp_up(e):
+            if drag.get("cv") != "lp":
+                return
+            moved = drag["moved"]
+            drag.clear()
+            if moved:
+                trim_done()
+            listen_edge()
+
+        def wheel(e):  # molette sur la loupe : ±1 pas
+            nudge(1 if (getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4) else -1)
+
+        ov.bind("<ButtonPress-1>", ov_down)
+        ov.bind("<B1-Motion>", ov_move)
+        ov.bind("<ButtonRelease-1>", ov_up)
+        lp.bind("<ButtonPress-1>", lp_down)
+        lp.bind("<B1-Motion>", lp_move)
+        lp.bind("<ButtonRelease-1>", lp_up)
+        lp.bind("<MouseWheel>", wheel)
+        ov.bind("<Configure>", lambda e: trim_draw())
+        lp.bind("<Configure>", lambda e: trim_draw())
+
+        def nudge(sign):
+            f = {"start": st["start"], "end": t_end(), "lines": st["lines"], "words": st["words"]}
+            d = sign * tr["step"]
+            root.focus_set()  # le champ affiche la nouvelle valeur
+            if tr["edge"] == "end":
+                trim_set(f["start"], f["end"] + d, "end", f)
+            else:
+                trim_set(f["start"] + d, f["end"], "start", f)
+            trim_done()
+
+        fields = tk.Frame(box, bg=PANEL)
+        fields.pack(fill="x", pady=(8, 0))
+        for k, edge, name in (("s", "start", "Début"), ("e", "end", "Fin")):
+            b = tk.Label(fields, text=name, font=(FONT, 9, "bold"), padx=9, pady=3, cursor="hand2")
+            b.pack(side="left", padx=(0 if k == "s" else 10, 4))
+            b.bind("<Button-1>", lambda e, edge=edge: (tr.update(edge=edge), trim_text(), trim_draw(), listen_edge()))
+            v = tk.StringVar(value=TR.fmt(st["start"] if k == "s" else t_end()))
+            ent = tk.Entry(fields, textvariable=v, width=10, bg=PANEL2, fg=FG, insertbackground=FG, relief="flat", font=(MONO, 10),
+                           highlightthickness=1, highlightbackground=LINE, highlightcolor=ACCENT)
+            ent.pack(side="left", ipady=3)
+
+            def commit(e=None, k=k, edge=edge, v=v):
+                t = TR.parse(v.get())
+                if t is None:
+                    ctx.toast("Écris le temps comme 1:23.456 (minutes:secondes.millisecondes)")
+                elif edge == "end":
+                    trim_set(st["start"], t, "end")
+                    trim_done()
+                else:
+                    trim_set(t, t_end(), "start")
+                    trim_done()
+                v.set(TR.fmt(st["start"] if k == "s" else t_end()))
+            ent.bind("<Return>", commit)
+            ent.bind("<FocusOut>", commit)
+            ent.bind("<FocusIn>", lambda e, edge=edge: (tr.update(edge=edge), trim_text(), trim_draw()))
+            trim_w.update({k: ent, k + "v": v, "b" + edge: b})
+        row = tk.Frame(box, bg=PANEL)
+        row.pack(fill="x", pady=(8, 0))
+        Btn(row, "−", lambda: nudge(-1), kind="subtle", padx=10, pady=0).pack(side="left")
+        steps = []
+        for val, name in ((0.001, "1 ms"), (0.01, "10 ms"), (0.1, "0,1 s"), (1.0, "1 s")):
+            c = chip(row, name, lambda val=val: (tr.update(step=val), [x.configure(bg=ACCENT if x.v == val else PANEL3,
+                                                                                 fg="#1b1204" if x.v == val else FG) for x in steps]),
+                     on=tr["step"] == val)
+            c.v = val
+            steps.append(c)
+            c.pack(side="left", padx=(4, 0))
+        Btn(row, "+", lambda: nudge(1), kind="subtle", padx=10, pady=0).pack(side="left", padx=(4, 0))
+        trim_w["d"] = label(row, f"Durée {dur_txt(st['dur'])}", 9, MUTED)
+        trim_w["d"].pack(side="right")
+        row2 = tk.Frame(box, bg=PANEL)
+        row2.pack(fill="x", pady=(6, 0))
+        label(row2, "Loupe", 9, MUTED).pack(side="left")
+        zs = []
+        for val in (1, 4, 15):
+            c = chip(row2, f"{val} s", lambda val=val: (tr.update(loupe=val), [x.configure(bg=ACCENT if x.v == val else PANEL3,
+                                                                                         fg="#1b1204" if x.v == val else FG) for x in zs],
+                                                           trim_draw()), on=tr["loupe"] == val)
+            c.v = val
+            zs.append(c)
+            c.pack(side="left", padx=(4, 0))
+        row3 = tk.Frame(box, bg=PANEL)
+        row3.pack(fill="x", pady=(6, 0))
+        label(row3, "Écouter", 9, MUTED).pack(side="left")
+        for name, fn in (("▶ Extrait", lambda: listen(st["start"], t_end(), tr["loop"])), ("▶ Début", lambda: listen(st["start"], st["start"] + 2)),
+                         ("▶ Fin", lambda: listen(t_end() - 2, t_end()))):
+            Btn(row3, name, fn, kind="subtle", padx=8, pady=0).pack(side="left", padx=(4, 0))
+        loop = tk.BooleanVar(value=tr["loop"])
+        tk.Checkbutton(row3, text="En boucle", variable=loop, bg=PANEL, fg=MUTED, selectcolor=PANEL2, activebackground=PANEL,
+                       activeforeground=FG, font=(FONT, 9), command=lambda: tr.update(loop=loop.get())).pack(side="right")
+        durs = tk.Frame(box, bg=PANEL)
+        durs.pack(anchor="w", pady=(6, 0))
+        trim_w["presets"] = []
+        for d in DURS:
+            c = chip(durs, f"{d} s", lambda d=d: (trim_set(st["start"], st["start"] + d, "end"), trim_done()),
+                     on=abs(st["dur"] - d) < 0.0005)
+            c.v = d
+            c.pack(side="left", padx=(0, 4))
+            trim_w["presets"].append(c)
+        trim_text()
+        root.after(30, trim_draw)
 
     def render_sound():
         clear(s_sound)
@@ -535,27 +862,7 @@ def build(ctx):
             if not st["voice"]:
                 label(s_sound, "C'est l'instru (sans ta voix) : choisis plutôt une version pour que les paroles soient écrites.", 9, "#e8894a",
                       wrap=390).pack(anchor="w", pady=(6, 0))
-            rng = tk.Frame(s_sound, bg=PANEL)
-            rng.pack(fill="x", pady=(8, 0))
-            start_lbl = label(rng, f"Début {_mmss(st['start'])[:-2]}", 9, FG, bold=True)
-            start_lbl.pack(anchor="w")
-            sc = tk.Scale(rng, from_=0, to=max(1, int(st["dur_total"] - 1)), orient="horizontal", resolution=0.5, showvalue=False,
-                          bg=PANEL, troughcolor=PANEL3, highlightthickness=0, bd=0, sliderrelief="flat", activebackground=ACCENT)
-            sc.set(st["start"])
-            sc.pack(fill="x")
-
-            def on_start(v):
-                st["start"] = float(v)
-                start_lbl.configure(text=f"Début {_mmss(st['start'])[:-2]}")
-                if st["lines"]:
-                    st["lines"], st["words"] = [], []
-                    render_lyrics()
-            sc.configure(command=on_start)
-            durs = tk.Frame(s_sound, bg=PANEL)
-            durs.pack(anchor="w", pady=(6, 0))
-            for d in DURS:
-                chip(durs, f"{d} s", lambda d=d: (st.update(dur=d, lines=[ln for ln in st["lines"] if ln["s"] < d]), render_all()),
-                     on=st["dur"] == d).pack(side="left", padx=(0, 4))
+            trim_ui(s_sound)
             voc = tk.Frame(s_sound, bg=PANEL)
             voc.pack(fill="x", pady=(8, 0))
             if st["vocals"]:

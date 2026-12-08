@@ -949,6 +949,22 @@ def _run_whisper(cmd, exe, dur, say):
     return proc.returncode, tail
 
 
+def wave_samples(path, sr=8000):
+    """Le son entier en mono 8 kHz (entiers 16 bits) : forme d'onde du choix de l'extrait."""
+    import array
+    ffmpeg = C.tool_path("ffmpeg.exe")
+    pcm = array.array("h")
+    if not ffmpeg:
+        return pcm
+    try:
+        r = subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(path), "-ac", "1", "-ar", str(sr),
+                            "-f", "s16le", "-"], capture_output=True, timeout=180, creationflags=C.NO_WINDOW, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return pcm
+    pcm.frombytes(r.stdout[: len(r.stdout) // 2 * 2])
+    return pcm
+
+
 def audio_duration(path):
     d = C.audio_seconds(path)
     return round(d, 2) if d else None

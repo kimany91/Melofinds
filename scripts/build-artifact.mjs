@@ -30,6 +30,7 @@ const MODULES = [
   'src/core/genart.js',
   'src/core/textfx.js',
   'src/core/kinetic.js',
+  'src/core/trim.js',
   'src/youtube/demo.js',
 ];
 
