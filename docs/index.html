@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-08T07:57:19.253Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-08T08:04:40.769Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1380,7 +1380,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 08/12/2026 à 08:57</p>
+    <p class="build-stamp">Version du 08/12/2026 à 09:04</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -12140,15 +12140,15 @@ function asrWords(chunks, lead, dur, real) {
   return out;
 }
 // Whisper s'arrête parfois en route (rap rapide sur un beat) : un passage de plus de PHONE_GAP s
-// sans aucun mot est réécouté tout seul (fenêtres de 25 s au plus), jusqu'à PHONE_RELISTEN fois
+// sans aucun mot est réécouté tout seul (morceaux de 12 s au plus), jusqu'à PHONE_RELISTEN fois
 const PHONE_GAP = 3.5;
-const PHONE_RELISTEN = 6;
+const PHONE_RELISTEN = 8;
 function asrGaps(words, real) {
   const gaps = [];
   let at = 0;
   for (const w of words) { if (w.s - at > PHONE_GAP) gaps.push([Math.max(0, at - 0.2), w.s]); at = Math.max(at, w.e); }
   if (real - at > PHONE_GAP) gaps.push([Math.max(0, at - 0.2), real]);
-  return gaps.flatMap(([a, b]) => { const out = []; for (let x = a; x < b - 1; x += 24) out.push([x, Math.min(b, x + 25)]); return out; });
+  return gaps.flatMap(([a, b]) => { const out = []; for (let x = a; x < b - 1; x += PHONE_PIECE) out.push([x, Math.min(b, x + PHONE_PIECE + 1)]); return out; });
 }
 function asrMerge(words, add) {
   const k = (w) => lyricKey(w.w);
@@ -12159,45 +12159,58 @@ function asrMerge(words, add) {
 // 1 s de son en plus de chaque côté (le mot à la frontière est entendu en entier). Le découpage
 // automatique de la bibliothèque perdait des passages entiers et décalait les mots.
 const PHONE_WIN = 26;
+const PHONE_PIECE = 11;  // une fenêtre où Whisper n'entend rien (intro sans voix qui le « décroche ») : réécoutée en morceaux
 const PHONE_PAD = 1;
-function asrCuts(samples, rate = 16000) {
-  const real = samples.length / rate;
-  const cuts = [0];
+// coupes entre a et b (s) : morceaux de `win` s au plus, coupés au moment le plus calme
+function asrCuts(samples, a = 0, b = samples.length / 16000, win = PHONE_WIN, rate = 16000) {
+  const cuts = [a];
   const fr = Math.round(rate * 0.2);
-  while (real - cuts[cuts.length - 1] > PHONE_WIN) {
+  const lo = win * 0.6;
+  while (b - cuts[cuts.length - 1] > win) {
     const c = cuts[cuts.length - 1];
-    let best = c + PHONE_WIN;
+    let best = c + win;
     let bv = Infinity;
-    for (let t = c + 16; t <= c + PHONE_WIN - 0.2; t += 0.1) {
-      const a = Math.floor(t * rate);
+    for (let t = c + lo; t <= c + win - 0.2; t += 0.1) {
+      const i0 = Math.floor(t * rate);
       let e = 0;
-      for (let i = a; i < a + fr; i += 4) e += samples[i] * samples[i];
+      for (let i = i0; i < i0 + fr && i < samples.length; i += 4) e += samples[i] * samples[i];
       if (e < bv) { bv = e; best = t + 0.1; }
     }
     cuts.push(best);
   }
-  cuts.push(real);
+  cuts.push(b);
   return cuts;
 }
-async function asrWindows(ext, real, model, step, lead) {
-  const cuts = asrCuts(ext.samples);
+// écoute du passage [a, b] (avec 1 s de marge de chaque côté) → mots qui commencent dans [a, b[
+async function asrSpan(ext, real, model, step, lead, a, b, first, last) {
+  const off = Math.max(0, a - PHONE_PAD);
+  const end = Math.min(real, b + PHONE_PAD);
+  const sub = off === 0 && end >= real ? ext.samples : ext.samples.slice(Math.floor(off * 16000), Math.floor(end * 16000));
+  const res = await asrRun(sub, model, step, lead);
+  const got = asrWords(res.chunks, lead, end - off, end - off).map((w) => ({ ...w, s: w.s + off, e: w.e + off }));
+  return { words: got.filter((w) => (first || w.s >= a - 0.05) && (last || w.s < b - 0.05)), text: String(res.text || ''), chunks: (res.chunks || []).length };
+}
+async function asrWindows(ext, real, model, step, lead, log) {
+  const cuts = asrCuts(ext.samples, 0, real);
   const parts = cuts.length - 1;
   const words = [];
   let raw = '';
-  let chunks = 0;
   for (let k = 0; k < parts; k++) {
-    const a = cuts[k];
-    const b = cuts[k + 1];
-    const off = Math.max(0, a - PHONE_PAD);
-    const end = Math.min(real, b + PHONE_PAD);
-    const sub = parts === 1 ? ext.samples : ext.samples.slice(Math.floor(off * 16000), Math.floor(end * 16000));
-    const res = await asrRun(sub, model, (t, p) => step(parts > 1 && /Écoute/.test(t) ? `Écoute des paroles (partie ${k + 1}/${parts})…` : t, p), lead);
-    chunks += (res.chunks || []).length;
-    raw += ` ${res.text || ''}`;
-    const got = asrWords(res.chunks, lead, end - off, end - off).map((w) => ({ ...w, s: w.s + off, e: w.e + off }));
-    words.push(...got.filter((w) => (k === 0 || w.s >= a - 0.05) && (k === parts - 1 || w.s < b - 0.05)));
+    const say = (t, p) => step(parts > 1 && /Écoute/.test(t) ? `Écoute des paroles (partie ${k + 1}/${parts})…` : t, p);
+    const r = await asrSpan(ext, real, model, say, lead, cuts[k], cuts[k + 1], k === 0, k === parts - 1);
+    log.push({ lead, partie: [+cuts[k].toFixed(2), +cuts[k + 1].toFixed(2)], mots: r.words.length, texte: r.text.slice(0, 200) });
+    raw += ` ${r.text}`;
+    if (r.words.length || cuts[k + 1] - cuts[k] <= PHONE_PIECE + 1) { words.push(...r.words); continue; }
+    // rien entendu sur toute la fenêtre : en morceaux plus courts (souvent une intro sans voix l'a « décroché »)
+    const sc = asrCuts(ext.samples, cuts[k], cuts[k + 1], PHONE_PIECE);
+    for (let q = 0; q < sc.length - 1; q++) {
+      const r2 = await asrSpan(ext, real, model, say, lead, sc[q], sc[q + 1], k === 0 && q === 0, k === parts - 1 && q === sc.length - 2);
+      log.push({ lead, morceau: [+sc[q].toFixed(2), +sc[q + 1].toFixed(2)], mots: r2.words.length, texte: r2.text.slice(0, 200) });
+      raw += ` ${r2.text}`;
+      if (r2.words.length >= 2) words.push(...r2.words);  // un mot seul sur du beat : Whisper qui invente
+    }
   }
-  return { words: words.sort((x, y) => x.s - y.s), raw, chunks, parts };
+  return { words: words.sort((x, y) => x.s - y.s), raw };
 }
 async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'precis', onStep } = {}) {
   const step = onStep || (() => {});
@@ -12211,10 +12224,9 @@ async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', 
   let words = [];
   let raw = '';
   for (const lead of [PHONE_LEAD, 0]) {
-    const res = await asrWindows(ext, real, model, step, lead);
+    const res = await asrWindows(ext, real, model, step, lead, log);
     raw = String(res.raw || '').replace(/[♪♫♬*]|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
     words = res.words.filter((w) => w.s < Math.min(dur, real - 0.1));
-    log.push({ lead, parties: res.parts, chunks: res.chunks, mots: words.length, texte: raw.slice(0, 300) });
     if (words.length) break;
   }
   // les passages sautés par Whisper : réécoutés un par un
