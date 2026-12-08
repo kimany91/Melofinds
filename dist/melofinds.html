@@ -1368,7 +1368,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 08/12/2026 à 14:40</p>
+    <p class="build-stamp">Version du 08/12/2026 à 15:35</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -12220,6 +12220,22 @@ const promo = {
   text: local.get('promoText', ''), vis: { start: 0, len: null, speed: 1 }, vdur: 0, gen: null, w3d: null, genFeats: null,
   mode: local.get('promoMode', 'court'), asrModel: ['leger', 'puissant'].includes(local.get('promoAsr', 'precis')) ? local.get('promoAsr', 'precis') : 'precis', localVisuals: [],
 };
+// Whisper coupé en route (le téléphone a manqué de mémoire et a fermé la page) : la prochaine
+// écoute prend le modèle plus léger, et on le dit.
+{
+  const cut = local.get('asrBusy', null);
+  if (cut) {
+    local.set('asrBusy', null);
+    const down = { puissant: 'precis', 'gpu-small': 'precis', precis: 'leger' }[cut.model];
+    if (down && Date.now() - (cut.t || 0) < 2 * 3600e3) {
+      promo.asrModel = down;
+      local.set('promoAsr', down);
+      setTimeout(() => toast(`Ton téléphone a manqué de mémoire pendant l’écoute des paroles : le modèle « ${ASR_MODELS[down].label} » (plus léger) sera utilisé. Tu peux le changer dans Promo.`), 1500);
+    } else if (Date.now() - (cut.t || 0) < 2 * 3600e3) {
+      setTimeout(() => toast('Ton téléphone a manqué de mémoire pendant l’écoute des paroles : ferme les autres applis, choisis un extrait plus court, ou fais-le sur ton PC.'), 1500);
+    }
+  }
+}
 // Où ça se fait : dans le logiciel → le PC ; ailleurs → ce téléphone (par défaut), ou le PC relié au choix
 const promoPcOk = () => Boolean(pcBridge()) || prRemoteOk();
 function promoEngine() {
@@ -12509,7 +12525,8 @@ function asrGpuProbe() {
 }
 // moteurs à essayer pour ce réglage, dans l'ordre
 function asrPlan(model) {
-  const wasm = (mid) => [[mid, 'wasm', { encoder_model: 'q8', decoder_model_merged: 'q8' }], [mid, 'wasm', 'fp32']];
+  // fp32 seulement en secours du petit modèle : sur Whisper small, il prend ~1 Go et le téléphone ferme l'appli
+  const wasm = (mid) => [[mid, 'wasm', { encoder_model: 'q8', decoder_model_merged: 'q8' }], ...(mid === ASR_MODELS.leger.id ? [[mid, 'wasm', 'fp32']] : [])];
   const small = ASR_MODELS.precis.id;
   if (model !== 'puissant' && model !== 'gpu-small') return wasm((ASR_MODELS[model] || ASR_MODELS.precis).id);
   const g = asr.gpuBad ? {} : asr.gpu || {};
@@ -12691,7 +12708,24 @@ async function asrWindows(ext, real, model, step, lead, log) {
   }
   return { words: words.sort((x, y) => x.s - y.s), raw };
 }
-async function transcribeOnPhone(blob, start, dur, { mode = 'court', text = '', model = 'precis', onStep } = {}) {
+async function transcribeOnPhone(blob, start, dur, opts = {}) {
+  local.set('asrBusy', { model: opts.model || 'precis', t: Date.now() });
+  try {
+    return await transcribeOnPhoneRun(blob, start, dur, opts);
+  } finally {
+    local.set('asrBusy', null);
+    asrFree();
+  }
+}
+// Whisper arrêté : sa mémoire (plusieurs centaines de Mo) est rendue au téléphone. Il est relu
+// depuis le cache (pas retéléchargé) à la prochaine écoute.
+function asrFree() {
+  try { asr.worker?.terminate(); } catch { /* déjà arrêté */ }
+  asr.worker = null;
+  for (const j of asr.jobs.values()) j({ type: 'err', msg: 'arrêté' });
+  asr.jobs.clear();
+}
+async function transcribeOnPhoneRun(blob, start, dur, { mode = 'court', text = '', model = 'precis', onStep } = {}) {
   const step = onStep || (() => {});
   step('Lecture de ton son…', null);
   if (model === 'puissant') await asrGpuProbe();
