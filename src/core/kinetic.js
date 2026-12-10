@@ -5,7 +5,7 @@
 // morceau (mesures genFeatures) : pulsation, décalage net sur les plus gros coups. Rien au hasard. Même calcul que Melofinds PC (pc/mf_kinetic.py) : seule la
 // mesure de largeur des mots vient du navigateur.
 
-import { fxWarp, fxSeed, PROMO_WARPS } from './textfx.js';
+import { fxWarp, fxSeed, fxState, PROMO_WARPS, PROMO_FX } from './textfx.js';
 
 export const KIN_W = 1080;
 export const KIN_H = 1920;
@@ -307,13 +307,24 @@ export function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre
         const a = Math.max(t0, k / KIN_FPS);
         const b = Math.min(t1, (k + 1) / KIN_FPS);
         if (cur && cur.key === key) { cur.t1 = b; continue; }
-        cur = { key, t0: a, t1: b, w: words[j], x: at.x, y: at.y, em: at.em, col, alt, dx, split: st.split, sc: st.sc, alpha: 1 };
+        cur = { key, t0: a, t1: b, w: words[j], x: at.x, y: at.y, em: at.em, col, alt, dx, split: st.split, sc: st.sc, alpha: 1, w0: t0, w1: t1 };
         out.push(cur);
       }
     }
   });
-  return out.map((p) => { const { key, ...q } = p; q.t0 = kr(q.t0); q.t1 = kr(q.t1); return q; }).filter((p) => p.t1 - p.t0 >= 0.01);
+  return out.map((p) => { const { key, ...q } = p; q.t0 = kr(q.t0); q.t1 = kr(q.t1); q.w0 = kr(q.w0); q.w1 = kr(q.w1); return q; }).filter((p) => p.t1 - p.t0 >= 0.01);
 }
+
+/** Animation des paroles (textfx) sur un mot du texte géant à l'instant t : elle joue quand le mot arrive
+ *  (w0), et la sortie en fondu à la fin de son plan (w1). Même calcul que Melofinds PC (fx_word). */
+export const KIN_FX_SPEED = 2;  // les mots du rap passent vite : animations jouées 2 fois plus vite que sur les sous-titres
+export function kinFxAt(fx, p, t) {
+  if (!PROMO_FX[fx] || fx === 'aucune' || p.w0 === undefined) return null;
+  const r = KIN_FPS * KIN_FX_SPEED;
+  return fxState(fx, Math.max(0, Math.floor((t - p.w0) * r + 1e-6)), Math.max(0.05, (p.w1 - p.w0) * KIN_FX_SPEED), [...p.w].length, fxSeed(p.w, 0), p.w);
+}
+/** Les décalages d'une animation sont pensés pour des sous-titres (~150 px) : à l'échelle du mot géant. */
+export const kinFxZoom = (em) => Math.max(1, em / 150);
 
 const KIN_X0 = 70, KIN_X1 = 1010; // largeur utile du texte géant (px sur 1080)
 

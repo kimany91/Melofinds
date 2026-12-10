@@ -401,12 +401,31 @@ def plan(lines, font, measure, layout_="empile", pos="centre", scale=1.0, case="
                     cur["t1"] = b
                     continue
                 cur = {"key": key, "t0": a, "t1": b, "w": words[j], "x": at["x"], "y": at["y"], "em": at["em"],
-                       "col": col, "alt": alt, "dx": _r(dx), "split": st["split"], "sc": st["sc"], "alpha": 1.0}
+                       "col": col, "alt": alt, "dx": _r(dx), "split": st["split"], "sc": st["sc"], "alpha": 1.0, "w0": t0, "w1": t1}
                 out.append(cur)
     for p in out:
         p.pop("key", None)
-        p["t0"], p["t1"] = _r(p["t0"]), _r(p["t1"])
+        p["t0"], p["t1"], p["w0"], p["w1"] = _r(p["t0"]), _r(p["t1"]), _r(p["w0"]), _r(p["w1"])
     return [p for p in out if p["t1"] - p["t0"] >= 0.01]
+
+
+FX_SPEED = 2  # les mots du rap passent vite : animations jouées 2 fois plus vite que sur les sous-titres
+
+
+def fx_frames(fx, p):
+    """Animation des paroles (mf_textfx) sur un mot du texte géant : [(t0, t1, état)] en secondes. Elle joue quand
+    le mot arrive (w0), et la sortie en fondu à la fin de son plan (w1). Même calcul que le site (kinFxAt)."""
+    import mf_textfx as T
+    if fx not in T.FX or fx == "aucune":
+        return []
+    d = max(0.05, (p["w1"] - p["w0"]) * FX_SPEED)
+    r = T.FPS * FX_SPEED
+    return [(p["w0"] + k0 / r, p["w0"] + k1 / r, s) for k0, k1, s in T.frames(fx, d, len(p["w"]), T.seed_of(p["w"], 0), p["w"])]
+
+
+def fx_zoom(em):
+    """Les décalages d'une animation sont pensés pour des sous-titres (~150 px) : à l'échelle du mot géant."""
+    return max(1.0, em / 150)
 
 
 KIN_X0, KIN_X1 = 70, 1010  # largeur utile du texte géant (px sur 1080)

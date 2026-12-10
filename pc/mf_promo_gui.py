@@ -1387,12 +1387,11 @@ def build(ctx):
         if giant():
             chip(s_sty, ("✓ " if st["kin"]["adapt"] else "") + "Suit le son : pulse sur les kicks, décalage net sur les gros coups",
                  lambda: set_kin(adapt=not st["kin"]["adapt"]), on=st["kin"]["adapt"]).pack(anchor="w", pady=(8, 0))
-        else:
-            label(s_sty, "Animation des paroles", 9, MUTED).pack(anchor="w", pady=(10, 0))
-            fr = tk.Frame(s_sty, bg=PANEL)
-            fr.pack(anchor="w", pady=(4, 0))
-            for n, (k, lab) in enumerate(TFX.FX.items()):
-                chip(fr, lab, lambda k=k: set_fx(k), on=st["fx"] == k).grid(row=n // 5, column=n % 5, padx=(0, 4), pady=(0, 4), sticky="we")
+        label(s_sty, "Animation des mots (chaque mot quand il arrive)" if giant() else "Animation des paroles", 9, MUTED).pack(anchor="w", pady=(10, 0))
+        fr = tk.Frame(s_sty, bg=PANEL)
+        fr.pack(anchor="w", pady=(4, 0))
+        for n, (k, lab) in enumerate(TFX.FX.items()):
+            chip(fr, lab, lambda k=k: set_fx(k), on=st["fx"] == k).grid(row=n // 5, column=n % 5, padx=(0, 4), pady=(0, 4), sticky="we")
         label(s_sty, "Déformation du texte (glitch, pics… dans la vidéo)", 9, MUTED).pack(anchor="w", pady=(6, 0))
         fw = tk.Frame(s_sty, bg=PANEL)
         fw.pack(anchor="w", pady=(4, 0))

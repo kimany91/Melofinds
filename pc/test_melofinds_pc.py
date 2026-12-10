@@ -3309,8 +3309,21 @@ class TexteGeant(unittest.TestCase):
             self.assertEqual(len(p), len(c["plan"]))
             for q, r in zip(p, c["plan"]):
                 self.assertEqual(list(q["col"]), r["col"])
-                for k in ("t0", "t1", "x", "y", "em", "dx", "split", "sc", "alpha"):
+                for k in ("t0", "t1", "x", "y", "em", "dx", "split", "sc", "alpha", "w0", "w1"):
                     self.assertAlmostEqual(q[k], r[k], places=2)
+
+    def test_animations_sur_le_texte_geant(self):
+        PM = self.PM
+        L = [{"t": "Je roule la nuit", "s": 0, "e": 2}]
+        kin = {"layout": "empile"}
+        ev = lambda fx: [x for x in PM.make_ass(L, style="impact", fx=fx, kin=kin).splitlines() if x.startswith("Dialogue")]
+        plain = ev("aucune")
+        self.assertFalse(any("\\blur" in x or "\\1a" in x for x in plain))
+        self.assertTrue(any("\\blur" in x for x in ev("gothique")))  # mise au point : chaque mot sort du flou
+        self.assertTrue(any("\\1a&H" in x for x in ev("fondu")))  # fondu : chaque mot arrive en fondu
+        self.assertTrue(any("{\\alpha&HFF&}" in x for x in ev("arcade")))  # machine : lettre par lettre
+        self.assertTrue(any("\\fscx1" in x for x in ev("choc")))  # choc : arrive plus gros
+        self.assertGreater(len(ev("fondu")), len(plain))
 
     def test_deformations_comme_le_site(self):
         import mf_textfx as T
@@ -3384,14 +3397,14 @@ class TexteGeant(unittest.TestCase):
         PM = self.PM
         lines = [{"t": "Pour me consoler j'me", "s": 0.2, "e": 2.0, "wo": [0, 0.35, 0.6, 1.2]}, {"t": "vacances", "s": 2.0, "e": 3.0}]
         feats = [{"b": 0.5, "m": 0.3, "h": 0.2, "beat": max(0.0, 1 - (k % 15) / 6), "phase": 0} for k in range(100)]
-        calm = PM.make_ass(lines, "impact", kin={"layout": "empile", "ink": "blanc", "accent": "rouge"})
+        calm = PM.make_ass(lines, "impact", fx="aucune", kin={"layout": "empile", "ink": "blanc", "accent": "rouge"})
         ev = [x for x in calm.splitlines() if x.startswith("Dialogue")]
         self.assertEqual(len(ev), 5)  # un mot = un événement (rien ne bouge sans « Suit le son »)
         self.assertTrue(any("\\1c&H2014D6&" in x and "CONSOLER" in x for x in ev))  # le mot fort en rouge
         # « POUR » (0,35 s seul) aurait flashé : il reste dans le plan de « me consoler », chaque mot arrive à son moment
         self.assertEqual([x.split(",")[1] for x in ev[:4]], ["0:00:00.20", "0:00:00.55", "0:00:00.80", "0:00:01.40"])
         self.assertTrue(all(x.split(",")[2] == "0:00:02.00" for x in ev[:4]))
-        live = PM.make_ass(lines, "impact", kin={"layout": "mot", "ink": "noir", "accent": "aucune", "adapt": True}, feats=feats)
+        live = PM.make_ass(lines, "impact", fx="aucune", kin={"layout": "mot", "ink": "noir", "accent": "aucune", "adapt": True}, feats=feats)
         lev = [x for x in live.splitlines() if x.startswith("Dialogue")]
         self.assertGreater(len(lev), 10)  # pulsation au rythme des coups
         self.assertTrue(all("\\1c&H0C0C0C&" in x for x in lev if x.startswith("Dialogue: 2")))  # jamais de flash de couleur

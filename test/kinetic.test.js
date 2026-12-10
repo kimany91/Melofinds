@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { kinPlan, kinWarpAt, kinGlue, kinWordTimes, kinLayout, kinHits, kinTokens, kinJoinElided, kinShots, KIN_SHOT_MIN } from '../src/core/kinetic.js';
+import { kinPlan, kinFxAt, kinWarpAt, kinGlue, kinWordTimes, kinLayout, kinHits, kinTokens, kinJoinElided, kinShots, KIN_SHOT_MIN } from '../src/core/kinetic.js';
 
 const fx = JSON.parse(readFileSync(new URL('./fixtures/kinetic.json', import.meta.url), 'utf8'));
 const meas = (w) => { let s = 0; for (const ch of w) s += ch.codePointAt(0); return Math.round((0.42 * [...w].length + 0.03 * (s % 7)) * 1e4) / 1e4; };
@@ -12,7 +12,7 @@ test('texte géant : même plan que Melofinds PC (mots, places, couleurs, réact
     assert.equal(p.length, c.plan.length, `${c.layout} ${c.pos} ${c.ink} ${c.accent}`);
     p.forEach((q, i) => {
       const r = c.plan[i];
-      for (const k of ['t0', 't1', 'w', 'x', 'y', 'em', 'dx', 'split', 'sc', 'alpha']) assert.ok(k === 'w' ? q[k] === r[k] : Math.abs(q[k] - r[k]) < 0.011, `${k} ${q[k]} ≠ ${r[k]}`);
+      for (const k of ['t0', 't1', 'w', 'x', 'y', 'em', 'dx', 'split', 'sc', 'alpha', 'w0', 'w1']) assert.ok(k === 'w' ? q[k] === r[k] : Math.abs(q[k] - r[k]) < 0.011, `${k} ${q[k]} ≠ ${r[k]}`);
       assert.deepEqual(q.col, r.col);
       assert.deepEqual(q.alt, r.alt);
     });
@@ -102,4 +102,17 @@ test('texte géant déformé (glitch, pics…) : même calcul que Melofinds PC',
     if (r) on++;
   }
   assert.ok(on > 100);
+});
+
+test('texte géant : les animations des paroles jouent sur chaque mot quand il arrive', () => {
+  const plan = kinPlan([{ t: 'Je roule la nuit', s: 0, e: 3 }], 'Anton', meas, { layout: 'mot' });
+  const p = plan.find((x) => x.w === 'ROULE');
+  assert.ok(p.w0 > 0 && p.w1 > p.w0);
+  assert.equal(kinFxAt('aucune', p, p.w0), null);
+  assert.equal(kinFxAt('fondu', p, p.w0).alpha, 0);  // le mot arrive en fondu…
+  assert.equal(kinFxAt('fondu', p, p.w0 + 0.2).alpha, 1);  // …puis reste net
+  const m = kinFxAt('arcade', p, p.w0 + 0.02);  // machine : lettre par lettre dans le mot
+  assert.ok(m.reveal >= 0 && m.reveal < 5 && m.rr === 1);
+  assert.ok(kinFxAt('choc', p, p.w0).sx > 1.15);
+  assert.equal(kinFxAt('choc', p, p.w0 + 0.15).sx, 1);
 });

@@ -1479,45 +1479,79 @@ def _kin_warp_segments(plan_, lines, warp, font):
     return segs
 
 
-def _kin_events(lines, st, pos, scale, kin, feats, fonts, warp="aucune"):
+def _kin_events(lines, st, pos, scale, kin, feats, fonts, warp="aucune", fx="aucune"):
     """Texte géant : un événement ASS par mot et par état (couleur, saut, copie décalée…).
-    warp : les mots affichés sont découpés en tranches qui glissent / colonnes étirées (comme le site)."""
+    warp : les mots affichés sont découpés en tranches qui glissent / colonnes étirées (comme le site).
+    fx : animation des paroles jouée sur chaque mot quand il arrive (mf_kinetic.fx_frames, comme le site)."""
     import mf_kinetic as K
+    import mf_textfx as T
     font = st["font"]
     measure = K.measurer(Path(fonts or fonts_dir()) / FONT_FILES.get(font, ""))
-    em_r, desc = FONT_EM.get(font, 1.3), K.FONT_DESC.get(font, 0.3)
+    em_r, desc, cap = FONT_EM.get(font, 1.3), K.FONT_DESC.get(font, 0.3), K.FONT_CAP.get(font, 0.72)
     out = []
     plan_ = K.plan(lines, font, measure, kin["layout"], pos, scale, st["case"], kin["ink"], kin["accent"], kin["adapt"], feats)
     segs = _kin_warp_segments(plan_, lines, warp, font)
     for p in plan_:
         if p["alpha"] <= 0:
             continue
-        text = _ass_text(p["w"], "")
+        letters = list(_ass_text(p["w"], ""))
         fs, bord = p["em"] * em_r, max(2.0, p["em"] * 0.012)
-        x, y = p["x"] + p["dx"], p["y"] + desc * p["em"]
-        al = "" if p["alpha"] >= 1 else f"\\alpha{_ass_alpha(p['alpha'])}"
+        z, wpx = K.fx_zoom(p["em"]), measure(p["w"]) * p["em"]
         other = (12, 12, 12) if p["col"] != (12, 12, 12) else (255, 255, 255)
         spans = [(p["t0"], p["t1"], None)]
         if segs:
             spans = [(max(p["t0"], a), min(p["t1"], b), stt) for a, b, stt in segs if a < p["t1"] and b > p["t0"]]
-        for t0, t1, stt in spans:
+        fxs = K.fx_frames(fx, p)
+        if fxs:
+            spans = [(max(a, c), min(b, e), stt, f) for a, b, stt in spans for c, e, f in fxs if c < b and e > a]
+        else:
+            spans = [(a, b, stt, None) for a, b, stt in spans]
+        for t0, t1, stt, f in spans:
             if t1 - t0 < 0.005:
                 continue
+            A = p["alpha"] * (f["alpha"] if f else 1.0)
+            if A <= 0:
+                continue
+            fsx, fsy = (f["sx"], f["sy"]) if f else (1.0, 1.0)
+            # l'animation grossit le mot depuis son centre et le décale à l'échelle du mot
+            x = p["x"] + p["dx"] + ((f["dx"] * z - (fsx - 1) * wpx * p["sc"] / 2) if f else 0.0)
+            y = p["y"] + desc * p["em"] + ((f["dy"] * z + (fsy - 1) * (desc + cap / 2) * p["em"] * p["sc"]) if f else 0.0)
+            if f and f["reveal"] >= 0:  # machine / mot à mot : lettres pas encore là invisibles
+                a0, a1 = f["reveal"], f["reveal"] + f["rr"]
+                part = ("{\\1a" + _ass_alpha(f["ra"] * A) + "\\3a" + _ass_alpha(0.5 * f["ra"] * A) + "}" + "".join(letters[a0:a1])) if f["rr"] else ""
+                text = "".join(letters[:a0]) + part + r"{\alpha&HFF&}" + "".join(letters[a1:])
+            else:
+                text = "".join(letters)
             span = f"{_ass_time(t0)},{_ass_time(t1)},Promo,,0,0,0,,"
             pieces = [(None, 0.0, 1.0)]
             ay = y
             if stt:
                 w, (x0, x1, y0, y1), ay = stt
                 pieces = _warp_cuts(w, x0, x1, y0, y1)
+            extra = ""
+            if f and f["blur"]:
+                extra += rf"\blur{f['blur'] * z:.1f}"
+            if f and f["rot"]:
+                extra += rf"\frz{-f['rot']:.2f}"
             for clip, dx, ky in pieces:
                 yy = ay + (y - ay) * ky  # colonne étirée autour du milieu des mots affichés
-                sc = f"\\fscx{p['sc'] * 100:.0f}\\fscy{p['sc'] * ky * 100:.0f}" if p["sc"] != 1 or ky != 1 else ""
+                sx, sy = p["sc"] * fsx, p["sc"] * fsy * ky
+                sc = f"\\fscx{sx * 100:.0f}\\fscy{sy * 100:.0f}" if sx != 1 or sy != 1 else ""
                 cl = rf"\clip({clip[0]:.0f},{clip[1]:.0f},{clip[2]:.0f},{clip[3]:.0f})" if clip else ""
+                at = lambda ox: f"\\an1\\pos({x + dx + ox:.1f},{yy:.1f})\\fs{fs:.1f}{sc}{cl}\\fsp0{extra}"
+                if f and f["glow"]:  # lueur douce
+                    c = _ass_col(T.NEON)
+                    out.append(f"Dialogue: 0,{span}{{{at(0)}\\bord{max(4.0, p['em'] * 0.05):.1f}\\blur{p['em'] * 0.06:.1f}\\shad0"
+                               f"\\1c{c}\\3c{c}\\alpha{_ass_alpha(0.4 * f['glow'] * A)}}}{text}")
                 if p["split"]:
-                    out.append(f"Dialogue: 1,{span}{{\\an1\\pos({x + dx + p['split']:.1f},{yy:.1f})\\fs{fs:.1f}{sc}{cl}\\fsp0\\bord0\\shad0"
-                               f"\\1c{_ass_col(p['alt'])}\\alpha{_ass_alpha(0.55 * p['alpha'])}}}{text}")
-                out.append(f"Dialogue: 2,{span}{{\\an1\\pos({x + dx:.1f},{yy:.1f})\\fs{fs:.1f}{sc}{cl}\\fsp0\\bord{bord:.1f}\\shad0"
-                           f"\\1c{_ass_col(p['col'])}\\3c{_ass_col(other)}\\3a&H80&{al}}}{text}")
+                    out.append(f"Dialogue: 1,{span}{{{at(p['split'])}\\bord0\\shad0"
+                               f"\\1c{_ass_col(p['alt'])}\\alpha{_ass_alpha(0.55 * A)}}}{text}")
+                if f and f["split"]:  # glitch : léger dédoublement
+                    for ox, col in ((-f["split"] * z, T.SPLIT[0]), (f["split"] * z, T.SPLIT[1])):
+                        out.append(f"Dialogue: 1,{span}{{{at(ox)}\\bord0\\shad0\\1c{_ass_col(col)}\\alpha{_ass_alpha(0.35 * A)}}}{text}")
+                al = "\\3a&H80&" if A >= 1 else f"\\1a{_ass_alpha(A)}\\3a{_ass_alpha(0.5 * A)}"
+                out.append(f"Dialogue: 2,{span}{{{at(0)}\\bord{bord:.1f}\\shad0"
+                           f"\\1c{_ass_col(p['col'])}\\3c{_ass_col(other)}{al}}}{text}")
     return out
 
 
@@ -1539,7 +1573,7 @@ def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop", kin=None,
             "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
     ev = []
     if kin["layout"] != "classique":
-        return "\n".join(head + _kin_events(lines, st, pos, scale, kin, feats, fonts, warp)) + "\n"
+        return "\n".join(head + _kin_events(lines, st, pos, scale, kin, feats, fonts, warp, fx)) + "\n"
     import mf_kinetic as K
     lines = [dict(x, t=K.join_elided(x["t"])) for x in lines]  # « j' m'arrêterais » jamais coupé
     for i, x in enumerate(lines):
