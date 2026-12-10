@@ -229,9 +229,21 @@ export const W3D_SPECIALS = {
     hint: 'Une prison immense sur des dizaines d’étages : la caméra file entre les barreaux, les grilles, les poutres et les chaînes qui pendent du plafond.' },
   squelette: { label: 'Le squelette', sw: ['#26221f', '#7fd36a'], grade: 'cine',
     hint: 'Un squelette (couleur au choix) marche sur des tas d’os dans une terre morte ; derrière lui l’herbe, les fleurs et les arbres repoussent. Plans de cinéma : travelling, plongée, contre-plongée, il lève la main et la vie jaillit autour de lui.' },
+  regard: { label: 'Les yeux', sw: ['#08080b', '#ff2b3c'], grade: 'cine', color: 'Couleur des yeux',
+    hint: 'Quelqu’un qu’on ne peut pas reconnaître, assis en tailleur, la tête dans les jambes, retenu par des dizaines de chaînes. Dans le noir, des yeux qui brillent (couleur au choix) s’ouvrent un à un et le regardent ; la caméra tourne autour de lui en plans de cinéma.' },
+  reine: { label: 'La reine', sw: ['#0a0812', '#a35cff'], grade: 'cine', color: 'Couleur de la lumière',
+    hint: 'Une reine d’échecs dans le noir. Une main vient la toucher du bout du doigt : au contact, les deux brillent de plus en plus fort (couleur au choix), se fissurent et explosent en supernova. Gros plans, macro sur le doigt, recul sur l’explosion.' },
   naufrage: { label: 'Le naufrage', sw: ['#0b1f2c', '#5fd0e0'], grade: 'cine',
     hint: 'Un voilier sur la mer. Une vague géante arrive, la tempête éclate, un éclair casse le mât ; il s’échoue sur des rochers et se brise. Des queues de sirène sortent de l’eau autour de l’épave, puis la caméra plonge dans un tourbillon où passent des silhouettes de sirènes. Jamais elle ne traverse un objet.' },
 };
+// couleur au choix des scènes « Les yeux » (les yeux) et « La reine » (la lumière et la supernova)
+export const W3D_SP_COLORS = { '#ff2b3c': 'Rouge', '#ff7a1a': 'Orange', '#ffc531': 'Or', '#3dff7e': 'Vert', '#22e0ff': 'Cyan', '#3a6bff': 'Bleu', '#a35cff': 'Violet', '#ff4fd2': 'Rose', '#ffffff': 'Blanc' };
+export const W3D_SP_COLOR_DEF = { regard: '#ff2b3c', reine: '#a35cff' };
+export function w3dSpColors(k) {
+  k = k && typeof k === 'object' ? k : {};
+  const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : d);
+  return Object.fromEntries(Object.entries(W3D_SP_COLOR_DEF).map(([n, d]) => [n, hex(k[n], d)]));
+}
 export const W3D_SKEL_COLORS = { '#ece4cf': 'Os', '#1c1c21': 'Noir', '#d8a93b': 'Or', '#3dff7e': 'Vert', '#ff3347': 'Rouge', '#3aa9ff': 'Bleu', '#b06bff': 'Violet', '#ffffff': 'Blanc' };
 export function w3dSkel(k) {
   k = k && typeof k === 'object' ? k : {};
@@ -286,6 +298,7 @@ export function w3dClean(c) {
     theme: pick(c.theme, W3D_THEMES, ''),
     special: pick(c.special, W3D_SPECIALS, ''),
     skel: w3dSkel(c.skel),
+    spc: w3dSpColors(c.spc),
     props,
     sky: pick(c.sky, W3D_SKIES, 'jour'),
     camera: { style: pick(cam.style, W3D_CAMS, 'drone'), height: num(cam.height, 0.3, 3, 1), seed: (Number(cam.seed) >>> 0) || 1, shake: num(cam.shake, 0, 1, 0.35), fov: num(cam.fov, 30, 90, 55) },

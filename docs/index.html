@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-10T21:55:21.348Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-10T23:41:16.337Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1506,7 +1506,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 10/12/2026 à 22:55</p>
+    <p class="build-stamp">Version du 11/12/2026 à 00:41</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -5817,9 +5817,21 @@ const W3D_SPECIALS = {
     hint: 'Une prison immense sur des dizaines d’étages : la caméra file entre les barreaux, les grilles, les poutres et les chaînes qui pendent du plafond.' },
   squelette: { label: 'Le squelette', sw: ['#26221f', '#7fd36a'], grade: 'cine',
     hint: 'Un squelette (couleur au choix) marche sur des tas d’os dans une terre morte ; derrière lui l’herbe, les fleurs et les arbres repoussent. Plans de cinéma : travelling, plongée, contre-plongée, il lève la main et la vie jaillit autour de lui.' },
+  regard: { label: 'Les yeux', sw: ['#08080b', '#ff2b3c'], grade: 'cine', color: 'Couleur des yeux',
+    hint: 'Quelqu’un qu’on ne peut pas reconnaître, assis en tailleur, la tête dans les jambes, retenu par des dizaines de chaînes. Dans le noir, des yeux qui brillent (couleur au choix) s’ouvrent un à un et le regardent ; la caméra tourne autour de lui en plans de cinéma.' },
+  reine: { label: 'La reine', sw: ['#0a0812', '#a35cff'], grade: 'cine', color: 'Couleur de la lumière',
+    hint: 'Une reine d’échecs dans le noir. Une main vient la toucher du bout du doigt : au contact, les deux brillent de plus en plus fort (couleur au choix), se fissurent et explosent en supernova. Gros plans, macro sur le doigt, recul sur l’explosion.' },
   naufrage: { label: 'Le naufrage', sw: ['#0b1f2c', '#5fd0e0'], grade: 'cine',
     hint: 'Un voilier sur la mer. Une vague géante arrive, la tempête éclate, un éclair casse le mât ; il s’échoue sur des rochers et se brise. Des queues de sirène sortent de l’eau autour de l’épave, puis la caméra plonge dans un tourbillon où passent des silhouettes de sirènes. Jamais elle ne traverse un objet.' },
 };
+// couleur au choix des scènes « Les yeux » (les yeux) et « La reine » (la lumière et la supernova)
+const W3D_SP_COLORS = { '#ff2b3c': 'Rouge', '#ff7a1a': 'Orange', '#ffc531': 'Or', '#3dff7e': 'Vert', '#22e0ff': 'Cyan', '#3a6bff': 'Bleu', '#a35cff': 'Violet', '#ff4fd2': 'Rose', '#ffffff': 'Blanc' };
+const W3D_SP_COLOR_DEF = { regard: '#ff2b3c', reine: '#a35cff' };
+function w3dSpColors(k) {
+  k = k && typeof k === 'object' ? k : {};
+  const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : d);
+  return Object.fromEntries(Object.entries(W3D_SP_COLOR_DEF).map(([n, d]) => [n, hex(k[n], d)]));
+}
 const W3D_SKEL_COLORS = { '#ece4cf': 'Os', '#1c1c21': 'Noir', '#d8a93b': 'Or', '#3dff7e': 'Vert', '#ff3347': 'Rouge', '#3aa9ff': 'Bleu', '#b06bff': 'Violet', '#ffffff': 'Blanc' };
 function w3dSkel(k) {
   k = k && typeof k === 'object' ? k : {};
@@ -5874,6 +5886,7 @@ function w3dClean(c) {
     theme: pick(c.theme, W3D_THEMES, ''),
     special: pick(c.special, W3D_SPECIALS, ''),
     skel: w3dSkel(c.skel),
+    spc: w3dSpColors(c.spc),
     props,
     sky: pick(c.sky, W3D_SKIES, 'jour'),
     camera: { style: pick(cam.style, W3D_CAMS, 'drone'), height: num(cam.height, 0.3, 3, 1), seed: (Number(cam.seed) >>> 0) || 1, shake: num(cam.shake, 0, 1, 0.35), fov: num(cam.fov, 30, 90, 55) },
@@ -7320,6 +7333,128 @@ function w3dSkelGround(pl, x, z) {
   return (spVN3(x * 0.08, 0, z * 0.08, 4) - 0.5) * 3.2 * far + far * Math.max(0, d - 25) * 0.08;
 }
 
+// ---------- 6. Les yeux : quelqu'un d'impossible à reconnaître, assis en tailleur, la tête dans les jambes,
+// retenu par des chaînes (au sol et vers le plafond noir) ; des dizaines d'yeux qui brillent dans le noir le
+// regardent, s'ouvrent un à un, clignent, se rapprochent. La caméra tourne autour de lui en plans de cinéma.
+const W3D_EYES = { r0: 7.4, r1: 16, n: 76 };
+const spCapsD = (p, a, b) => {  // distance d'un point à un segment
+  const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], L2 = bx * bx + by * by + bz * bz || 1e-9;
+  const t = spClamp(((p[0] - a[0]) * bx + (p[1] - a[1]) * by + (p[2] - a[2]) * bz) / L2, 0, 1);
+  return [spLen(p[0] - a[0] - bx * t, p[1] - a[1] - by * t, p[2] - a[2] - bz * t), t];
+};
+function spRegard(dur, seed, camSeed, opt) {
+  const rnd = w3dRng(seed * 17 + 3), rc = w3dRng(camSeed * 11 + 5);
+  const mir = camSeed % 2 === 0 ? -1 : 1;
+  const a0 = rc() * Math.PI * 2;
+  const b = opt.b || {};
+  const M = [0, 0.5, 0];
+  // la caméra d'abord : les chaînes du haut se placent ensuite là où elle ne passe pas
+  const keys = [];
+  const at = (u, da, r, y, l, fov, k = 1, roll = 0) => { const a = a0 + mir * da; keys.push({ t: u * dur, p: [Math.sin(a) * r, y, Math.cos(a) * r], l, fov, k, roll: roll * mir }); };
+  // les plans proches tombent entre deux chaînes du sol (elles sont tous les 45°)
+  const short = dur < 12, q = Math.PI / 4;
+  at(-Math.min(0.05, 1 / dur), -q, 3.1, 1.0, [0, 0.42, 0], 40);  // le début ne s'étire pas sur un long extrait
+  at(Math.min(0.1, 3 / dur), 0, 2.5, 1.1, [0, 0.42, 0], 38, 0.8, 0.04);
+  at(0.22, q, 2.0, 2.9, [0, 0.35, 0], 46, 0.8);
+  at(0.34, 2 * q, 5.2, 1.6, [0, 1.1, 0], 54, 1, -0.03);
+  at(0.46, 3 * q, 3.0, 0.95, [0, 1.25, 0], 44, 0.8);
+  at(0.57, 4 * q, 1.8, 1.0, [0, 0.45, 0], 34, 0.6, 0.05);
+  at(0.68, 5 * q, 4.3, 2.0, [0, 1.0, 0], 50);
+  at(0.8, 5.6 * q, 1.2, 5.2, [0, 0.2, 0], 50, 0.8);
+  at(0.91, 6.5 * q, short ? 4.6 : 5.4, 2.4, [0, 1.3, 0], 56);
+  at(1.04, 7.4 * q, 6.0, 3.0, [0, 1.4, 0], 58);
+  const K = spKeys(keys), path = [];
+  for (let i = 0; i <= 160; i++) path.push(spHerm(K, (i / 160) * dur).slice(0, 3));
+  const clear = (A, B) => Math.min(...path.map((p) => spCapsD(p, A, B)[0]));
+  // chaînes : 8 au sol (anneaux scellés tout autour), 6 qui partent en biais vers le noir (une toile autour de lui)
+  const AT = ['mainG', 'mainD', 'piedG', 'piedD', 'taille', 'taille', 'mainG', 'mainD'];
+  const chains = [];
+  for (let i = 0; i < 8; i++) {
+    const a = a0 + ((i + 0.5) / 8) * Math.PI * 2 + (rnd() - 0.5) * 0.25, r = 5.9 + rnd() * 0.9;
+    chains.push({ at: AT[i], B: b[AT[i]] || [0, 0.45, 0], A: [Math.sin(a) * r, 0.05, Math.cos(a) * r], a, up: false, sag: 0.2 + rnd() * 0.15 });
+  }
+  const UP = ['cou', 'epauleG', 'dos', 'epauleD', 'cou', 'dos'];
+  for (let i = 0; i < 6; i++) {
+    const Bp = b[UP[i]] || [0, 0.75, 0];
+    let best = null;
+    for (let k = 0; k < 48; k++) {
+      const a = a0 + ((i + 0.25) / 6) * Math.PI * 2 + (rnd() - 0.5) * (k < 24 ? 0.5 : 1.0), r = 7.4 + rnd() * 2.4, A = [Math.sin(a) * r, 8.5 + rnd() * 6.5, Math.cos(a) * r];
+      const c = clear(A, Bp);
+      if (!best || c > best.c) best = { A, a, c };
+      if (c > 1.25) break;
+    }
+    chains.push({ at: UP[i], B: Bp, A: best.A, a: best.a, up: true, sag: 0.25 + rnd() * 0.2 });
+  }
+  // les yeux : une voûte tout autour, jamais sur une chaîne, jamais l'un dans l'autre
+  const eyes = [];
+  for (let tries = 0; eyes.length < W3D_EYES.n && tries < 4000; tries++) {
+    const a = rnd() * Math.PI * 2, r = W3D_EYES.r0 + (W3D_EYES.r1 - W3D_EYES.r0) * Math.sqrt(rnd());
+    const y = 0.45 + rnd() ** 1.9 * 8.5, s = 0.26 + (r - W3D_EYES.r0) * 0.05 + rnd() * 0.3;
+    const p = [Math.sin(a) * r, y, Math.cos(a) * r];
+    if (chains.some((c) => spCapsD(p, c.A, c.B)[0] < s * 1.6 + 0.4)) continue;
+    if (eyes.some((e) => spLen(e.p[0] - p[0], e.p[1] - p[1], e.p[2] - p[2]) < (e.s + s) * 1.5)) continue;
+    eyes.push({ p, s, open: eyes.length < 7 ? eyes.length * 0.12 - 0.3 : (0.03 + 0.2 * rnd() ** 1.3) * dur, close: (0.9 + 0.08 * rnd()) * dur, ph: rnd() * 100, every: 2.2 + rnd() * 4.5, look: rnd() });
+  }
+  eyes.sort((x, y) => x.open - y.open);
+  const tl = { blink: 0.5 * dur, near: 0.56 * dur, end: dur };
+  return { name: 'regard', dur, seed, mir, a0, chains, eyes, tl, keys: K, hand: 0.02,
+    obst: chains.map((c) => ({ a: c.A, b: c.B, r: 0.6 })), balls: [{ c: M, r: 1.05 }] };
+}
+// les yeux à l'instant t : ouverture (0..1) et facteur de distance (ils se rapprochent)
+function w3dEyeOpen(pl, e, t) {
+  const op = spClamp((t - e.open) / 0.35, 0, 1) * (1 - spClamp((t - e.close) / 0.3, 0, 1));
+  if (op <= 0) return 0;
+  const bl = (u) => { const d = Math.abs(u); return d < 0.13 ? 1 - Math.cos((d / 0.13) * Math.PI * 0.5) : 1; };
+  const own = bl(((t + e.ph) % e.every) - e.every / 2) ;
+  const all = Math.abs(t - pl.tl.blink) < 0.3 ? 1 - Math.sin(spClamp((t - pl.tl.blink + 0.3) / 0.6, 0, 1) * Math.PI) : 1;
+  return op * Math.min(own, all);
+}
+function w3dEyeNear(pl, t) { return 1 - 0.16 * spClamp((t - pl.tl.near) / (0.34 * pl.dur), 0, 1) ** 1.5; }
+
+// ---------- 7. La reine : une reine d'échecs dans le noir ; une main vient la toucher du bout de l'index.
+// Au contact, les deux brillent de plus en plus fort, se fissurent et explosent en supernova (couleur au choix).
+const W3D_QUEEN_H = 1.0;
+function spReine(dur, seed, camSeed) {
+  const rc = w3dRng(camSeed * 5 + 9);
+  const mir = camSeed % 2 === 0 ? -1 : 1;
+  const ah = (0.35 + rc() * 0.3) * mir;  // d'où vient la main (angle autour de la reine)
+  const F = [Math.sin(ah) * 0.052, 0.973, Math.cos(ah) * 0.052];  // le bout de l'index touche la boule de la couronne
+  // l'histoire (approche, contact, fissures, explosion) dure au plus 24 s ; sur un long extrait, c'est l'espace après la supernova qui dure
+  const D = Math.min(dur, 24);
+  const tl = { enter: 0.08 * D, touch: 0.42 * D, crack: 0.55 * D, boom: 0.7 * D, end: dur };
+  const keys = [];
+  const kt = (u) => (u <= 0.7 ? u * D : tl.boom + ((u - 0.7) / 0.3) * (dur - tl.boom));
+  const at = (u, da, r, y, l, fov, k = 1, roll = 0) => { const a = ah + mir * da; keys.push({ t: kt(u), p: [Math.sin(a) * r, y, Math.cos(a) * r], l, fov, k, roll: roll * mir }); };
+  const Q = [0, 0.55, 0], top = [0, 0.95, 0];
+  at(-0.05, 2.6, 2.8, 0.35, [0, 0.55, 0], 36);
+  at(0.12, 1.75, 2.0, 0.55, Q, 34, 0.8, 0.03);
+  at(0.25, 0.75, 2.6, 1.7, [F[0] * 4, 0.85, F[2] * 4], 40, 0.8);
+  at(0.35, 1.5, 1.1, 1.05, [F[0] * 2, 0.98, F[2] * 2], 30, 0.6);
+  at(0.43, 1.62, 0.82, 1.0, [F[0], 0.99, F[2]], 26, 0.4, 0.02);
+  at(0.5, 2.2, 1.25, 1.2, top, 32, 0.6);
+  at(0.6, 3.0, 1.55, 0.45, [0, 0.7, 0], 36, 0.8, -0.04);
+  at(0.68, 3.5, 1.05, 0.85, Q, 32, 0.7);
+  at(0.73, 3.75, 3.4, 1.4, Q, 50, 1);
+  at(0.84, 4.25, 6.0, 2.2, [0, 1.0, 0], 56);
+  at(1.04, 4.9, 8.0, 3.0, [0, 1.2, 0], 58);
+  return { name: 'reine', dur, seed, mir, ah, F, tl, keys: spKeys(keys), hand: 0.012 };
+}
+// la main : bout de l'index f, direction du doigt d (vers la reine), approche 0..1 ; après le contact elle ne bouge presque plus
+function w3dQueenHand(pl, t) {
+  const u = spClamp((t - pl.tl.enter) / (pl.tl.touch - pl.tl.enter), 0, 1);
+  const k = 1 - (1 - u) ** 3;
+  const back = (1 - k) * 2.8;
+  const dx = Math.sin(pl.ah), dz = Math.cos(pl.ah);
+  const d = [-dx * 0.94, -0.33, -dz * 0.94];
+  return { f: [pl.F[0] - d[0] * back, pl.F[1] - d[1] * back, pl.F[2] - d[2] * back], d, k, touch: t >= pl.tl.touch };
+}
+// le bras (pour que la caméra ne passe pas dedans) : du poignet au coude
+function spQueenArm(pl, t) {
+  const h = w3dQueenHand(pl, t);
+  const w = [h.f[0] - h.d[0] * 0.95, h.f[1] - h.d[1] * 0.95, h.f[2] - h.d[2] * 0.95];
+  return [h.f, [w[0] - h.d[0] * 3.2, w[1] - h.d[1] * 2.4 + 0.4, w[2] - h.d[2] * 3.2]];
+}
+
 // ---------- garde-fous de la caméra : jamais sous le sol (ou sous la mer avant la plongée), jamais dans un objet
 // le plus bas où elle peut être en (x, z) à l'instant t
 function w3dSpecialFloor(pl, x, z, t) {
@@ -7331,6 +7466,8 @@ function w3dSpecialFloor(pl, x, z, t) {
     for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; g = Math.max(g, w3dSkelGround(pl, x + Math.cos(a) * 0.9, z + Math.sin(a) * 0.9)); }
     return g + 0.24;
   }
+  if (pl.name === 'regard') return 0.3;
+  if (pl.name === 'reine') return 0.1;
   if (pl.name === 'naufrage') {
     if (t >= pl.tX) return W3D_SEA_BED + 2;
     const m = spClamp((pl.tX - t) / 0.5, 0, 1);  // juste avant la plongée, la marge s'efface (on entre dans l'eau sans à-coup)
@@ -7343,6 +7480,23 @@ function w3dSpecialFloor(pl, x, z, t) {
 // pousse le point p {x, y, z} hors du sol et des objets (renvoie p)
 function w3dSpecialKeep(pl, t, p) {
   p.y = Math.max(p.y, w3dSpecialFloor(pl, p.x, p.z, t));
+  if (pl.name === 'regard' || pl.name === 'reine') {
+    const caps = pl.name === 'regard' ? pl.obst : t < pl.tl.boom ? [{ a: spQueenArm(pl, t)[0], b: spQueenArm(pl, t)[1], r: 0.4 }, { a: [0, 0, 0], b: [0, 1.0, 0], r: 0.42 }] : [];
+    for (let it = 0; it < 2; it++) for (const c of caps) {
+      const q = [p.x, p.y, p.z], [d, s] = spCapsD(q, c.a, c.b);
+      if (d >= c.r) continue;
+      const cx = c.a[0] + (c.b[0] - c.a[0]) * s, cy = c.a[1] + (c.b[1] - c.a[1]) * s, cz = c.a[2] + (c.b[2] - c.a[2]) * s;
+      let nx = p.x - cx, ny = p.y - cy, nz = p.z - cz;
+      const l = Math.hypot(nx, ny, nz);
+      if (l < 1e-6) { nx = 0; ny = 1; nz = 0; } else { nx /= l; ny /= l; nz /= l; }
+      p.x = cx + nx * c.r; p.y = Math.max(cy + ny * c.r, w3dSpecialFloor(pl, p.x, p.z, t)); p.z = cz + nz * c.r;
+    }
+    for (const bl of pl.balls || []) {
+      const dx = p.x - bl.c[0], dy = p.y - bl.c[1], dz = p.z - bl.c[2], d = Math.hypot(dx, dy, dz);
+      if (d < bl.r) { const k = bl.r / Math.max(d, 1e-6); p.x = bl.c[0] + dx * k; p.y = bl.c[1] + dy * k; p.z = bl.c[2] + dz * k; }
+    }
+    return p;
+  }
   if (pl.name !== 'naufrage') return p;
   if (t >= pl.tX) p.y = Math.min(p.y, w3dSeaH(pl, p.x, p.z, t) - 0.7 * spClamp((t - pl.tX) / 0.5, 0.08, 1));  // une fois sous l'eau, on y reste
   // le bateau (coque, mâts, voiles) : une boîte autour de lui
@@ -7371,6 +7525,8 @@ function w3dSpecialPlan(name, dur, seed = 1, camSeed = 1, opt = {}) {
   if (name === 'fleurs') return spFleurs(dur, seed, camSeed);
   if (name === 'prison') return spPrison(dur, seed, camSeed);
   if (name === 'naufrage') return spNaufrage(dur, seed, camSeed);
+  if (name === 'regard') return spRegard(dur, seed, camSeed, opt);
+  if (name === 'reine') return spReine(dur, seed, camSeed);
   return spSquelette(dur, seed, camSeed);
 }
 // la caméra à l'instant t : {x,y,z, lx,ly,lz, roll, fov}
@@ -17191,6 +17347,7 @@ class W3Scene {
         this.wkey = null; this.sceneKey = null; this.rkey = null; this.world = null; this.route = null;
       }
       this.sp.setSkel?.(cfg.skel);
+      this.sp.setColor?.(cfg.spc?.[cfg.special]);
       this.cfg = cfg;
       this.setGrade(cfg.grade);
       return this;
@@ -18141,6 +18298,15 @@ function w3TabSpecial() {
         h('input', { type: 'color', id: 'w3SkC', value: sk.color, title: 'Ta couleur', 'aria-label': 'Ta couleur', oninput: (e) => { sk.color = e.target.value.toLowerCase(); mark(sk.color); w3Refresh(true); } })),
       w3Range('Os qui brillent', () => sk.glow, (v) => { sk.glow = v; w3Refresh(true); }, 0, 1, 0.01, w3Pct, 0.35));
   }
+  if (W3D_SPECIALS[cur].color) {  // « Les yeux », « La reine » : la couleur de la lumière
+    const spc = c.spc || (c.spc = {}), now = spc[cur] || W3D_SP_COLOR_DEF[cur];
+    const mark = (hex) => $$('#w3Panel .w3-sw').forEach((b) => b.classList.toggle('on', b.dataset.c === hex));
+    const set = (hex) => { spc[cur] = hex; mark(hex); const i = $('#w3SpC'); if (i) i.value = hex; w3.scene?.sp?.setColor?.(hex); w3Refresh(true); };
+    out.push(h('p', { class: 'w3-k' }, W3D_SPECIALS[cur].color),
+      h('div', { class: 'w3-swatches' },
+        Object.entries(W3D_SP_COLORS).map(([hex, lab]) => h('button', { type: 'button', class: `w3-sw${now === hex ? ' on' : ''}`, 'data-c': hex, title: lab, 'aria-label': lab, style: `--c:${hex}`, onclick: () => set(hex) })),
+        h('input', { type: 'color', id: 'w3SpC', value: now, title: 'Ta couleur', 'aria-label': 'Ta couleur', oninput: (e) => set(e.target.value.toLowerCase()) })));
+  }
   out.push(h('button', { type: 'button', class: 'ghost', onclick: () => { c.special = ''; w3.cfg = w3dClean(c); w3.t = 0; w3Refresh(true); w3Panel(); } }, icon('x'), 'Revenir aux lieux'));
   return out;
 }
@@ -18401,10 +18567,10 @@ function w3SpBindRig(T) {
   return rig;
 }
 
-// le jeune homme (20 ans) : cheveux bruns en bataille avec frange, moustache fine et barbe au menton,
-// pull noir en maille à motif camouflage gris, chaîne en argent, jean, baskets blanches
+// le perso, version simple : une silhouette de jeune homme sans visage particulier (tête lisse, sans yeux,
+// nez, bouche ni oreilles), cheveux courts, pull noir uni, jean, baskets blanches
 const W3SP_YOUNG_COL = { skin: 0xd6a68c, lips: 0xc58a7d, hair: 0x2a1c14, top: 0x17181b, camo: 0x3b3e44, camo2: 0x26282c, pants: 0x2b3446, sock: 0xe2e2e0, shoe: 0xebe8e1, sole: 0xf4f2ec };
-function w3SpYoungGeo(T, rig) {
+function w3SpYoungGeo(T, rig, o = {}) {
   const { L, B } = rig;
   const H = (x, y, z) => L('head', x, y, z);
   const top = { tag: 'top' };
@@ -18446,24 +18612,26 @@ function w3SpYoungGeo(T, rig) {
   // --- la tête (plus fine) : visage, oreilles, cheveux
   const hairCut = (x, y, z) => {
     const p = [x - H(0, 0, 0)[0], y - H(0, 0, 0)[1], z - H(0, 0, 0)[2]];
-    let hl = 0.035 + 0.112 * w3SpEase((p[2] + 0.05) / 0.12);  // nuque → frange sur le front
-    if (Math.abs(p[0]) > 0.06 && p[2] > -0.035 && p[2] < 0.06) hl = Math.max(hl, 0.112 + 0.02 * w3SpEase((p[2] - 0.02) / 0.04));  // au-dessus des oreilles
-    return hl - p[1];
+    return 0.045 + 0.105 * w3SpEase((p[2] + 0.05) / 0.13) - p[1];  // nuque → front : cheveux courts, sans frange
   };
-  hairCut.k = 0.006;
-  // cheveux : quelques grosses mèches lisses, frange en bataille
-  const hairDisp = (x, y, z) => 0.012 * (spNoise3(x * 22, y * 14, z * 9) - 0.5);
-  const hair = spEll(H(0, 0.122, -0.004), [0.091, 0.112, 0.107], { tag: 'hair', bone: 'head', k: 0.004, disp: hairDisp, amp: 0.006 });
+  hairCut.k = 0.008;
+  const hair = spEll(H(0, 0.122, -0.004), [0.087, 0.108, 0.103], { tag: 'hair', bone: 'head', k: 0.004 });
   hair.cut = hairCut;
+  // capuche (« Les yeux ») : une coque de pull autour de la tête, ouverte devant, qui tombe dans le cou
+  const hood = [];
+  if (o.hood) {
+    const h0 = H(0, 0, 0);
+    const shell = spEll(H(0, 0.112, -0.012), [0.104, 0.128, 0.122], { tag: 'top', bone: 'head', k: 0.01 });
+    shell.cut = (x, y, z) => { const lx = x - h0[0], ly = y - h0[1] - 0.085, lz = z - h0[2]; return lz < 0.035 ? -1 : 0.03 * (1 - (lx / 0.06) ** 2 - (ly / 0.078) ** 2); };
+    shell.cut.k = 0.01;
+    hood.push(shell, spCone(L('chest', 0, 0.15, -0.02), H(0, 0.06, -0.035), 0.075, 0.085, { tag: 'top', bone: 'neck', k: 0.03 }));
+  }
   const head = [
-    spCone(L('chest', 0, 0.17, -0.004), H(0, 0.04, -0.006), 0.05, 0.049, { tag: 'skin', bone: 'neck', k: 0.02 }),
+    spCone(L('chest', 0, 0.17, -0.004), H(0, 0.04, -0.006), 0.05, 0.049, { tag: o.hood ? 'top' : 'skin', bone: 'neck', k: 0.02 }),
     spEll(H(0, 0.115, -0.006), [0.079, 0.1, 0.095], { tag: 'skin', bone: 'head', k: 0.03 }),
     spEll(H(0, 0.068, 0.03), [0.064, 0.064, 0.068], { tag: 'skin', bone: 'head', k: 0.045 }),
     spEll(H(0, 0.028, 0.04), [0.042, 0.026, 0.042], { tag: 'skin', bone: 'head', k: 0.035 }),
-    spEll(H(0, 0.082, 0.098), [0.0105, 0.016, 0.012], { tag: 'skin', bone: 'head', k: 0.018 }),  // petit nez arrondi
-    ...[-1, 1].map((s) => spEll(H(0.08 * s, 0.094, -0.004), [0.012, 0.024, 0.017], { tag: 'skin', bone: 'head', k: 0.008 })),
-    hair,
-    ...[[-0.05, 0.02], [-0.022, -0.012], [0.008, 0.016], [0.038, -0.01], [0.062, 0.012]].map(([x, dx]) => spCone(H(x * 0.7, 0.195, 0.05), H(x + dx, 0.142 + Math.abs(dx) * 0.4, 0.093 - Math.abs(x) * 0.3), 0.021, 0.008, { tag: 'hair', bone: 'head', k: 0.012 })),
+    ...(o.hood ? hood : [hair]),
   ];
   // --- les mains (plus fines)
   const hands = [];
@@ -18475,44 +18643,29 @@ function w3SpYoungGeo(T, rig) {
     hands.push(spCone(P(-s * 0.004, -0.04, 0.028), P(-s * 0.016, -0.09, 0.043), 0.012, 0.01, { ...o, k: 0.012 }));
   }
   // --- couleurs
-  const C = Object.fromEntries(Object.entries(W3SP_YOUNG_COL).map(([k, v]) => [k, new T.Color(v)]));
+  const C = Object.fromEntries(Object.entries({ ...W3SP_YOUNG_COL, ...(o.hood ? { top: 0x45474e, pants: 0x262a33 } : {}) }).map(([k, v]) => [k, new T.Color(v)]));
   const tmp = new T.Color();
   const h0 = H(0, 0, 0);
   const paint = (c, p, x, y, z) => {
     const tag = p?.tag || 'skin';
-    if (tag === 'top') {  // pull noir, camouflage gris en grandes taches douces
-      const n = spFbm(x * 5 + 3.1, y * 4, z * 5, 2);
-      c.copy(C.top).lerp(C.camo, w3SpEase((n - 0.53) / 0.05) * 0.55);
-    } else if (tag === 'brow') c.copy(C.hair);
+    if (tag === 'top') c.copy(C.top);  // pull noir uni
+    else if (tag === 'brow') c.copy(C.hair);
     else if (tag === 'mouth') c.copy(C.lips).multiplyScalar(0.55);
     else if (C[tag]) c.copy(C[tag]);
     else c.setRGB(0.6, 0.6, 0.6);
   };
   const cls = (p) => ({ skin: 0, lips: 0, hair: 1, brow: 1, mouth: 0, top: 2, pants: 2, sock: 2, shoe: 3, sole: 3 }[p?.tag] ?? 0);
-  // chaîne en argent : posée sur le pull (points ramenés sur la surface du corps), dans le repère de la poitrine
-  const fb = spField(body), c0 = L('chest'), chain = [];
-  for (let i = 0, N = 76; i < N; i++) {
-    const a = (i / N) * Math.PI * 2, fr = Math.max(0, Math.cos(a));
-    const p = [c0[0] + 0.08 * Math.sin(a), c0[1] + 0.226 - 0.088 * fr * fr, c0[2] + 0.01 + 0.09 * Math.cos(a)];
-    for (let it = 0; it < 6; it++) {
-      const d = fb(...p), e = 0.002;
-      const g = [fb(p[0] + e, p[1], p[2]) - fb(p[0] - e, p[1], p[2]), fb(p[0], p[1] + e, p[2]) - fb(p[0], p[1] - e, p[2]), fb(p[0], p[1], p[2] + e) - fb(p[0], p[1], p[2] - e)];
-      const l = Math.hypot(...g) || 1;
-      for (let j = 0; j < 3; j++) p[j] -= (g[j] / l) * (d - 0.0045);
-    }
-    chain.push([p[0] - c0[0], p[1] - c0[1], p[2] - c0[2]]);
-  }
   return {
-    chain,
     body: w3SpSkinGeo(T, w3SpSculpt(T, body, 0.0095, paint, cls, 0.025, true), rig.segs),
     head: w3SpSkinGeo(T, w3SpSculpt(T, head, 0.0036, paint, cls, 0.012, true), rig.segs),
     hands: w3SpSkinGeo(T, w3SpSculpt(T, hands, 0.0034, paint, cls, 0.008, true), rig.segs),
   };
 }
-function w3SpYoung(T) {
+function w3SpYoung(T, o = {}) {
   const rig = w3SpBindRig(T);
-  let geo = W3SP_CACHE.get('young');
-  if (!geo) { geo = w3SpYoungGeo(T, rig); W3SP_CACHE.set('young', geo); }
+  const key = o.hood ? 'young-hood' : 'young';
+  let geo = W3SP_CACHE.get(key);
+  if (!geo) { geo = w3SpYoungGeo(T, rig, o); W3SP_CACHE.set(key, geo); }  // calculé une fois
   const mats = [new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.52, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new T.Color(0xffd0b8) }),
     new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 }),
     new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.97, sheen: 0.8, sheenRoughness: 0.9, sheenColor: new T.Color(0x6a6c72) }),
@@ -18524,36 +18677,6 @@ function w3SpYoung(T) {
     rig.root.add(sm);
     sm.bind(skel, new T.Matrix4());
   }
-  // yeux (marron), puce à l'oreille, chaîne en argent sur le pull
-  const H = (x, y, z) => new T.Vector3(...rig.L('head', x, y, z)).sub(rig.J.head.getWorldPosition(new T.Vector3()));
-  const eyeM = new T.MeshStandardMaterial({ color: 0x1a110b, roughness: 0.15, metalness: 0 });
-  const browM = new T.MeshStandardMaterial({ color: W3SP_YOUNG_COL.hair, roughness: 0.8 });
-  for (const sx of [-1, 1]) {
-    const e = new T.Mesh(new T.SphereGeometry(0.0085, 16, 12), eyeM);
-    e.position.copy(H(0.03 * sx, 0.104, 0.091));
-    e.scale.set(0.82, 1.15, 0.55);
-    rig.J.head.add(e);
-    // sourcil : un trait épais et doux
-    const br = new T.Mesh(new T.CapsuleGeometry(0.0043, 0.026, 4, 10), browM);
-    br.position.copy(H(0.031 * sx, 0.1235, 0.0915)); br.rotation.set(0, -0.32 * sx, Math.PI / 2 + 0.08 * sx);
-    rig.J.head.add(br);
-  }
-  const mouth = new T.Mesh(new T.CapsuleGeometry(0.0019, 0.017, 4, 8), new T.MeshStandardMaterial({ color: 0x7a4136, roughness: 0.6 }));
-  mouth.position.copy(H(0, 0.0465, 0.0995)); mouth.rotation.z = Math.PI / 2; mouth.scale.set(1, 1, 0.6);
-  rig.J.head.add(mouth);
-  const metal = new T.MeshStandardMaterial({ color: 0xd8d8dc, metalness: 1, roughness: 0.22 });
-  const link = new T.TorusGeometry(0.0052, 0.0014, 5, 10);
-  link.scale(1, 1.35, 1);
-  const P = geo.chain.map((v) => new T.Vector3(...v)), N = P.length;
-  const chain = new T.InstancedMesh(link, metal, N);
-  const M = new T.Matrix4(), q = new T.Quaternion(), tw = new T.Quaternion(), Y = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1);
-  for (let i = 0; i < N; i++) {
-    q.setFromUnitVectors(Y, P[(i + 1) % N].clone().sub(P[(i + N - 1) % N]).normalize());
-    q.multiply(tw.setFromAxisAngle(Y, i % 2 ? Math.PI / 2 : 0));
-    chain.setMatrixAt(i, M.compose(P[i], q, one));
-  }
-  chain.castShadow = true;
-  rig.J.chest.add(chain);
   w3SpPose(rig, { y: 0 });
   return rig;
 }
@@ -20064,11 +20187,617 @@ void main(){ vec3 b = vec3(30.0); vec3 p = mod(position + vec3(0.3, 0.15, 0.2) *
   };
 }
 
+// ================= 6. Les yeux
+// pose « visée » : chaque os vise une direction du monde (dos, cou, tête : +y ; bras, jambes : -y), son axe x au
+// plus près de « side » (l'axe de pliure). Pour les poses repliées qu'on ne règle pas bien avec des angles.
+function w3SpAimPose(T, rig, root, aims) {
+  rig.root.position.set(root[0], root[1], root[2]);
+  rig.root.quaternion.identity();
+  const m = new T.Matrix4(), qw = new T.Quaternion(), qp = new T.Quaternion(), X = new T.Vector3(), Y = new T.Vector3(), Z = new T.Vector3();
+  for (const n of W3SP_JOINTS) {
+    const J = rig.J[n], a = aims[n];
+    if (!a) { J.quaternion.identity(); continue; }
+    Y.set(a[0][0], a[0][1], a[0][2]).normalize();
+    if (!a[2]) Y.negate();
+    X.set(a[1][0], a[1][1], a[1][2]).addScaledVector(Y, -X.dot(Y)).normalize();
+    Z.crossVectors(X, Y);
+    qw.setFromRotationMatrix(m.makeBasis(X, Y, Z));
+    J.parent.updateWorldMatrix(true, false);
+    J.parent.getWorldQuaternion(qp);
+    J.quaternion.copy(qp.invert().multiply(qw));
+  }
+  rig.root.updateMatrixWorld(true);
+}
+// assis en tailleur, recroquevillé, la tête enfouie dans les bras posés sur les jambes (b : respiration)
+function w3SpCurl(b = 0) {
+  const up = [0, 1, 0];
+  return {
+    root: [0, 0.165 + b * 0.004, -0.05],
+    spine: [[0, 0.8 + b * 0.02, 0.6], [1, 0, 0], true],
+    chest: [[0, 0.42 + b * 0.03, 0.9], [1, 0, 0], true],
+    neck: [[0, -0.55, 0.83], [1, 0, 0], true],
+    head: [[0, -0.9, 0.42], [1, 0, 0], true],
+    armL: [[0.22, -0.8, 0.56], [0.9, 0.3, -0.2]], foreL: [[-0.88, -0.24, 0.41], up], handL: [[-0.8, -0.5, 0.3], up],
+    armR: [[-0.22, -0.8, 0.56], [0.9, -0.3, 0.2]], foreR: [[0.88, -0.17, 0.44], up], handR: [[0.8, -0.48, 0.35], up],
+    legL: [[0.68, -0.04, 0.73], up], shinL: [[-0.93, -0.03, -0.36], up], footL: [[-0.35, -0.3, -0.88], up],
+    legR: [[-0.68, 0.0, 0.73], up], shinR: [[0.97, 0.07, -0.12], up], footR: [[0.3, -0.35, -0.88], up],
+  };
+}
+function w3SpAimSet(T, rig, P) { const { root, ...a } = P; w3SpAimPose(T, rig, root, a); }
+// un œil : globe, iris qui brille (une couronne striée autour de la pupille), deux paupières sombres
+const W3SP_IRIS = 0.52;  // demi-angle de l'iris sur le globe (rad)
+function w3SpRegard(S, cfg, dur) {
+  const T = S.T, sc = S.scene, rnd = w3dRng(cfg.seed * 7 + 2);
+  const col = new T.Color(cfg.spc?.regard || '#ff2b3c');
+  sc.background = new T.Color(0x040406);
+  sc.fog = new T.FogExp2(0x040406, 0.045);
+  const hemi = new T.HemisphereLight(0x30323c, 0x060606, 0.35);
+  sc.add(hemi);
+  // une douche de lumière froide au-dessus de lui
+  const top = new T.SpotLight(0xb8c4e0, 110, 14, 0.42, 0.85, 1.6);
+  top.position.set(0.4, 8.5, 0.6); top.target.position.set(0, 0.3, 0);
+  top.castShadow = true; top.shadow.mapSize.set(S.opts.shadowSize || 1024, S.opts.shadowSize || 1024); top.shadow.bias = -0.0005; top.shadow.normalBias = 0.02;
+  sc.add(top, top.target);
+  const rim = new T.DirectionalLight(0x9fb0d8, 0.9);  // un contour froid pour le détacher du noir
+  rim.position.set(-3, 2.5, -4); sc.add(rim);
+  // la lueur des yeux qui retombe sur lui et sur le sol
+  const glowL = [0, 1, 2, 3].map((k) => { const l = new T.PointLight(col, 0, 16, 1.4); const a = (k / 4) * Math.PI * 2 + 0.4; l.position.set(Math.sin(a) * 5.5, 4.2 + (k % 2) * 1.5, Math.cos(a) * 5.5); sc.add(l); return l; });
+  // le sol : une pierre noire un peu brillante, des traces plus claires
+  const floor = new T.Mesh(new T.CircleGeometry(60, 96), w3SpGroundMat(T, `void w3spGround(vec3 p, inout vec3 c, inout vec3 e){
+    float n = w3vn(p.xz * 0.6) * 0.6 + w3vn(p.xz * 2.4) * 0.4;
+    c = mix(vec3(0.035, 0.034, 0.038), vec3(0.075, 0.072, 0.08), n);
+    c *= 0.75 + 0.5 * smoothstep(9.0, 0.0, length(p.xz));
+  }`, {}, { rough: 0.38 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+  sc.add(floor);
+  // lui : assis en tailleur, la tête dans les bras, menottes
+  const man = w3SpYoung(T, { hood: true });
+  w3SpCuffs(T, man);
+  sc.add(man.root);
+  w3SpAimSet(T, man, w3SpCurl(0));
+  const wp = (j, x, y, z) => man.J[j].localToWorld(new T.Vector3(x, y, z)).toArray();
+  const B = { mainG: wp('foreL', 0, -0.22, 0), mainD: wp('foreR', 0, -0.22, 0), piedG: wp('shinL', 0, -0.38, -0.02), piedD: wp('shinR', 0, -0.38, -0.02),
+    taille: wp('hips', 0, 0.05, -0.14), cou: wp('neck', 0, 0.03, -0.07), epauleG: wp('armL', 0, 0.02, -0.05), epauleD: wp('armR', 0, 0.02, -0.05), dos: wp('chest', 0, 0.14, -0.12) };
+  const plan = w3dSpecialPlan('regard', dur, cfg.seed, cfg.camera.seed, { b: B });
+  // les chaînes : au sol (scellées dans des anneaux) et vers le plafond noir
+  const iron = new T.MeshStandardMaterial({ color: 0x5a5b62, metalness: 0.9, roughness: 0.34 });
+  const linkGeo = w3SpLinkGeo(T, 0.8);
+  const pitch = 0.074;
+  const links = [];
+  const Y = new T.Vector3(0, 1, 0), q = new T.Quaternion(), tw = new T.Quaternion(), M4 = new T.Matrix4(), one = new T.Vector3(1, 1, 1);
+  for (const c of plan.chains) {
+    const A = new T.Vector3(...c.A), Bv = new T.Vector3(...c.B), L = A.distanceTo(Bv), n = Math.max(6, Math.round(L / pitch));
+    const at = (s) => { const p = A.clone().lerp(Bv, s); p.y -= Math.sin(Math.PI * s) * c.sag * L * 0.12; if (!c.up) p.y = Math.max(p.y, 0.035); return p; };
+    for (let k = 0; k < n; k++) {
+      const s = (k + 0.5) / n, p = at(s), d = at(Math.min(1, s + 0.004)).sub(at(Math.max(0, s - 0.004))).normalize();
+      q.setFromUnitVectors(Y, d).multiply(tw.setFromAxisAngle(Y, (k % 2) * Math.PI / 2 + 0.25));
+      links.push(M4.clone().compose(p, q, one));
+    }
+    if (!c.up) {  // anneau scellé dans le sol
+      const ring = new T.Mesh(new T.TorusGeometry(0.11, 0.028, 8, 18), iron);
+      ring.position.set(c.A[0], 0.03, c.A[2]); ring.rotation.x = Math.PI / 2;
+      const plate = new T.Mesh(new T.CylinderGeometry(0.2, 0.24, 0.05, 16), iron);
+      plate.position.set(c.A[0], 0.01, c.A[2]);
+      sc.add(ring, plate);
+    }
+  }
+  const chainM = new T.InstancedMesh(linkGeo, iron, links.length);
+  links.forEach((m, i) => chainM.setMatrixAt(i, m));
+  chainM.castShadow = true; chainM.receiveShadow = true;
+  sc.add(chainM);
+  // les yeux
+  const E = plan.eyes, NE = E.length;
+  const uCol = { value: col };
+  const scl = new T.InstancedMesh(new T.SphereGeometry(1, 28, 18), new T.MeshStandardMaterial({ color: 0xb9b0a8, roughness: 0.18, metalness: 0, emissive: col, emissiveIntensity: 0.04 }), NE);
+  const irisGeo = new T.SphereGeometry(1.012, 40, 10, 0, Math.PI * 2, 0, W3SP_IRIS);
+  irisGeo.rotateX(Math.PI / 2);
+  const aGlow = new T.InstancedBufferAttribute(new Float32Array(NE), 1);
+  irisGeo.setAttribute('aGlow', aGlow);
+  const iris = new T.InstancedMesh(irisGeo, new T.ShaderMaterial({ uniforms: { uCol }, fog: false,
+    vertexShader: `attribute float aGlow; varying vec3 vP; varying float vG; void main(){ vP = position; vG = aGlow; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 uCol; varying vec3 vP; varying float vG;
+void main(){ vec3 p = normalize(vP); float r = acos(clamp(p.z, -1.0, 1.0)) / ${W3SP_IRIS.toFixed(3)}; float a = atan(p.y, p.x);
+  float st = 0.65 + 0.35 * sin(a * 37.0 + sin(a * 7.0) * 2.0) * sin(a * 23.0 + 1.3);
+  float ring = smoothstep(1.0, 0.86, r);
+  vec3 c = uCol * (0.35 + 1.6 * st * smoothstep(0.34, 0.8, r) + 2.4 * smoothstep(0.5, 0.34, r) * smoothstep(0.26, 0.34, r)) * ring;
+  c = mix(c, vec3(0.0), smoothstep(0.31, 0.27, r));
+  c += vec3(1.0) * smoothstep(0.1, 0.0, length(p.xy - vec2(-0.12, 0.14))) * 0.9;
+  gl_FragColor = vec4(c * (0.15 + vG * 2.6), 1.0); }` }), NE);
+  const lidGeo = new T.SphereGeometry(1.055, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+  const lidMat = new T.MeshStandardMaterial({ color: 0x120d0e, roughness: 0.6, side: T.DoubleSide });
+  const lidT = new T.InstancedMesh(lidGeo, lidMat, NE), lidB = new T.InstancedMesh(lidGeo, lidMat, NE);
+  // halos : un billboard doux par œil (additif)
+  const haloGeo = new T.PlaneGeometry(1, 1);
+  const aHal = new T.InstancedBufferAttribute(new Float32Array(NE), 1);
+  haloGeo.setAttribute('aGlow', aHal);
+  const halo = new T.InstancedMesh(haloGeo, new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false, uniforms: { uCol },
+    vertexShader: `attribute float aGlow; varying vec2 vUv; varying float vG;
+void main(){ vec3 c = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; float s = length(instanceMatrix[0].xyz);
+  vec4 mv = modelViewMatrix * vec4(c, 1.0); mv.xy += position.xy * s; mv.z += s * 0.25; gl_Position = projectionMatrix * mv; vUv = uv; vG = aGlow; }`,
+    fragmentShader: `uniform vec3 uCol; varying vec2 vUv; varying float vG;
+void main(){ vec2 p = (vUv - 0.5) * 2.0; float d = length(vec2(p.x, p.y * 1.7)); float a = exp(-d * d * 5.0) * 0.5 + exp(-d * d * 30.0) * 0.6 + exp(-abs(p.y) * 30.0) * exp(-p.x * p.x * 3.0) * 0.25;
+  gl_FragColor = vec4(uCol * a * vG, 1.0); }` }), NE);
+  for (const m of [scl, iris, lidT, lidB, halo]) { m.frustumCulled = false; sc.add(m); }
+  scl.castShadow = false;
+  // poussière qui flotte dans la lumière
+  const motes = [];
+  for (let k = 0; k < 420; k++) {
+    const a = rnd() * 6.28, r = Math.sqrt(rnd()) * 6.5;
+    motes.push({ p: [Math.sin(a) * r, 0.1 + rnd() * 5, Math.cos(a) * r], v: [(rnd() - 0.5) * 0.2, 0.05 + rnd() * 0.12, (rnd() - 0.5) * 0.2], t: -2 - rnd() * 3, life: dur + 6, size: 0.004 + rnd() * 0.006, c: rnd() < 0.6 ? 0x9aa4b8 : col.getHex(), k: 0.6, g: 0 });
+  }
+  const dust = w3SpSparks(T, motes, true, true);
+  sc.add(dust);
+  // où regarde chaque œil : lui (petits mouvements), puis certains se tournent vers la caméra à la fin
+  const tmpQ = new T.Quaternion(), tmpM = new T.Matrix4(), v = new T.Vector3(), tgt = new T.Vector3(), Z0 = new T.Vector3(0, 0, 1), sz = new T.Vector3(), rx = new T.Quaternion(), X1 = new T.Vector3(1, 0, 0);
+  const hz = (x) => { const s = Math.sin(x * 127.1) * 43758.5453; return s - Math.floor(s); };
+  const setColor = (hex) => { col.set(hex); uCol.value = col; scl.material.emissive.set(col); for (const l of glowL) l.color.set(col); };
+  return {
+    plan,
+    setColor,
+    update(t, kick, cam) {
+      dust.material.uniforms.uT.value = t;
+      w3SpAimSet(T, man, w3SpCurl(Math.sin(t * 1.6) * 0.5 + 0.5));
+      const near = w3dEyeNear(plan, t);
+      const head = new T.Vector3(0, 0.45, 0.25);
+      let sum = 0;
+      for (let i = 0; i < NE; i++) {
+        const e = E[i], op = w3dEyeOpen(plan, e, t);
+        const p = v.set(e.p[0] * near, e.p[1] * (0.85 + 0.15 * near), e.p[2] * near);
+        // saccades : un nouveau point toutes les 1,2 à 2,4 s, atteint vite
+        const per = 1.2 + hz(i) * 1.2, k = Math.floor((t + e.ph) / per), u = w3SpC01(((t + e.ph) % per) / 0.12);
+        const j0 = [hz(i * 3 + k) - 0.5, hz(i * 5 + k) - 0.5], j1 = [hz(i * 3 + k + 1) - 0.5, hz(i * 5 + k + 1) - 0.5];
+        tgt.set(head.x + (j0[0] + (j1[0] - j0[0]) * u) * 0.5, head.y + (j0[1] + (j1[1] - j0[1]) * u) * 0.3, head.z);
+        const watch = e.look > 0.72 ? w3SpEase((t - 0.74 * dur - e.look * 0.6) / 0.5) : 0;  // « ils te voient »
+        if (watch > 0) tgt.lerp(cam.position, watch);
+        const dir = tgt.clone().sub(p).normalize();
+        tmpQ.setFromUnitVectors(Z0, dir);
+        const s = e.s * (1 + 0.04 * Math.sin(t * 2 + e.ph));
+        tmpM.compose(p, tmpQ, sz.set(s, s, s));
+        scl.setMatrixAt(i, tmpM); iris.setMatrixAt(i, tmpM);
+        // paupières : ouvertes elles se rangent derrière, fermées elles se rejoignent devant
+        const lo = 1 - op;
+        rx.setFromAxisAngle(X1, -1.95 + 1.95 * lo + 0.05);
+        lidT.setMatrixAt(i, tmpM.clone().multiply(new T.Matrix4().makeRotationFromQuaternion(rx)));
+        rx.setFromAxisAngle(X1, Math.PI + 1.75 - 1.75 * lo - 0.05);
+        lidB.setMatrixAt(i, tmpM.clone().multiply(new T.Matrix4().makeRotationFromQuaternion(rx)));
+        const g = op * (1 + 0.7 * kick) * (0.85 + 0.15 * Math.sin(t * 3.1 + e.ph * 2));
+        aGlow.array[i] = g;
+        aHal.array[i] = g * (0.9 + 0.5 * (1 - near) * 4);
+        halo.setMatrixAt(i, tmpM.compose(p.addScaledVector(dir, s * 0.9), tmpQ.identity(), sz.set(s * 5.2, s * 5.2, s * 5.2)));
+        sum += op;
+      }
+      for (const m of [scl, iris, lidT, lidB, halo]) m.instanceMatrix.needsUpdate = true;
+      aGlow.needsUpdate = true; aHal.needsUpdate = true;
+      const avg = sum / NE;
+      for (const l of glowL) l.intensity = avg * (7 + 6 * kick);
+      top.intensity = 80 + 40 * (1 - avg * 0.5);
+      return { shake: kick * 0.01 };
+    },
+  };
+}
+
+// ================= 7. La reine
+// assemble des géométries (normales gardées : surfaces lisses) en une seule, sans index
+function w3SpJoin(T, list) {
+  const parts = list.map((g) => { const n = g.index ? g.toNonIndexed() : g; if (!n.attributes.normal) n.computeVertexNormals(); return n; });
+  const cnt = parts.reduce((s, g) => s + g.attributes.position.count, 0);
+  const pos = new Float32Array(cnt * 3), nor = new Float32Array(cnt * 3);
+  let o = 0;
+  for (const g of parts) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; }
+  const out = new T.BufferGeometry();
+  out.setAttribute('position', new T.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new T.BufferAttribute(nor, 3));
+  return out;
+}
+// profil tourné (rayon, hauteur) lissé : moulures d'une pièce d'échecs
+function w3SpLathe(T, prof, seg = 64) {
+  const pts = [];
+  for (let i = 0; i < prof.length - 1; i++) {
+    const [r0, y0] = prof[i], [r1, y1] = prof[i + 1];
+    for (let k = 0; k < 4; k++) { const u = k / 4; pts.push(new T.Vector2(r0 + (r1 - r0) * u, y0 + (y1 - y0) * u)); }
+  }
+  pts.push(new T.Vector2(...prof[prof.length - 1]));
+  // lissage léger (les moulures restent nettes, les marches disparaissent)
+  const sm = pts.map((p, i) => (i === 0 || i === pts.length - 1 ? p.clone() : new T.Vector2((pts[i - 1].x + 2 * p.x + pts[i + 1].x) / 4, (pts[i - 1].y + 2 * p.y + pts[i + 1].y) / 4)));
+  const g = new T.LatheGeometry(sm, seg);
+  g.computeVertexNormals();
+  return g;
+}
+// la reine (hauteur 1) : socle à moulures, fût fin, collerette, corps évasé, couronne à pointes, boule
+const W3SP_QUEEN_BALL = [0, 0.955, 0];
+function w3SpQueenGeo(T) {
+  const body = w3SpLathe(T, [[0, 0], [0.36, 0], [0.37, 0.025], [0.36, 0.05], [0.33, 0.065], [0.34, 0.085], [0.3, 0.1], [0.25, 0.12], [0.24, 0.135], [0.2, 0.15],
+    [0.16, 0.2], [0.13, 0.3], [0.11, 0.42], [0.105, 0.5], [0.16, 0.54], [0.17, 0.555], [0.15, 0.57], [0.12, 0.585], [0.115, 0.6], [0.13, 0.66], [0.17, 0.74],
+    [0.2, 0.8], [0.215, 0.83], [0.2, 0.845], [0.16, 0.85], [0.12, 0.86], [0.1, 0.875], [0.075, 0.885], [0.06, 0.895], [0, 0.9]]);
+  const parts = [body];
+  for (let k = 0; k < 14; k++) {  // la couronne : une rangée de petites perles posées sur le bord
+    const a = (k / 14) * Math.PI * 2;
+    const sp = new T.SphereGeometry(0.026, 16, 12); sp.translate(Math.cos(a) * 0.196, 0.852, Math.sin(a) * 0.196); parts.push(sp);
+  }
+  const ball = new T.SphereGeometry(0.055, 24, 18); ball.translate(...W3SP_QUEEN_BALL); parts.push(ball);
+  const neck = w3SpLathe(T, [[0, 0.88], [0.045, 0.885], [0.03, 0.91], [0.025, 0.925], [0, 0.93]], 24); parts.push(neck);
+  return w3SpJoin(T, parts);
+}
+// pièces noires dans l'ombre (pion, roi)
+function w3SpPawnGeo(T, s = 0.62) {
+  const g = w3SpJoin(T, [w3SpLathe(T, [[0, 0], [0.3, 0], [0.31, 0.03], [0.28, 0.06], [0.22, 0.1], [0.16, 0.14], [0.12, 0.3], [0.1, 0.44], [0.17, 0.47], [0.16, 0.5], [0.09, 0.52], [0, 0.53]], 40),
+    (() => { const b = new T.SphereGeometry(0.15, 24, 16); b.translate(0, 0.64, 0); return b; })()]);
+  g.scale(s, s, s);
+  return g;
+}
+function w3SpKingGeo(T) {
+  const parts = [w3SpLathe(T, [[0, 0], [0.37, 0], [0.38, 0.03], [0.34, 0.07], [0.27, 0.11], [0.2, 0.15], [0.15, 0.3], [0.12, 0.5], [0.18, 0.54], [0.17, 0.57], [0.13, 0.6], [0.15, 0.72], [0.21, 0.86], [0.2, 0.9], [0.1, 0.92], [0, 0.93]], 48)];
+  const v = new T.BoxGeometry(0.05, 0.22, 0.05); v.translate(0, 1.04, 0); parts.push(v);
+  const h = new T.BoxGeometry(0.16, 0.05, 0.05); h.translate(0, 1.06, 0); parts.push(h);
+  return w3SpJoin(T, parts);
+}
+// la main droite (sculptée, en mètres) : poignet en 0, doigts vers +z, dos de la main vers +y, pouce côté -x.
+// L'index est tendu (un tout petit peu courbé), les autres doigts se replient doucement.
+const W3SP_HAND_F = [
+  { x: -0.027, y: 0.002, z: 0.094, sp: -0.07, L: [0.041, 0.025, 0.02], r: [0.0104, 0.0094, 0.0083, 0.007], c: [0.06, 0.07, 0.05] },
+  { x: -0.008, y: 0.003, z: 0.098, sp: -0.01, L: [0.046, 0.029, 0.021], r: [0.0108, 0.0098, 0.0086, 0.0072], c: [0.95, 1.15, 0.65] },
+  { x: 0.011, y: 0.001, z: 0.095, sp: 0.06, L: [0.043, 0.027, 0.02], r: [0.0103, 0.0093, 0.0082, 0.0069], c: [1.05, 1.2, 0.65] },
+  { x: 0.028, y: -0.002, z: 0.086, sp: 0.14, L: [0.033, 0.02, 0.018], r: [0.0092, 0.0082, 0.0073, 0.0062], c: [1.1, 1.2, 0.62] },
+];
+function w3SpFinger(f) {
+  let p = [0, 0, 0], a = 0;
+  const pts = [p], ns = [], ds = [];
+  for (let j = 0; j < 3; j++) {
+    a += f.c[j];
+    const d = [0, -Math.sin(a), Math.cos(a)];
+    p = [p[0], p[1] + d[1] * f.L[j], p[2] + d[2] * f.L[j]];
+    pts.push(p); ds.push(d); ns.push([0, Math.cos(a), Math.sin(a)]);
+  }
+  const cs = Math.cos(f.sp), sn = Math.sin(f.sp);
+  const R = ([x, y, z]) => [x * cs + z * sn, y, -x * sn + z * cs];
+  return { W: pts.map((q) => { const v = R(q); return [f.x + v[0], f.y + v[1], f.z + v[2]]; }), D: ds.map(R), N: ns.map(R) };
+}
+function w3SpHandGeo(T) {
+  const sk = { tag: 'skin' }, P = [];
+  P.push(spEll([0, 0.001, -0.1], [0.032, 0.026, 0.1], { ...sk, k: 0.02 }));
+  P.push(spEll([0, -0.004, -0.06], [0.031, 0.022, 0.055], { ...sk, k: 0.03 }));
+  P.push(spEll([0, 0, -0.008], [0.029, 0.018, 0.034], { ...sk, k: 0.025 }));
+  P.push(spBox([0.002, 0, 0.052], [0.035, 0.0075, 0.039], 0.011, { ...sk, k: 0.02 }));
+  P.push(spEll([0.002, 0.004, 0.058], [0.041, 0.011, 0.046], { ...sk, k: 0.015 }));
+  P.push(spEll([-0.023, -0.009, 0.03], [0.02, 0.014, 0.031], { ...sk, k: 0.02 }));
+  P.push(spEll([0.028, -0.008, 0.042], [0.015, 0.011, 0.034], { ...sk, k: 0.02 }));
+  const tips = [];
+  for (let i = 0; i < 3; i++) { const a = W3SP_HAND_F[i], b = W3SP_HAND_F[i + 1]; P.push(spEll([(a.x + b.x) / 2, (a.y + b.y) / 2 - 0.002, (a.z + b.z) / 2 + 0.006], [0.011, 0.0065, 0.009], { ...sk, k: 0.008 })); }
+  for (const f of W3SP_HAND_F) {
+    const { W, D, N } = w3SpFinger(f);
+    for (let j = 0; j < 3; j++) P.push(spCone(W[j], W[j + 1], f.r[j], f.r[j + 1], { ...sk, k: j ? 0.004 : 0.012 }));
+    P.push(spEll([W[0][0], W[0][1] + 0.006, W[0][2] - 0.003], [0.0105, 0.0068, 0.011], { ...sk, k: 0.01 }));  // jointure (le relief du poing)
+    for (let j = 1; j < 3; j++) P.push(spEll(W[j].map((v, i) => v + N[j - 1][i] * f.r[j] * 0.25), [f.r[j] * 1.04, f.r[j] * 0.9, f.r[j] * 0.95], { ...sk, k: 0.004 }));
+    // pulpe du bout du doigt, et l'ongle (bombé, un peu plus clair)
+    const d = D[2], n = N[2], x = [n[1] * d[2] - n[2] * d[1], n[2] * d[0] - n[0] * d[2], n[0] * d[1] - n[1] * d[0]];
+    const mid = W[2].map((v, i) => v + (W[3][i] - v) * 0.6);
+    P.push(spEll(mid.map((v, i) => v - n[i] * f.r[3] * 0.25), [f.r[3] * 1.06, f.r[3] * 0.86, f.L[2] * 0.48], { ...sk, k: 0.004 }, [x, n, d]));
+    P.push(spEll(W[2].map((v, i) => v + (W[3][i] - v) * 0.66 + n[i] * f.r[3] * 0.86), [f.r[3] * 0.78, 0.0013, f.L[2] * 0.4], { tag: 'nail', k: 0.0016 }, [x, n, d]));
+    // tendon sur le dos de la main
+    P.push(spCone([f.x * 0.35, 0.011, 0.012], [f.x, 0.0105, 0.084], 0.0022, 0.0026, { ...sk, k: 0.007 }));
+    tips.push(W[3]);
+  }
+  // le pouce
+  const TH = [[-0.025, -0.008, 0.012], [-0.045, -0.017, 0.046], [-0.05, -0.028, 0.073], [-0.045, -0.037, 0.095]], TR = [0.016, 0.0118, 0.0104, 0.0091];
+  for (let j = 0; j < 3; j++) P.push(spCone(TH[j], TH[j + 1], TR[j], TR[j + 1], { ...sk, k: j ? 0.005 : 0.016 }));
+  P.push(spEll(TH[2], [0.0108, 0.0098, 0.0104], { ...sk, k: 0.004 }));
+  {
+    const d = TH[3].map((v, i) => v - TH[2][i]), l = Math.hypot(...d); for (let i = 0; i < 3; i++) d[i] /= l;
+    let n = [-0.85, 0.3, 0.1]; const k = n[0] * d[0] + n[1] * d[1] + n[2] * d[2]; n = n.map((v, i) => v - d[i] * k); const ln = Math.hypot(...n); n = n.map((v) => v / ln);
+    const x = [n[1] * d[2] - n[2] * d[1], n[2] * d[0] - n[0] * d[2], n[0] * d[1] - n[1] * d[0]];
+    P.push(spEll(TH[2].map((v, i) => v + (TH[3][i] - v) * 0.62 + n[i] * TR[3] * 0.86), [TR[3] * 0.8, 0.0013, 0.0105], { tag: 'nail', k: 0.0016 }, [x, n, d]));
+  }
+  const knuck = W3SP_HAND_F.map((f) => [f.x, f.y + 0.008, f.z]);
+  const paint = (c, p, x, y, z) => {
+    if (p?.tag === 'nail') { c.setRGB(0.93, 0.8, 0.76); return; }
+    let red = 0;
+    for (const t of tips) red = Math.max(red, 1 - Math.hypot(x - t[0], y - t[1], z - t[2]) / 0.02);
+    for (const k of knuck) red = Math.max(red, 0.6 * (1 - Math.hypot(x - k[0], y - k[1], z - k[2]) / 0.014));
+    const n = spFbm(x * 180, y * 180, z * 180, 3);
+    c.setRGB(0.8, 0.6, 0.49).lerp(new T.Color(0.85, 0.52, 0.45), w3SpC01(red) * 0.4).multiplyScalar(0.95 + 0.1 * n);
+    if (y < -0.004 && z > 0 && z < 0.1) c.multiplyScalar(1.04);  // paume un peu plus claire
+  };
+  const g = w3SpSculpt(T, P, 0.0017, paint, (p) => (p?.tag === 'nail' ? 1 : 0), 0.006);
+  // le bout de l'index : là où il touche (et la direction du doigt)
+  const ix = w3SpFinger(W3SP_HAND_F[0]);
+  const d = ix.D[2], r = W3SP_HAND_F[0].r[3];
+  return { g, tip: ix.W[3].map((v, i) => v + d[i] * r * 0.98), dir: d };
+}
+// des morceaux : chaque triangle va à la graine la plus proche (cellules de Voronoï) → éclats qui s'emboîtent
+function w3SpShatter(T, geo, n, rnd) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color?.array;
+  const nt = P.length / 9;
+  const seeds = [];
+  for (let k = 0; k < n; k++) { const t = Math.floor(rnd() * nt) * 9; seeds.push([(P[t] + P[t + 3] + P[t + 6]) / 3, (P[t + 1] + P[t + 4] + P[t + 7]) / 3, (P[t + 2] + P[t + 5] + P[t + 8]) / 3]); }
+  const own = new Int32Array(nt), cnt = new Int32Array(n);
+  for (let t = 0; t < nt; t++) {
+    const x = (P[t * 9] + P[t * 9 + 3] + P[t * 9 + 6]) / 3, y = (P[t * 9 + 1] + P[t * 9 + 4] + P[t * 9 + 7]) / 3, z = (P[t * 9 + 2] + P[t * 9 + 5] + P[t * 9 + 8]) / 3;
+    let b = 0, bd = Infinity;
+    for (let k = 0; k < n; k++) { const s = seeds[k], d = (x - s[0]) ** 2 + (y - s[1]) ** 2 + (z - s[2]) ** 2; if (d < bd) { bd = d; b = k; } }
+    own[t] = b; cnt[b]++;
+  }
+  const chunks = [];
+  for (let k = 0; k < n; k++) {
+    if (!cnt[k]) continue;
+    const m = cnt[k] * 9, pos = new Float32Array(m), nor = new Float32Array(m), p0 = new Float32Array(m), col = C ? new Float32Array(m) : null;
+    let o = 0;
+    const c = [0, 0, 0];
+    for (let t = 0; t < nt; t++) if (own[t] === k) {
+      pos.set(P.subarray(t * 9, t * 9 + 9), o); nor.set(N.subarray(t * 9, t * 9 + 9), o); if (col) col.set(C.subarray(t * 9, t * 9 + 9), o);
+      for (let v = 0; v < 3; v++) { c[0] += P[t * 9 + v * 3]; c[1] += P[t * 9 + v * 3 + 1]; c[2] += P[t * 9 + v * 3 + 2]; }
+      o += 9;
+    }
+    c[0] /= m / 3; c[1] /= m / 3; c[2] /= m / 3;
+    p0.set(pos);
+    for (let i = 0; i < m; i += 3) { pos[i] -= c[0]; pos[i + 1] -= c[1]; pos[i + 2] -= c[2]; }
+    const cg = new T.BufferGeometry();
+    cg.setAttribute('position', new T.BufferAttribute(pos, 3)); cg.setAttribute('normal', new T.BufferAttribute(nor, 3)); cg.setAttribute('aP0', new T.BufferAttribute(p0, 3));
+    if (col) cg.setAttribute('color', new T.BufferAttribute(col, 3));
+    chunks.push({ geo: cg, c });
+  }
+  return { chunks, seeds };
+}
+// matière qui brille de l'intérieur puis se fissure : lueur (bords + cœur), fissures le long des cellules de
+// Voronoï des éclats, qui partent du point de contact
+function w3SpGlowMat(T, mat, seeds, U) {
+  const S = seeds.map((s) => new T.Vector3(...s));
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uSeeds: { value: S }, uCol: U.col, uContact: U.contact, uCrackR: U.crackR, uGlow: U.glow, uHot: U.hot, uVein: U.vein });
+    sh.vertexShader = `attribute vec3 aP0; varying vec3 vP0;\n${sh.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvP0 = aP0;');
+    sh.fragmentShader = `varying vec3 vP0; uniform vec3 uSeeds[${S.length}]; uniform vec3 uCol, uContact; uniform float uCrackR, uGlow, uHot, uVein;
+${W3_NOISE_GLSL}
+${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
+  if (uVein > 0.0) { float vn = w3vn(vP0.xy * 6.0 + vP0.z * 3.0) * 0.6 + w3vn(vP0.yz * 14.0) * 0.4; float vv = smoothstep(0.06, 0.0, abs(vn - 0.5)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.68, 0.66), vv * uVein * 0.45); }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  { float d1 = 1e9, d2 = 1e9;
+    for (int i = 0; i < ${S.length}; i++) { float d = distance(vP0, uSeeds[i]); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+    float e = d2 - d1;
+    float reach = smoothstep(uCrackR, uCrackR - 0.12, distance(vP0, uContact));
+    float cr = (1.0 - smoothstep(0.0, 0.0075, e)) * reach;
+    float core = (1.0 - smoothstep(0.0, 0.0022, e)) * reach;
+    float fres = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.5);
+    float near = exp(-distance(vP0, uContact) * 4.0);
+    vec3 em = uCol * (uGlow * (0.06 + 1.1 * fres + 1.6 * near) + cr * uHot * 3.5) + mix(uCol, vec3(1.0), 0.5) * core * uHot * 2.5;
+    if (!gl_FrontFacing) em = uCol * (1.5 + 3.0 * uHot);
+    diffuseColor.rgb *= 1.0 - min(0.6, uGlow * 0.4 + cr * 0.6);
+    totalEmissiveRadiance += em; }`);
+  };
+  return mat;
+}
+// billboard doux et additif (halo, cœur de la supernova)
+function w3SpGlowSprite(T, col, a = 1) {
+  const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: true, blending: T.AdditiveBlending, fog: false,
+    uniforms: { uCol: { value: col }, uA: { value: a }, uW: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); float s = length(modelMatrix[0].xyz); mv.xy += position.xy * s; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: `uniform vec3 uCol; uniform float uA, uW; varying vec2 vUv;
+void main(){ vec2 p = (vUv - 0.5) * 2.0; float d = length(p); float a = exp(-d * d * 7.0) * 0.55 + exp(-d * d * 50.0) * 1.0;
+  float ray = pow(max(0.0, 1.0 - abs(p.y) * 18.0), 3.0) * exp(-abs(p.x) * 2.2) + pow(max(0.0, 1.0 - abs(p.x) * 18.0), 3.0) * exp(-abs(p.y) * 2.2);
+  vec3 c = mix(uCol, vec3(1.0), min(1.0, exp(-d * d * 60.0) * 0.7 + uW));
+  gl_FragColor = vec4(c * (a + ray * 0.5) * uA, 1.0); }` }));
+  m.frustumCulled = false;
+  return m;
+}
+function w3SpReine(S, cfg, dur) {
+  const T = S.T, sc = S.scene, rnd = w3dRng(cfg.seed * 11 + 4);
+  const plan = w3dSpecialPlan('reine', dur, cfg.seed, cfg.camera.seed);
+  const tl = plan.tl;
+  const col = new T.Color(cfg.spc?.reine || '#a35cff');
+  sc.background = new T.Color(0x030305);
+  sc.fog = new T.FogExp2(0x030305, 0.07);
+  const hemi = new T.HemisphereLight(0x2e2c30, 0x060505, 0.3);
+  sc.add(hemi);
+  const key = new T.SpotLight(0xfff0dc, 26, 9, 0.36, 0.7, 1.5);
+  { const a = plan.ah + 1.9 * plan.mir; key.position.set(Math.sin(a) * 2.2, 4.6, Math.cos(a) * 2.2); }
+  key.target.position.set(0, 0.45, 0);
+  key.castShadow = true; key.shadow.mapSize.set(S.opts.shadowSize || 1024, S.opts.shadowSize || 1024); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.01;
+  sc.add(key, key.target);
+  const rim = new T.DirectionalLight(0xc8cfe0, 0.6); rim.position.set(-Math.sin(plan.ah) * 3, 1.5, -Math.cos(plan.ah) * 3); sc.add(rim);
+  const touchL = new T.PointLight(col, 0, 6, 1.6); sc.add(touchL);
+  const novaL = new T.PointLight(col, 0, 40, 1.2); novaL.position.set(0, 0.8, 0); sc.add(novaL);
+  // l'échiquier : cases laquées noires et ivoire, bordure en bois sombre
+  const SQ = 0.55;
+  const board = new T.Mesh(new T.BoxGeometry(SQ * 8 + 0.5, 0.14, SQ * 8 + 0.5), new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.12 }));
+  board.material.onBeforeCompile = (sh) => {
+    sh.vertexShader = `varying vec3 vBW;\n${sh.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = `varying vec3 vBW;\n${W3_NOISE_GLSL}\n${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
+  { vec2 q = (vBW.xz + ${(SQ * 4).toFixed(3)}) / ${SQ.toFixed(3)}; float inb = step(0.0, q.x) * step(q.x, 8.0) * step(0.0, q.y) * step(q.y, 8.0);
+    float ck = mod(floor(q.x) + floor(q.y), 2.0); float n = w3vn(vBW.xz * 9.0) * 0.5 + w3vn(vBW.xz * 31.0) * 0.5;
+    vec3 ivory = vec3(0.78, 0.74, 0.66) * (0.92 + 0.12 * n), ebony = vec3(0.025, 0.022, 0.024) * (0.85 + 0.3 * n), wood = vec3(0.09, 0.05, 0.03) * (0.8 + 0.4 * w3vn(vec2(vBW.x * 2.0, vBW.z * 40.0)));
+    diffuseColor.rgb = vBW.y < 0.0 ? wood * 0.6 : mix(wood, mix(ebony, ivory, ck), inb); }`);
+  };
+  board.position.set(SQ * 0.5, -0.07, SQ * 0.5);
+  board.receiveShadow = true;
+  sc.add(board);
+  const floor = new T.Mesh(new T.CircleGeometry(80, 48), new T.MeshStandardMaterial({ color: 0x050507, roughness: 0.6 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -0.62; sc.add(floor);
+  // la reine (marbre blanc) et la main, en éclats déjà découpés (ils ne se voient qu'à la fissure)
+  const U = { col: { value: col }, contact: { value: new T.Vector3() }, crackR: { value: 0 }, glow: { value: 0 }, hot: { value: 0 }, vein: { value: 1 } };
+  const UH = { col: U.col, contact: { value: new T.Vector3() }, crackR: { value: 0 }, glow: { value: 0 }, hot: { value: 0 }, vein: { value: 0 } };
+  let qg = W3SP_CACHE.get('queen');
+  if (!qg) { qg = w3SpQueenGeo(T); W3SP_CACHE.set('queen', qg); }
+  const qs = w3SpShatter(T, qg, 30, w3dRng(5));
+  const qMat = w3SpGlowMat(T, new T.MeshPhysicalMaterial({ color: 0xf1ece4, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.06, sheen: 0.2, emissive: 0x000000, side: T.DoubleSide }), qs.seeds, U);
+  const queen = new T.Group();
+  sc.add(queen);
+  const qch = qs.chunks.map((c) => { const m = new T.Mesh(c.geo, qMat); m.position.set(...c.c); m.castShadow = m.receiveShadow = true; queen.add(m); return { m, c: c.c, ...w3SpFly(rnd, c.c, W3SP_QUEEN_BALL) }; });
+  let hd = W3SP_CACHE.get('hand');
+  if (!hd) { hd = w3SpHandGeo(T); hd.g.scale(10, 10, 10); hd.tip = hd.tip.map((v) => v * 10); W3SP_CACHE.set('hand', hd); }
+  const hs = w3SpShatter(T, hd.g, 36, w3dRng(9));
+  const hMat = w3SpGlowMat(T, new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.48, sheen: 0.35, sheenRoughness: 0.45, sheenColor: new T.Color(0xffc2a6), clearcoat: 0.08, clearcoatRoughness: 0.5, side: T.DoubleSide }), hs.seeds, UH);
+  UH.contact.value.set(...hd.tip);
+  const hand = new T.Group(), handIn = new T.Group();
+  hand.add(handIn); sc.add(hand);
+  handIn.position.set(-hd.tip[0], -hd.tip[1], -hd.tip[2]);  // le bout de l'index sur l'origine du groupe
+  const hch = hs.chunks.map((c) => { const m = new T.Mesh(c.geo, hMat); m.position.set(...c.c); m.castShadow = m.receiveShadow = true; handIn.add(m); return { m, c: c.c, ...w3SpFly(rnd, c.c, hd.tip) }; });
+  // la manche (tissu noir) : l'avant-bras disparaît dedans, loin dans le noir
+  const sleeve = new T.Mesh(new T.CylinderGeometry(0.44, 0.5, 4.5, 24, 1, true), new T.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.9, side: T.DoubleSide }));
+  sleeve.rotation.x = Math.PI / 2; sleeve.position.set(0, 0.02, -1.25 - 2.25); sleeve.castShadow = false; handIn.add(sleeve);
+  // orientation de la main : le doigt suit la direction du plan, la paume vers le bas
+  const hq = new T.Quaternion();
+  {
+    const d0 = new T.Vector3(...hd.dir).normalize(), d = new T.Vector3(...w3dQueenHand(plan, tl.touch).d).normalize();
+    const q1 = new T.Quaternion().setFromUnitVectors(d0, d);
+    const up = new T.Vector3(0, 1, 0).applyQuaternion(q1);
+    const want = new T.Vector3(0, 1, 0).addScaledVector(d, -d.y).normalize();
+    const ang = Math.atan2(new T.Vector3().crossVectors(up, want).dot(d), up.dot(want));
+    hq.setFromAxisAngle(d, ang - 0.25 * plan.mir).multiply(q1);
+  }
+  hand.quaternion.copy(hq);
+  // les autres pièces, noires, dans l'ombre
+  const ebony = new T.MeshPhysicalMaterial({ color: 0x0c0b0d, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.1 });
+  const pawn = w3SpPawnGeo(T), king = w3SpKingGeo(T);
+  // (jamais entre la caméra et la reine avant l'explosion)
+  const hidesQueen = (x, z) => {
+    for (let t = 0; t < tl.boom; t += 0.1) {
+      const c = w3dSpecialCam(plan, t), dx = -c.x, dz = -c.z, l2 = dx * dx + dz * dz;
+      const u = Math.max(0, Math.min(1, ((x - c.x) * dx + (z - c.z) * dz) / l2));
+      if (Math.hypot(c.x + dx * u - x, c.z + dz * u - z) < 0.5) return true;
+    }
+    return false;
+  };
+  const others = [[-2, -1, pawn], [-1, -2, pawn], [1, -3, pawn], [-3, 1, pawn], [-2, -3, king], [2, 2, pawn], [3, -1, pawn], [-1, 3, pawn], [2, -2, king], [-3, -2, pawn]]
+    .filter(([i, j]) => !hidesQueen(i * SQ, j * SQ)).slice(0, 6).map(([i, j, g]) => {
+    const m = new T.Mesh(g, ebony); m.position.set(i * SQ, 0, j * SQ); m.castShadow = m.receiveShadow = true; sc.add(m);
+    const p = m.position.clone(), d = Math.hypot(p.x, p.z);
+    return { m, p, d, v: new T.Vector3(p.x / d, 0.35 + rnd() * 0.4, p.z / d).multiplyScalar(5 + rnd() * 4), w: new T.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(9) };
+  });
+  // halos (le contact, puis tout l'objet), cœur et onde de la supernova
+  const haloC = w3SpGlowSprite(T, col, 0); sc.add(haloC);
+  const haloQ = w3SpGlowSprite(T, col, 0); haloQ.position.set(0, 0.6, 0); sc.add(haloQ);
+  const core = w3SpGlowSprite(T, col, 0); core.position.set(0, 0.75, 0); sc.add(core);
+  const shellU = { uCol: { value: col }, uA: { value: 0 }, uT: { value: 0 } };
+  const shell = new T.Mesh(new T.SphereGeometry(1, 64, 40), new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false, uniforms: shellU,
+    vertexShader: 'varying vec3 vN, vV, vP; void main(){ vP = position; vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `uniform vec3 uCol; uniform float uA, uT; varying vec3 vN, vV, vP;
+${W3_NOISE_GLSL}
+void main(){ float f = 1.0 - abs(dot(vN, vV)); vec3 p = vP * 3.0;
+  float n = w3vn(p.xy * 1.7 + uT * 0.3) * 0.5 + w3vn(p.yz * 3.1 - uT * 0.2) * 0.3 + w3vn(p.zx * 6.3) * 0.2;
+  float fil = smoothstep(0.45, 0.75, n);
+  float a = (pow(f, 2.5) * 0.7 + fil * 0.45 * (0.3 + f)) * uA;
+  gl_FragColor = vec4(mix(uCol, vec3(1.0), pow(f, 8.0) * 0.25) * a, 1.0); }` }));
+  shell.position.set(0, 0.75, 0); shell.visible = false; sc.add(shell);
+  const ringU = { uCol: { value: col }, uA: { value: 0 } };
+  const ring = new T.Mesh(new T.RingGeometry(0.85, 1, 96, 1), new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false, uniforms: ringU,
+    vertexShader: 'varying vec2 vUv; varying float vR; void main(){ vUv = uv; vR = length(position.xy); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 uCol; uniform float uA; varying float vR; void main(){ float x = (vR - 0.85) / 0.15; float a = pow(x, 3.0) * (1.0 - smoothstep(0.92, 1.0, x)) * uA; gl_FragColor = vec4(mix(uCol, vec3(1.0), x * x * 0.5) * a, 1.0); }' }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; ring.visible = false; sc.add(ring);
+  // nébuleuse : des nuages de couleur qui s'étendent après l'explosion
+  const neb = [];
+  for (let k = 0; k < 30; k++) {
+    const u = rnd() * 2 - 1, a = rnd() * 6.28, s = Math.sqrt(1 - u * u);
+    neb.push({ d: [s * Math.cos(a), u * 0.7 + 0.15, s * Math.sin(a)], r: 0.6 + rnd() * 0.8, s: 1.2 + rnd() * 2.6, v: 1.5 + rnd() * 3.5 });
+  }
+  const nebM = w3SpClouds(T, neb.map(() => ({ x: 0, y: -50, z: 0, s: 1 })), 0xffffff, 0xffffff, 0.5);
+  nebM.material.blending = T.AdditiveBlending;
+  nebM.material.uniforms.uC.value = col; nebM.material.uniforms.uS.value = new T.Color(0x000000);
+  sc.add(nebM);
+  // étincelles : au contact (petites), à la fissure, et la supernova (beaucoup, rapides, longues)
+  const spk = [], C0 = W3SP_QUEEN_BALL;
+  const hex = () => col.getHex();
+  for (let k = 0; k < 2600; k++) {
+    const u = rnd() * 2 - 1, a = rnd() * 6.28, s = Math.sqrt(1 - u * u), v = 3 + rnd() ** 2 * 26;
+    spk.push({ p: [0, 0.7, 0], v: [s * Math.cos(a) * v, u * v * 0.8 + 0.6, s * Math.sin(a) * v], t: tl.boom + rnd() * 0.12, life: 1.2 + rnd() * 2.8, size: 0.004 + rnd() * 0.012, c: rnd() < 0.25 ? 0xffffff : 0, k: 2.5, g: 0 });
+  }
+  for (let k = 0; k < 260; k++) {
+    const a = rnd() * 6.28, e = rnd() * 1.4 - 0.4, v = 0.4 + rnd() * 1.4;
+    spk.push({ p: C0, v: [Math.cos(a) * Math.cos(e) * v, Math.sin(e) * v, Math.sin(a) * Math.cos(e) * v], t: tl.touch + rnd() * (tl.boom - tl.touch), life: 0.3 + rnd() * 0.6, size: 0.004 + rnd() * 0.006, c: 0, k: 4, g: 1.5 });
+  }
+  const sparkCols = spk.map((o) => o.c);
+  const sparks = w3SpSparks(T, spk);
+  sc.add(sparks);
+  const setSparkCol = () => { const a = sparks.geometry.attributes.aCol, c = new T.Color(); spk.forEach((o, i) => { c.set(sparkCols[i] || col); a.setXYZ(i, c.r * o.k, c.g * o.k, c.b * o.k); }); a.needsUpdate = true; };
+  setSparkCol();
+  // poussière d'étoiles qui flotte ensuite
+  const dustL = [];
+  for (let k = 0; k < 700; k++) { const u = rnd() * 2 - 1, a = rnd() * 6.28, s = Math.sqrt(1 - u * u), v = 0.6 + rnd() * 3.5; dustL.push({ p: [0, 0.75, 0], v: [s * Math.cos(a) * v, u * v, s * Math.sin(a) * v], t: tl.boom + 0.1 + rnd() * 0.5, life: dur, size: 0.005 + rnd() * 0.014, c: rnd() < 0.4 ? 0xffffff : 0, k: 1.2, g: 0 }); }
+  const dustCols = dustL.map((o) => o.c);
+  const dust = w3SpSparks(T, dustL, true, true);
+  sc.add(dust);
+  const setDustCol = () => { const a = dust.geometry.attributes.aCol, c = new T.Color(); dustL.forEach((o, i) => { c.set(dustCols[i] || col); a.setXYZ(i, c.r * o.k, c.g * o.k, c.b * o.k); }); a.needsUpdate = true; };
+  setDustCol();
+  const setColor = (h) => { col.set(h); touchL.color.set(col); novaL.color.set(col); setSparkCol(); setDustCol(); };
+  const v3 = new T.Vector3(), q = new T.Quaternion(), e3 = new T.Euler(), M4 = new T.Matrix4(), s3 = new T.Vector3();
+  const flyAt = (ch, s, k) => {  // un éclat : il part du point de contact, tourne, ralentit, rapetisse
+    const dd = (1 - Math.exp(-1.1 * s)) / 1.1;
+    ch.m.position.set(ch.c[0] + ch.v[0] * dd * k, ch.c[1] + ch.v[1] * dd * k, ch.c[2] + ch.v[2] * dd * k);
+    ch.m.rotation.set(ch.w[0] * dd, ch.w[1] * dd, ch.w[2] * dd);
+    const sz = Math.max(0.001, 1 - w3SpC01((s - ch.life * 0.5) / (ch.life * 0.5)));
+    ch.m.scale.setScalar(sz);
+    ch.m.visible = sz > 0.002;
+  };
+  return {
+    plan,
+    setColor,
+    update(t, kick, cam) {
+      sparks.material.uniforms.uT.value = t; dust.material.uniforms.uT.value = t;
+      const h = w3dQueenHand(plan, t);
+      hand.position.set(...h.f);
+      const st = t - tl.touch, sb = t - tl.boom;
+      // la main tremble un peu quand la lumière monte
+      const tr = st > 0 && sb < 0 ? w3SpC01(st / (tl.boom - tl.touch)) : 0;
+      hand.quaternion.copy(hq).multiply(q.setFromEuler(e3.set(Math.sin(t * 37) * 0.004 * tr, Math.sin(t * 29 + 1) * 0.004 * tr, 0)));
+      const c = new T.Vector3(...h.f);
+      // la lueur : monte dès le contact, puis les fissures partent du doigt
+      const glow = st > 0 ? Math.min(1, st / (tl.crack - tl.touch)) ** 1.4 * (sb < 0 ? 1 : 0) : 0;
+      const cr = st > 0 ? w3SpC01((t - tl.crack) / (tl.boom - tl.crack)) : 0;
+      U.glow.value = glow * (0.8 + 0.3 * kick); UH.glow.value = U.glow.value * 0.85;
+      U.hot.value = UH.hot.value = 0.4 + cr * 2.2;
+      U.contact.value.copy(c);
+      U.crackR.value = cr > 0 ? 0.15 + cr * 1.2 : 0;
+      UH.crackR.value = cr > 0 ? 0.2 + cr * 3.2 : 0;
+      touchL.position.copy(c); touchL.intensity = sb < 0 ? glow * (3 + cr * 6) * (1 + 0.4 * kick) : 0;
+      haloC.position.copy(c); haloC.scale.setScalar(0.3 + glow * 0.9 + cr * 1.2); haloC.material.uniforms.uA.value = sb < 0 ? Math.min(1, st * 3) * (0.2 + glow * 0.9 + cr * 0.9) * (st > 0 ? 1 : 0) : 0;
+      haloQ.scale.setScalar(1.4 + cr * 1.6); haloQ.material.uniforms.uA.value = sb < 0 ? glow * 0.18 + cr * 0.4 : 0;
+      // l'explosion
+      const boom = sb > 0;
+      for (const ch of qch) { if (boom) flyAt(ch, sb, 1); else { ch.m.position.set(...ch.c); ch.m.rotation.set(0, 0, 0); ch.m.scale.setScalar(1); ch.m.visible = true; } }
+      for (const ch of hch) { if (boom) flyAt(ch, sb, 1.3); else { ch.m.position.set(...ch.c); ch.m.rotation.set(0, 0, 0); ch.m.scale.setScalar(1); ch.m.visible = true; } }
+      if (boom) { U.glow.value = UH.glow.value = 1.2 * Math.exp(-sb * 0.6); U.hot.value = UH.hot.value = 3 * Math.exp(-sb * 0.8); U.crackR.value = UH.crackR.value = 20; }
+      sleeve.visible = !boom || sb < 0.05;
+      core.visible = shell.visible = ring.visible = boom;
+      if (boom) {
+        const f = Math.exp(-sb * 1.6);
+        core.scale.setScalar(0.5 + 4 * (1 - Math.exp(-sb * 6)) * (0.6 + 0.4 * f)); core.material.uniforms.uA.value = 0.5 + 1.6 * f; core.material.uniforms.uW.value = f * 0.35;
+        const R = 9 * (1 - Math.exp(-sb * 0.9));
+        shell.scale.setScalar(Math.max(0.01, R)); shellU.uA.value = Math.min(1, sb * 8) * Math.exp(-sb * 0.75); shellU.uT.value = t;
+        ring.scale.setScalar(0.2 + 14 * (1 - Math.exp(-sb * 1.5))); ringU.uA.value = Math.exp(-sb * 1.4) * 1.3;
+        novaL.intensity = 22 * f + 3;
+        for (const o of others) {
+          const s = sb - o.d / 9;
+          if (s <= 0) continue;
+          const dd = (1 - Math.exp(-0.8 * s)) / 0.8;
+          o.m.position.set(o.p.x + o.v.x * dd, o.p.y + o.v.y * dd - 0.6 * s * s * 0.3, o.p.z + o.v.z * dd);
+          o.m.rotation.set(o.w.x * dd, o.w.y * dd, o.w.z * dd);
+        }
+        neb.forEach((o, i) => { const r = o.v * (1 - Math.exp(-sb * 0.5)) + 0.3; nebM.setMatrixAt(i, M4.compose(v3.set(o.d[0] * r, 0.75 + o.d[1] * r, o.d[2] * r), q.identity(), s3.setScalar(o.s * (0.4 + r * 0.5)))); });
+        nebM.material.uniforms.uA.value = Math.min(1, sb * 1.2) * (0.07 + 0.08 * Math.exp(-sb * 0.4));
+      } else {
+        novaL.intensity = 0;
+        for (const o of others) { o.m.position.copy(o.p); o.m.rotation.set(0, 0, 0); }
+        neb.forEach((o, i) => nebM.setMatrixAt(i, M4.compose(v3.set(0, -50, 0), q.identity(), s3.setScalar(0.01))));
+      }
+      nebM.instanceMatrix.needsUpdate = true;
+      key.intensity = boom ? 26 * Math.max(0, 1 - sb * 2) : 26;
+      const flash = boom ? Math.max(0, 1 - sb / 0.3) * 0.9 : sb > -0.25 && st > 0 ? 0.3 * (1 + sb / 0.25) : 0;
+      return { flash, shake: (boom && sb < 1.2 ? (1 - sb / 1.2) * 0.25 : 0) + cr * 0.012 + kick * 0.004 };
+    },
+  };
+}
+// vitesse d'un éclat : il s'éloigne du point de contact (un peu au hasard), tourne sur lui-même
+function w3SpFly(rnd, c, from) {
+  let d = [c[0] - from[0], c[1] - from[1] + 0.05, c[2] - from[2]];
+  const l = Math.hypot(...d) || 1;
+  d = d.map((v) => v / l + (rnd() - 0.5) * 0.6);
+  const sp = 2.5 + rnd() * 5;
+  return { v: d.map((v) => v * sp), w: [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5].map((v) => v * 14), life: 1.8 + rnd() * 2.2 };
+}
+
 // ---------- entrée : construit la scène spéciale dans le W3Scene (rendu, étalonnage et vidéo partagés)
 function w3SpBuild(S, cfg, dur) {
   const sc = new S.T.Scene();
   const ctx = { T: S.T, scene: sc, r: S.r, opts: S.opts, U: S.U, envTex: null };
-  const f = { chaines: w3SpChaines, fleurs: w3SpFleurs, prison: w3SpPrison, squelette: w3SpSquelette, naufrage: w3SpNaufrage }[cfg.special];
+  const f = { chaines: w3SpChaines, fleurs: w3SpFleurs, prison: w3SpPrison, squelette: w3SpSquelette, naufrage: w3SpNaufrage, regard: w3SpRegard, reine: w3SpReine }[cfg.special];
   const sp = f(ctx, cfg, dur);
   sp.scene = sc;
   sp.dispose = () => { ctx.envTex?.dispose(); };

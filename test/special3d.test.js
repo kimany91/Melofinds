@@ -203,3 +203,26 @@ test('monde 3D : la caméra ne passe jamais dans le relief (pentes, falaises), q
     }
   }
 });
+
+test('scène reine : le bout de l\'index arrive sur la boule de la couronne au contact, puis ne bouge plus', async () => {
+  const { w3dQueenHand } = await import('../src/core/special3d.js');
+  for (const dur of [6, 20, 60]) for (const cs of [1, 2]) {
+    const pl = w3dSpecialPlan('reine', dur, 5, cs);
+    assert.ok(pl.tl.enter < pl.tl.touch && pl.tl.touch < pl.tl.crack && pl.tl.crack < pl.tl.boom && pl.tl.boom < dur);
+    const h = w3dQueenHand(pl, pl.tl.touch);
+    assert.ok(dist(h.f, pl.F) < 1e-9 && h.touch);
+    // la boule (centre 0.955, rayon 0.055) est touchée, pas traversée
+    assert.ok(Math.abs(dist(pl.F, [0, 0.955, 0]) - 0.055) < 0.003);
+    assert.ok(dist(w3dQueenHand(pl, 0).f, pl.F) > 2);
+  }
+});
+
+test('scène regard : des yeux ouverts dès le début, tous fermés à la fin', async () => {
+  const { w3dEyeOpen } = await import('../src/core/special3d.js');
+  const pl = w3dSpecialPlan('regard', 20, 4, 2);
+  assert.ok(pl.eyes.length > 20);
+  const open = (t) => pl.eyes.filter((e) => w3dEyeOpen(pl, e, t) > 0.5).length;
+  assert.ok(open(1) >= 4, `ouverts à 1 s : ${open(1)}`);
+  assert.ok(open(14) > open(1));
+  assert.equal(open(19.99), 0);
+});

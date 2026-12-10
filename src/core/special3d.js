@@ -484,6 +484,128 @@ export function w3dSkelGround(pl, x, z) {
   return (spVN3(x * 0.08, 0, z * 0.08, 4) - 0.5) * 3.2 * far + far * Math.max(0, d - 25) * 0.08;
 }
 
+// ---------- 6. Les yeux : quelqu'un d'impossible à reconnaître, assis en tailleur, la tête dans les jambes,
+// retenu par des chaînes (au sol et vers le plafond noir) ; des dizaines d'yeux qui brillent dans le noir le
+// regardent, s'ouvrent un à un, clignent, se rapprochent. La caméra tourne autour de lui en plans de cinéma.
+export const W3D_EYES = { r0: 7.4, r1: 16, n: 76 };
+const spCapsD = (p, a, b) => {  // distance d'un point à un segment
+  const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], L2 = bx * bx + by * by + bz * bz || 1e-9;
+  const t = spClamp(((p[0] - a[0]) * bx + (p[1] - a[1]) * by + (p[2] - a[2]) * bz) / L2, 0, 1);
+  return [spLen(p[0] - a[0] - bx * t, p[1] - a[1] - by * t, p[2] - a[2] - bz * t), t];
+};
+function spRegard(dur, seed, camSeed, opt) {
+  const rnd = w3dRng(seed * 17 + 3), rc = w3dRng(camSeed * 11 + 5);
+  const mir = camSeed % 2 === 0 ? -1 : 1;
+  const a0 = rc() * Math.PI * 2;
+  const b = opt.b || {};
+  const M = [0, 0.5, 0];
+  // la caméra d'abord : les chaînes du haut se placent ensuite là où elle ne passe pas
+  const keys = [];
+  const at = (u, da, r, y, l, fov, k = 1, roll = 0) => { const a = a0 + mir * da; keys.push({ t: u * dur, p: [Math.sin(a) * r, y, Math.cos(a) * r], l, fov, k, roll: roll * mir }); };
+  // les plans proches tombent entre deux chaînes du sol (elles sont tous les 45°)
+  const short = dur < 12, q = Math.PI / 4;
+  at(-Math.min(0.05, 1 / dur), -q, 3.1, 1.0, [0, 0.42, 0], 40);  // le début ne s'étire pas sur un long extrait
+  at(Math.min(0.1, 3 / dur), 0, 2.5, 1.1, [0, 0.42, 0], 38, 0.8, 0.04);
+  at(0.22, q, 2.0, 2.9, [0, 0.35, 0], 46, 0.8);
+  at(0.34, 2 * q, 5.2, 1.6, [0, 1.1, 0], 54, 1, -0.03);
+  at(0.46, 3 * q, 3.0, 0.95, [0, 1.25, 0], 44, 0.8);
+  at(0.57, 4 * q, 1.8, 1.0, [0, 0.45, 0], 34, 0.6, 0.05);
+  at(0.68, 5 * q, 4.3, 2.0, [0, 1.0, 0], 50);
+  at(0.8, 5.6 * q, 1.2, 5.2, [0, 0.2, 0], 50, 0.8);
+  at(0.91, 6.5 * q, short ? 4.6 : 5.4, 2.4, [0, 1.3, 0], 56);
+  at(1.04, 7.4 * q, 6.0, 3.0, [0, 1.4, 0], 58);
+  const K = spKeys(keys), path = [];
+  for (let i = 0; i <= 160; i++) path.push(spHerm(K, (i / 160) * dur).slice(0, 3));
+  const clear = (A, B) => Math.min(...path.map((p) => spCapsD(p, A, B)[0]));
+  // chaînes : 8 au sol (anneaux scellés tout autour), 6 qui partent en biais vers le noir (une toile autour de lui)
+  const AT = ['mainG', 'mainD', 'piedG', 'piedD', 'taille', 'taille', 'mainG', 'mainD'];
+  const chains = [];
+  for (let i = 0; i < 8; i++) {
+    const a = a0 + ((i + 0.5) / 8) * Math.PI * 2 + (rnd() - 0.5) * 0.25, r = 5.9 + rnd() * 0.9;
+    chains.push({ at: AT[i], B: b[AT[i]] || [0, 0.45, 0], A: [Math.sin(a) * r, 0.05, Math.cos(a) * r], a, up: false, sag: 0.2 + rnd() * 0.15 });
+  }
+  const UP = ['cou', 'epauleG', 'dos', 'epauleD', 'cou', 'dos'];
+  for (let i = 0; i < 6; i++) {
+    const Bp = b[UP[i]] || [0, 0.75, 0];
+    let best = null;
+    for (let k = 0; k < 48; k++) {
+      const a = a0 + ((i + 0.25) / 6) * Math.PI * 2 + (rnd() - 0.5) * (k < 24 ? 0.5 : 1.0), r = 7.4 + rnd() * 2.4, A = [Math.sin(a) * r, 8.5 + rnd() * 6.5, Math.cos(a) * r];
+      const c = clear(A, Bp);
+      if (!best || c > best.c) best = { A, a, c };
+      if (c > 1.25) break;
+    }
+    chains.push({ at: UP[i], B: Bp, A: best.A, a: best.a, up: true, sag: 0.25 + rnd() * 0.2 });
+  }
+  // les yeux : une voûte tout autour, jamais sur une chaîne, jamais l'un dans l'autre
+  const eyes = [];
+  for (let tries = 0; eyes.length < W3D_EYES.n && tries < 4000; tries++) {
+    const a = rnd() * Math.PI * 2, r = W3D_EYES.r0 + (W3D_EYES.r1 - W3D_EYES.r0) * Math.sqrt(rnd());
+    const y = 0.45 + rnd() ** 1.9 * 8.5, s = 0.26 + (r - W3D_EYES.r0) * 0.05 + rnd() * 0.3;
+    const p = [Math.sin(a) * r, y, Math.cos(a) * r];
+    if (chains.some((c) => spCapsD(p, c.A, c.B)[0] < s * 1.6 + 0.4)) continue;
+    if (eyes.some((e) => spLen(e.p[0] - p[0], e.p[1] - p[1], e.p[2] - p[2]) < (e.s + s) * 1.5)) continue;
+    eyes.push({ p, s, open: eyes.length < 7 ? eyes.length * 0.12 - 0.3 : (0.03 + 0.2 * rnd() ** 1.3) * dur, close: (0.9 + 0.08 * rnd()) * dur, ph: rnd() * 100, every: 2.2 + rnd() * 4.5, look: rnd() });
+  }
+  eyes.sort((x, y) => x.open - y.open);
+  const tl = { blink: 0.5 * dur, near: 0.56 * dur, end: dur };
+  return { name: 'regard', dur, seed, mir, a0, chains, eyes, tl, keys: K, hand: 0.02,
+    obst: chains.map((c) => ({ a: c.A, b: c.B, r: 0.6 })), balls: [{ c: M, r: 1.05 }] };
+}
+// les yeux à l'instant t : ouverture (0..1) et facteur de distance (ils se rapprochent)
+export function w3dEyeOpen(pl, e, t) {
+  const op = spClamp((t - e.open) / 0.35, 0, 1) * (1 - spClamp((t - e.close) / 0.3, 0, 1));
+  if (op <= 0) return 0;
+  const bl = (u) => { const d = Math.abs(u); return d < 0.13 ? 1 - Math.cos((d / 0.13) * Math.PI * 0.5) : 1; };
+  const own = bl(((t + e.ph) % e.every) - e.every / 2) ;
+  const all = Math.abs(t - pl.tl.blink) < 0.3 ? 1 - Math.sin(spClamp((t - pl.tl.blink + 0.3) / 0.6, 0, 1) * Math.PI) : 1;
+  return op * Math.min(own, all);
+}
+export function w3dEyeNear(pl, t) { return 1 - 0.16 * spClamp((t - pl.tl.near) / (0.34 * pl.dur), 0, 1) ** 1.5; }
+
+// ---------- 7. La reine : une reine d'échecs dans le noir ; une main vient la toucher du bout de l'index.
+// Au contact, les deux brillent de plus en plus fort, se fissurent et explosent en supernova (couleur au choix).
+export const W3D_QUEEN_H = 1.0;
+function spReine(dur, seed, camSeed) {
+  const rc = w3dRng(camSeed * 5 + 9);
+  const mir = camSeed % 2 === 0 ? -1 : 1;
+  const ah = (0.35 + rc() * 0.3) * mir;  // d'où vient la main (angle autour de la reine)
+  const F = [Math.sin(ah) * 0.052, 0.973, Math.cos(ah) * 0.052];  // le bout de l'index touche la boule de la couronne
+  // l'histoire (approche, contact, fissures, explosion) dure au plus 24 s ; sur un long extrait, c'est l'espace après la supernova qui dure
+  const D = Math.min(dur, 24);
+  const tl = { enter: 0.08 * D, touch: 0.42 * D, crack: 0.55 * D, boom: 0.7 * D, end: dur };
+  const keys = [];
+  const kt = (u) => (u <= 0.7 ? u * D : tl.boom + ((u - 0.7) / 0.3) * (dur - tl.boom));
+  const at = (u, da, r, y, l, fov, k = 1, roll = 0) => { const a = ah + mir * da; keys.push({ t: kt(u), p: [Math.sin(a) * r, y, Math.cos(a) * r], l, fov, k, roll: roll * mir }); };
+  const Q = [0, 0.55, 0], top = [0, 0.95, 0];
+  at(-0.05, 2.6, 2.8, 0.35, [0, 0.55, 0], 36);
+  at(0.12, 1.75, 2.0, 0.55, Q, 34, 0.8, 0.03);
+  at(0.25, 0.75, 2.6, 1.7, [F[0] * 4, 0.85, F[2] * 4], 40, 0.8);
+  at(0.35, 1.5, 1.1, 1.05, [F[0] * 2, 0.98, F[2] * 2], 30, 0.6);
+  at(0.43, 1.62, 0.82, 1.0, [F[0], 0.99, F[2]], 26, 0.4, 0.02);
+  at(0.5, 2.2, 1.25, 1.2, top, 32, 0.6);
+  at(0.6, 3.0, 1.55, 0.45, [0, 0.7, 0], 36, 0.8, -0.04);
+  at(0.68, 3.5, 1.05, 0.85, Q, 32, 0.7);
+  at(0.73, 3.75, 3.4, 1.4, Q, 50, 1);
+  at(0.84, 4.25, 6.0, 2.2, [0, 1.0, 0], 56);
+  at(1.04, 4.9, 8.0, 3.0, [0, 1.2, 0], 58);
+  return { name: 'reine', dur, seed, mir, ah, F, tl, keys: spKeys(keys), hand: 0.012 };
+}
+// la main : bout de l'index f, direction du doigt d (vers la reine), approche 0..1 ; après le contact elle ne bouge presque plus
+export function w3dQueenHand(pl, t) {
+  const u = spClamp((t - pl.tl.enter) / (pl.tl.touch - pl.tl.enter), 0, 1);
+  const k = 1 - (1 - u) ** 3;
+  const back = (1 - k) * 2.8;
+  const dx = Math.sin(pl.ah), dz = Math.cos(pl.ah);
+  const d = [-dx * 0.94, -0.33, -dz * 0.94];
+  return { f: [pl.F[0] - d[0] * back, pl.F[1] - d[1] * back, pl.F[2] - d[2] * back], d, k, touch: t >= pl.tl.touch };
+}
+// le bras (pour que la caméra ne passe pas dedans) : du poignet au coude
+function spQueenArm(pl, t) {
+  const h = w3dQueenHand(pl, t);
+  const w = [h.f[0] - h.d[0] * 0.95, h.f[1] - h.d[1] * 0.95, h.f[2] - h.d[2] * 0.95];
+  return [h.f, [w[0] - h.d[0] * 3.2, w[1] - h.d[1] * 2.4 + 0.4, w[2] - h.d[2] * 3.2]];
+}
+
 // ---------- garde-fous de la caméra : jamais sous le sol (ou sous la mer avant la plongée), jamais dans un objet
 // le plus bas où elle peut être en (x, z) à l'instant t
 export function w3dSpecialFloor(pl, x, z, t) {
@@ -495,6 +617,8 @@ export function w3dSpecialFloor(pl, x, z, t) {
     for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; g = Math.max(g, w3dSkelGround(pl, x + Math.cos(a) * 0.9, z + Math.sin(a) * 0.9)); }
     return g + 0.24;
   }
+  if (pl.name === 'regard') return 0.3;
+  if (pl.name === 'reine') return 0.1;
   if (pl.name === 'naufrage') {
     if (t >= pl.tX) return W3D_SEA_BED + 2;
     const m = spClamp((pl.tX - t) / 0.5, 0, 1);  // juste avant la plongée, la marge s'efface (on entre dans l'eau sans à-coup)
@@ -507,6 +631,23 @@ export function w3dSpecialFloor(pl, x, z, t) {
 // pousse le point p {x, y, z} hors du sol et des objets (renvoie p)
 export function w3dSpecialKeep(pl, t, p) {
   p.y = Math.max(p.y, w3dSpecialFloor(pl, p.x, p.z, t));
+  if (pl.name === 'regard' || pl.name === 'reine') {
+    const caps = pl.name === 'regard' ? pl.obst : t < pl.tl.boom ? [{ a: spQueenArm(pl, t)[0], b: spQueenArm(pl, t)[1], r: 0.4 }, { a: [0, 0, 0], b: [0, 1.0, 0], r: 0.42 }] : [];
+    for (let it = 0; it < 2; it++) for (const c of caps) {
+      const q = [p.x, p.y, p.z], [d, s] = spCapsD(q, c.a, c.b);
+      if (d >= c.r) continue;
+      const cx = c.a[0] + (c.b[0] - c.a[0]) * s, cy = c.a[1] + (c.b[1] - c.a[1]) * s, cz = c.a[2] + (c.b[2] - c.a[2]) * s;
+      let nx = p.x - cx, ny = p.y - cy, nz = p.z - cz;
+      const l = Math.hypot(nx, ny, nz);
+      if (l < 1e-6) { nx = 0; ny = 1; nz = 0; } else { nx /= l; ny /= l; nz /= l; }
+      p.x = cx + nx * c.r; p.y = Math.max(cy + ny * c.r, w3dSpecialFloor(pl, p.x, p.z, t)); p.z = cz + nz * c.r;
+    }
+    for (const bl of pl.balls || []) {
+      const dx = p.x - bl.c[0], dy = p.y - bl.c[1], dz = p.z - bl.c[2], d = Math.hypot(dx, dy, dz);
+      if (d < bl.r) { const k = bl.r / Math.max(d, 1e-6); p.x = bl.c[0] + dx * k; p.y = bl.c[1] + dy * k; p.z = bl.c[2] + dz * k; }
+    }
+    return p;
+  }
   if (pl.name !== 'naufrage') return p;
   if (t >= pl.tX) p.y = Math.min(p.y, w3dSeaH(pl, p.x, p.z, t) - 0.7 * spClamp((t - pl.tX) / 0.5, 0.08, 1));  // une fois sous l'eau, on y reste
   // le bateau (coque, mâts, voiles) : une boîte autour de lui
@@ -535,6 +676,8 @@ export function w3dSpecialPlan(name, dur, seed = 1, camSeed = 1, opt = {}) {
   if (name === 'fleurs') return spFleurs(dur, seed, camSeed);
   if (name === 'prison') return spPrison(dur, seed, camSeed);
   if (name === 'naufrage') return spNaufrage(dur, seed, camSeed);
+  if (name === 'regard') return spRegard(dur, seed, camSeed, opt);
+  if (name === 'reine') return spReine(dur, seed, camSeed);
   return spSquelette(dur, seed, camSeed);
 }
 // la caméra à l'instant t : {x,y,z, lx,ly,lz, roll, fov}

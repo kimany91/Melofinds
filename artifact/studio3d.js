@@ -1057,6 +1057,7 @@ class W3Scene {
         this.wkey = null; this.sceneKey = null; this.rkey = null; this.world = null; this.route = null;
       }
       this.sp.setSkel?.(cfg.skel);
+      this.sp.setColor?.(cfg.spc?.[cfg.special]);
       this.cfg = cfg;
       this.setGrade(cfg.grade);
       return this;
@@ -2006,6 +2007,15 @@ function w3TabSpecial() {
           onclick: () => { sk.color = hex; mark(hex); const i = $('#w3SkC'); if (i) i.value = hex; w3Refresh(true); } })),
         h('input', { type: 'color', id: 'w3SkC', value: sk.color, title: 'Ta couleur', 'aria-label': 'Ta couleur', oninput: (e) => { sk.color = e.target.value.toLowerCase(); mark(sk.color); w3Refresh(true); } })),
       w3Range('Os qui brillent', () => sk.glow, (v) => { sk.glow = v; w3Refresh(true); }, 0, 1, 0.01, w3Pct, 0.35));
+  }
+  if (W3D_SPECIALS[cur].color) {  // « Les yeux », « La reine » : la couleur de la lumière
+    const spc = c.spc || (c.spc = {}), now = spc[cur] || W3D_SP_COLOR_DEF[cur];
+    const mark = (hex) => $$('#w3Panel .w3-sw').forEach((b) => b.classList.toggle('on', b.dataset.c === hex));
+    const set = (hex) => { spc[cur] = hex; mark(hex); const i = $('#w3SpC'); if (i) i.value = hex; w3.scene?.sp?.setColor?.(hex); w3Refresh(true); };
+    out.push(h('p', { class: 'w3-k' }, W3D_SPECIALS[cur].color),
+      h('div', { class: 'w3-swatches' },
+        Object.entries(W3D_SP_COLORS).map(([hex, lab]) => h('button', { type: 'button', class: `w3-sw${now === hex ? ' on' : ''}`, 'data-c': hex, title: lab, 'aria-label': lab, style: `--c:${hex}`, onclick: () => set(hex) })),
+        h('input', { type: 'color', id: 'w3SpC', value: now, title: 'Ta couleur', 'aria-label': 'Ta couleur', oninput: (e) => set(e.target.value.toLowerCase()) })));
   }
   out.push(h('button', { type: 'button', class: 'ghost', onclick: () => { c.special = ''; w3.cfg = w3dClean(c); w3.t = 0; w3Refresh(true); w3Panel(); } }, icon('x'), 'Revenir aux lieux'));
   return out;
