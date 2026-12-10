@@ -28,6 +28,18 @@ jobs:
           node-version: '22'
       - name: Tests du moteur (licences, recherche, analyse BPM / clé du son)
         run: npm test
+      # Whisper « Puissant » du téléphone : les fichiers compressés choisis existent bien (et leur poids)
+      - name: Whisper Turbo allégé (fichiers du modèle)
+        run: |
+          curl -sf https://huggingface.co/api/models/onnx-community/whisper-large-v3-turbo_timestamped/tree/main/onnx > turbo.json
+          node -e '
+            const f = JSON.parse(require("fs").readFileSync("turbo.json", "utf8"));
+            for (const x of f) console.log(x.path, Math.round((x.lfs?.size || x.size) / 1e6) + " Mo");
+            const need = ["onnx/encoder_model_q4f16.onnx", "onnx/decoder_model_merged_q4.onnx"];
+            const miss = need.filter((n) => !f.some((x) => x.path === n));
+            const tot = f.filter((x) => need.some((n) => x.path.startsWith(n))).reduce((a, x) => a + (x.lfs?.size || x.size), 0);
+            console.log("Puissant sur téléphone :", Math.round(tot / 1e6), "Mo");
+            if (miss.length) { console.error("manquant :", miss.join(", ")); process.exit(1); }'
 
   # L'onglet Promo sans PC, dans un vrai navigateur : Whisper dans la page (modèle téléchargé),
   # paroles écrites / collées et vidéo créée sur place.

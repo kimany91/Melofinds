@@ -6075,9 +6075,9 @@ function renderPromoEngine() {
       : 'Ton PC écrit les paroles avec son gros modèle (et ta voix séparée du beat) puis crée la vidéo ; tes fichiers de ce téléphone lui sont envoyés.'),
     eng === 'phone' ? h('div', { class: 'pr-row' }, h('span', { class: 'hint' }, 'Écoute des paroles :'),
       h('div', { class: 'seg' }, Object.entries(ASR_MODELS).filter(([, m]) => !m.gpu || asr.gpu?.ok).map(([k, m]) => h('button', { type: 'button', class: `seg-btn${promo.asrModel === k ? ' active' : ''}`,
-        onclick: () => { promo.asrModel = k; local.set('promoAsr', k); renderPromoEngine(); } }, `${m.label} (${m.gpu && !asr.gpu?.f16 ? ASR_GPU_SMALL : m.size})`)))) : null,
-    eng === 'phone' && promo.asrModel === 'puissant' && asr.gpu?.ok ? h('p', { class: 'hint' }, asr.gpu.f16
-      ? 'Puissant : Whisper Turbo (comme le mode « Rapide » du PC) sur la carte graphique de ton téléphone. Bien plus juste et plus rapide sur un gros téléphone récent. 1,6 Go téléchargés une seule fois : en Wi-Fi.'
+        onclick: () => { promo.asrModel = k; local.set('promoAsr', k); renderPromoEngine(); } }, `${m.label} (${m.gpu && (!asr.gpu?.f16 || asrLowMem()) ? ASR_GPU_SMALL : m.size})`)))) : null,
+    eng === 'phone' && promo.asrModel === 'puissant' && asr.gpu?.ok ? h('p', { class: 'hint' }, asr.gpu.f16 && !asrLowMem()
+      ? `Puissant : Whisper Turbo (comme le mode « Rapide » du PC), version allégée, sur la carte graphique de ton téléphone. Bien plus juste et plus rapide sur un gros téléphone récent. ${ASR_MODELS.puissant.size.replace('~', '')} téléchargés une seule fois : en Wi-Fi.`
       : 'Puissant : Whisper sur la carte graphique de ton téléphone, bien plus rapide. 600 Mo téléchargés une seule fois.') : null);
   if (eng === 'phone' && !asr.gpu && !asr.gpuProbe) asrGpuProbe().then((g) => { if (!g.ok && promo.asrModel === 'puissant') promo.asrModel = 'precis'; if (document.body.contains(el)) renderPromoEngine(); });
 }
@@ -6206,9 +6206,15 @@ const ASR_MODELS = {
   leger: { id: 'onnx-community/whisper-base_timestamped', label: 'Léger', size: '~80 Mo' },
   // gros téléphones récents (S23–S25, Pixel 8+…) : Whisper Turbo (le modèle « Rapide » du PC) sur la
   // carte graphique (WebGPU). Proposé seulement si ce téléphone en a une utilisable ; sinon repli automatique.
-  puissant: { id: 'onnx-community/whisper-large-v3-turbo_timestamped', label: 'Puissant', size: '~1,6 Go', gpu: true },
+  // Poids compressés (4 bits) : en demi-précision, l'encodeur seul pèse 1,3 Go et le navigateur le
+  // garde 2 à 3 fois en mémoire pendant le chargement → le téléphone fermait l'appli.
+  puissant: { id: 'onnx-community/whisper-large-v3-turbo_timestamped', label: 'Puissant', size: '~700 Mo', gpu: true },
 };
 const ASR_GPU_SMALL = '~600 Mo';
+// Whisper Turbo compressé : encodeur et décodeur en 4 bits (calcul en demi-précision sur la carte graphique)
+const ASR_TURBO_DTYPE = { encoder_model: 'q4f16', decoder_model_merged: 'q4' };
+// téléphone avec peu de mémoire vive (3 Go ou moins) : Whisper Turbo n'y tient pas, même compressé
+const asrLowMem = () => { const m = Number(navigator.deviceMemory); return m > 0 && m < 4; };
 const PHONE_SHIFT = 0.08;
 const PHONE_LEAD = 0.5;  // silence ajouté avant l'extrait : Whisper ne saute plus les premiers mots
 const ASR_WORKER_SRC = `
@@ -6266,14 +6272,14 @@ function asrPlan(model) {
   if (model !== 'puissant' && model !== 'gpu-small') return wasm((ASR_MODELS[model] || ASR_MODELS.precis).id);
   const g = asr.gpuBad ? {} : asr.gpu || {};
   return [
-    ...(g.ok && g.f16 && model === 'puissant' ? [[ASR_MODELS.puissant.id, 'webgpu', { encoder_model: 'fp16', decoder_model_merged: 'q4' }]] : []),
+    ...(g.ok && g.f16 && model === 'puissant' && !asrLowMem() ? [[ASR_MODELS.puissant.id, 'webgpu', ASR_TURBO_DTYPE]] : []),
     ...(g.ok ? [[small, 'webgpu', { encoder_model: 'fp32', decoder_model_merged: 'q4' }]] : []),
     ...wasm(small),
   ];
 }
 function asrWorker() {
   if (asr.worker) return asr.worker;
-  // Whisper (80 Mo à 1,6 Go) gardé pour de bon : sans ça, le navigateur peut l'effacer quand il fait
+  // Whisper (80 à 700 Mo) gardé pour de bon : sans ça, le navigateur peut l'effacer quand il fait
   // de la place, et il serait retéléchargé.
   try { navigator.storage?.persist?.().catch(() => {}); } catch { /* pas disponible */ }
   const w = new Worker(URL.createObjectURL(new Blob([ASR_WORKER_SRC], { type: 'text/javascript' })), { type: 'module' });
