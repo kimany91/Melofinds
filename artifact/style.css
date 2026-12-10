@@ -1306,6 +1306,8 @@ body.w3-lock { overflow: hidden; }
 .w3-ctl .hint { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .w3-side { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; min-height: 0; min-width: 0; }
 .w3-tabs { flex-wrap: wrap; }
+#w3Tabs { flex-wrap: nowrap; }
+@media (max-width: 480px) { #w3Tabs .seg-btn { padding-left: 8px; padding-right: 8px; font-size: 13px; white-space: nowrap; } }
 .w3-panel { overflow-y: auto; padding: 2px 6px 24px 2px; display: grid; gap: 8px; align-content: start; min-width: 0; }
 .w3-k { margin: 10px 0 0; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .w3-seg { flex-wrap: wrap; }
@@ -1324,6 +1326,13 @@ body.w3-lock { overflow: hidden; }
 .w3-theme span { position: relative; text-shadow: 0 1px 3px rgba(0,0,0,.55); }
 .w3-theme:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,.18); }
 .w3-theme.active { box-shadow: 0 0 0 2px var(--bg, #fff), 0 0 0 4px var(--accent); }
+/* scènes spéciales : cartes plus hautes, nuancier du squelette */
+.w3-specials { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.w3-specials .w3-theme { min-height: 88px; font-size: 14px; }
+.w3-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.w3-sw { width: 30px; height: 30px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: var(--c); cursor: pointer; padding: 0; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.w3-sw.on { box-shadow: 0 0 0 2px var(--bg, #fff), 0 0 0 4px var(--accent); }
+.w3-swatches input[type=color] { width: 38px; height: 30px; padding: 0; border: 1px solid var(--line-2); border-radius: 8px; background: none; cursor: pointer; }
 .w3-shape { margin: 0; font-size: 13px; color: var(--muted, inherit); }
 .w3-group { display: grid; gap: 8px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--bg-2); }
 .w3-gh { display: flex; align-items: center; gap: 8px; cursor: pointer; }

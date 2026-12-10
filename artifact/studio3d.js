@@ -931,7 +931,7 @@ const W3_POST_FS = `
 precision highp float;
 uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uTime, uKick, uFlash;
 uniform float uExposure, uContrast, uSat, uTemp, uTint, uBlacks, uSh, uShHue, uHi, uHiHue;
-uniform float uKeep, uKeepHue, uKeepW, uKeepBlack, uHueShift, uVig, uGrain, uBlur, uSharp, uGlitch, uGlitchKick, uBloom;
+uniform float uKeep, uKeepHue, uKeepW, uKeepBlack, uHueShift, uVig, uGrain, uBlur, uSharp, uGlitch, uGlitchKick, uBloom, uGreen, uScan;
 varying vec2 vUv;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
@@ -947,6 +947,10 @@ void main(){
     float row = floor(uv.y * 28.0);
     if (hash(vec2(row, k)) < g * 0.45) uv.x += (hash(vec2(row * 3.1, k)) - 0.5) * 0.16 * g;
     if (hash(vec2(k, 9.0)) < g * 0.12) uv.y += (hash(vec2(k, 2.0)) - 0.5) * 0.05;
+    if (uGreen > 0.5) {  // DA greenglitch : des blocs qui sautent (compression qui casse)
+      vec2 bl = floor(uv * vec2(7.0, 26.0));
+      if (hash(bl + k * 1.7) < g * 0.3) uv.x += (hash(bl * 1.3 + k) - 0.5) * 0.09;
+    }
   }
   float ca = g * 0.014;
   vec3 col = vec3(tap(uv + vec2(ca, 0.0)).r, tap(uv).g, tap(uv - vec2(ca, 0.0)).b);
@@ -979,9 +983,26 @@ void main(){
     vec3 rest = uKeepBlack > 0.5 ? vec3(l * 0.06) : vec3(l);
     col = mix(rest, kept, m);
   } else if (abs(uHueShift) > 0.5) col = hsv2rgb(vec3(fract(hsv.x + uHueShift / 360.0), hsv.y, hsv.z));
+  if (uGreen > 0.001) {  // vert et noir : noirs francs, verts profonds, hautes lumières vert pâle
+    float L = pow(smoothstep(0.02, 0.9, dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.85);
+    vec3 gr = L < 0.2 ? mix(vec3(0.0, 0.008, 0.003), vec3(0.02, 0.2, 0.075), L / 0.2)
+      : L < 0.58 ? mix(vec3(0.02, 0.2, 0.075), vec3(0.15, 0.76, 0.31), (L - 0.2) / 0.38)
+      : mix(vec3(0.15, 0.76, 0.31), vec3(0.86, 1.0, 0.87), (L - 0.58) / 0.42);
+    col = mix(col, gr, uGreen);
+    if (g > 0.001) {  // fines lignes vert néon qui claquent
+      float ln = step(1.0 - g * 0.012, hash(vec2(floor(vUv.y * uRes.y / 2.0), k)));
+      col += vec3(0.25, 1.0, 0.45) * ln * 0.55 * uGreen;
+      col.g += clamp(tap(uv + vec2(ca * 2.5, 0.0)).g - tap(uv).g, -0.12, 0.12) * 0.35 * uGreen;
+      col = clamp(col, 0.0, 1.0);
+    }
+  }
+  if (uScan > 0.001) {  // lignes d'écran et une barre qui défile doucement
+    col *= 1.0 - uScan * 0.2 * (0.5 + 0.5 * sin(vUv.y * uRes.y * 2.0944));
+    col *= 1.0 + uScan * 0.08 * exp(-pow((fract(vUv.y + uTime * 0.11) - 0.5) * 9.0, 2.0));
+  }
   vec2 c = vUv - 0.5;
   col *= 1.0 - uVig * smoothstep(0.3, 0.95, length(c * vec2(1.0, 0.75)) * 1.35);
-  col += (hash(vUv * uRes + fract(uTime) * 91.7) - 0.5) * uGrain * 0.22;
+  col += (hash(vUv * uRes + fract(uTime) * 91.7) - 0.5) * uGrain * 0.22 * mix(vec3(1.0), vec3(0.55, 1.0, 0.65), uGreen);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
@@ -1004,7 +1025,7 @@ class W3Scene {
     this.cam = new T.PerspectiveCamera(55, 9 / 16, 0.5, 4000);
     this.post = new T.ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: W3_POST_FS, depthTest: false, depthWrite: false,
       uniforms: Object.fromEntries(['tDiffuse', 'uRes', 'uTime', 'uKick', 'uFlash', 'uExposure', 'uContrast', 'uSat', 'uTemp', 'uTint', 'uBlacks', 'uSh', 'uShHue', 'uHi', 'uHiHue',
-        'uKeep', 'uKeepHue', 'uKeepW', 'uKeepBlack', 'uHueShift', 'uVig', 'uGrain', 'uBlur', 'uSharp', 'uGlitch', 'uGlitchKick', 'uBloom'].map((k) => [k, { value: k === 'uRes' ? new T.Vector2(1, 1) : 0 }])) });
+        'uKeep', 'uKeepHue', 'uKeepW', 'uKeepBlack', 'uHueShift', 'uVig', 'uGrain', 'uBlur', 'uSharp', 'uGlitch', 'uGlitchKick', 'uBloom', 'uGreen', 'uScan'].map((k) => [k, { value: k === 'uRes' ? new T.Vector2(1, 1) : 0 }])) });
     this.postScene = new T.Scene();
     this.postScene.add(new T.Mesh(new T.PlaneGeometry(2, 2), this.post));
     this.postCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -1026,6 +1047,21 @@ class W3Scene {
   build(cfg, dur) {
     const T = this.T;
     cfg = w3dClean(cfg);
+    if (cfg.special) {  // scène spéciale : son propre décor et son propre scénario (artifact/special3d.js)
+      const skey = JSON.stringify([cfg.special, cfg.seed, cfg.camera.seed, dur, cfg.special === 'squelette' ? cfg.skel.glow > 0.02 : 0]);
+      if (this.spKey !== skey || !this.sp) {
+        this.disposeScene();
+        this.sp = w3SpBuild(this, cfg, dur);
+        this.scene = this.sp.scene;
+        this.spKey = skey;
+        this.wkey = null; this.sceneKey = null; this.rkey = null; this.world = null; this.route = null;
+      }
+      this.sp.setSkel?.(cfg.skel);
+      this.cfg = cfg;
+      this.setGrade(cfg.grade);
+      return this;
+    }
+    if (this.sp) { this.disposeScene(); this.wkey = null; this.sceneKey = null; }
     const wkey = JSON.stringify({ ...cfg, camera: null, grade: null, sky: null });
     if (this.wkey !== wkey) { this.world = w3dWorld(cfg); this.wkey = wkey; this.route = null; }
     const rkey = `${wkey}|${JSON.stringify(cfg.camera)}|${dur}`;
@@ -1438,12 +1474,14 @@ void main(){
     const u = this.post.uniforms;
     const set = { uExposure: g.exposure, uContrast: g.contrast, uSat: g.saturation, uTemp: g.temp, uTint: g.tint, uBlacks: g.blacks, uSh: g.shadows, uShHue: g.shadowsHue, uHi: g.highlights,
       uHiHue: g.highlightsHue, uKeep: g.keep ? 1 : 0, uKeepHue: g.keepHue, uKeepW: g.keepWidth, uKeepBlack: g.keepRest === 'noir' ? 1 : 0, uHueShift: g.hueShift, uVig: g.vignette,
-      uGrain: g.grain, uBlur: g.blur, uSharp: g.sharpen, uGlitch: g.glitch, uGlitchKick: g.glitchKick ? 1 : 0, uBloom: g.bloom };
+      uGrain: g.grain, uBlur: g.blur, uSharp: g.sharpen, uGlitch: g.glitch, uGlitchKick: g.glitchKick ? 1 : 0, uBloom: g.bloom, uGreen: g.green || 0, uScan: g.scan || 0 };
     for (const [k, val] of Object.entries(set)) u[k].value = val;
     this.grade = g;
   }
   // une image au temps t (secondes de l'extrait) ; feat = mesures du son à cet instant (kick…)
   render(t, feat) {
+    if (this.sp) { this.renderSpecial(t, feat); return; }
+    if (this.cam.near !== 0.5) { this.cam.near = 0.5; this.cam.far = 4000; }
     const T = this.T, c = w3dCam(this.route, t), cam = this.cam, cfg = this.cfg;
     const kick = feat ? Math.min(1, feat.beat || 0) : 0;
     this.U.uT.value = t;
@@ -1472,7 +1510,36 @@ void main(){
     this.r.setRenderTarget(null);
     this.r.render(this.postScene, this.postCam);
   }
+  // scène spéciale : la caméra suit le scénario, secousses sur les kicks et sur les moments forts
+  renderSpecial(t, feat) {
+    const sp = this.sp, cam = this.cam, cfg = this.cfg;
+    const kick = feat ? Math.min(1, feat.beat || 0) : 0;
+    this.U.uT.value = t;
+    this.U.uKick.value = kick;
+    const c = w3dSpecialCam(sp.plan, t);
+    cam.near = 0.06; cam.far = 3000;
+    cam.position.set(c.x, c.y, c.z);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(c.lx, c.ly, c.lz);
+    const fx = sp.update(t, kick, cam) || {};
+    const sh = cfg.camera.shake * kick * 0.25 + (fx.shake || 0);
+    const n = (k) => Math.sin(t * 61.7 + k) * 0.5 + Math.sin(t * 37.3 + k * 2.1) * 0.5;
+    cam.position.set(c.x + n(1) * sh * 0.5, c.y + n(2) * sh * 0.4, c.z + n(3) * sh * 0.5);
+    cam.lookAt(c.lx + n(4) * sh * 0.3, c.ly + n(5) * sh * 0.3, c.lz);
+    cam.rotateZ(c.roll);
+    cam.fov = c.fov - kick * cfg.camera.shake * 3;
+    cam.updateProjectionMatrix();
+    for (const o of this.scene.children) if (o.isPoints && o.material.uniforms?.uScale) o.material.uniforms.uScale.value = this.h / (2 * Math.tan((cam.fov * Math.PI) / 360));
+    this.post.uniforms.uTime.value = t;
+    this.post.uniforms.uKick.value = kick;
+    this.post.uniforms.uFlash.value = fx.flash || 0;
+    this.r.setRenderTarget(this.rt);
+    this.r.render(this.scene, cam);
+    this.r.setRenderTarget(null);
+    this.r.render(this.postScene, this.postCam);
+  }
   disposeScene() {
+    if (this.sp) { this.sp.dispose?.(); this.sp = null; this.spKey = null; }
     if (!this.scene) return;
     this.scene.traverse((o) => { o.geometry?.dispose(); if (o.material) [].concat(o.material).forEach((m) => m.dispose()); });
     this.scene = null;
@@ -1548,10 +1615,11 @@ function promoW3dBox() {
   const on = Boolean(promo.w3d);
   return h('div', { class: `pr-gen pr-w3${on ? ' on' : ''}` },
     h('b', {}, 'Monde 3D : un vrai clip filmé dans un monde que tu crées'),
-    h('p', { class: 'hint' }, 'Des thèmes tout faits (plage, l’amour, au-dessus des nuages, forêt enchantée, city la nuit, volcan, hiver…) ou ton monde à toi. La caméra calcule son itinéraire et filme un plan-séquence qui suit ton son. Étalonnage complet.'),
+    h('p', { class: 'hint' }, 'Des thèmes tout faits (plage, l’amour, au-dessus des nuages, forêt enchantée, city la nuit, volcan, hiver…), des scènes spéciales de clip (l’enchaîné, explosion de fleurs, prison géante, le squelette) ou ton monde à toi. La caméra calcule son itinéraire et filme un plan-séquence qui suit ton son. Étalonnage complet.'),
     h('div', { class: 'pr-row' },
       h('button', { type: 'button', class: on ? 'ghost' : 'primary', onclick: () => w3Open() }, icon('spark'), on ? 'Modifier le monde 3D' : 'Ouvrir le studio 3D'),
-      on ? h('span', { class: 'chip on' }, `${W3D_THEMES[promo.w3d.theme]?.label || W3D_BIOMES[promo.w3d.biome].label} · ${W3D_CAMS[promo.w3d.camera.style]} · ${W3D_GRADES[promo.w3d.grade.preset].label}`) : null,
+      on ? h('span', { class: 'chip on' }, promo.w3d.special ? `${W3D_SPECIALS[promo.w3d.special].label} · ${W3D_GRADES[promo.w3d.grade.preset].label}`
+        : `${W3D_THEMES[promo.w3d.theme]?.label || W3D_BIOMES[promo.w3d.biome].label} · ${W3D_CAMS[promo.w3d.camera.style]} · ${W3D_GRADES[promo.w3d.grade.preset].label}`) : null,
       on ? h('button', { type: 'button', class: 'link', onclick: () => { promo.w3d = null; promo.result = null; renderPromoAll(); } }, 'Retirer') : null));
 }
 function promoW3dUse(cfg) {
@@ -1637,7 +1705,7 @@ async function w3PcUse() {
       await pcBridge().call('keep.part', { uid, i, of, b64: b64Of(buf) });
       w3PcSay('Envoi au logiciel…', ((i + 1) / of) * 100);
     }
-    const name = `Monde 3D - ${W3D_THEMES[cfg.theme]?.label || W3D_BIOMES[cfg.biome]?.label || 'monde'}`;
+    const name = `Monde 3D - ${W3D_SPECIALS[cfg.special]?.label || W3D_THEMES[cfg.theme]?.label || W3D_BIOMES[cfg.biome]?.label || 'monde'}`;
     await pcBridge().call('keep.done', { uid, of, title: name, as: 'visual', mime: media.mime });
     w3PcSay('');
     w3PcClose(false);  // le logiciel revient tout seul sur ta Promo, avec ce visuel
@@ -1690,7 +1758,7 @@ function w3Frame() {
   if (!cv || w3Drawing) { w3.dirtyFrame = true; return; }
   w3Drawing = true;
   const t = w3Now();
-  w3Draw(cv, w3.cfg, t).then((s) => { w3Map(s, t); const r = $('#w3Time'); if (r && document.activeElement !== r) r.value = t; const tl = $('#w3TimeL'); if (tl) tl.textContent = `${t.toFixed(1)} s / ${w3Dur().toFixed(1)} s`; })
+  w3Draw(cv, w3.cfg, t).then((s) => { const mp = $('#w3Map'); if (mp) mp.hidden = !s.world; w3Map(s, t); const r = $('#w3Time'); if (r && document.activeElement !== r) r.value = t; const tl = $('#w3TimeL'); if (tl) tl.textContent = `${t.toFixed(1)} s / ${w3Dur().toFixed(1)} s`; })
     .catch(w3Fail).finally(() => { w3Drawing = false; $('#w3Load')?.setAttribute('hidden', ''); });
 }
 // réglage changé : le monde est recalculé un peu après (pas à chaque pixel du curseur)
@@ -1857,12 +1925,14 @@ function w3TabAdv(sub) {
     R('Grain', 'grain', 0, 1, 0.01, w3Pct, 0), R('Flou', 'blur', 0, 1, 0.01, w3Pct, 0), R('Netteté', 'sharpen', 0, 1, 0.01, w3Pct, 0),
     R('Halo des lumières', 'bloom', 0, 1, 0.01, w3Pct, 0.15), R('Vignette', 'vignette', 0, 1, 0.01, w3Pct, 0.2),
     R('Glitch', 'glitch', 0, 1, 0.01, w3Pct, 0), w3Check('Glitch surtout sur les kicks', () => gr.glitchKick, (v) => gch('glitchKick', v)),
+    h('p', { class: 'w3-k' }, 'DA vert et noir'),
+    R('Vert et noir', 'green', 0, 1, 0.01, w3Pct, 0), R('Lignes d’écran', 'scan', 0, 1, 0.01, w3Pct, 0),
   ];
 }
 const W3_SHAPES = { tour: 'Survol des lieux', boucle: 'Grande boucle', ligne: 'Long travelling', envol: 'Envol depuis le sol', spirale: 'Spirale vers le lieu' };
 const w3NewWorld = () => {  // une autre version du même lieu (heure, relief, eau, végétation, plan)
   const seed = 2 + Math.floor(Math.random() * 999990);
-  w3.cfg = w3.cfg.theme ? w3dTheme(w3.cfg.theme, seed) : { ...w3.cfg, seed };
+  w3.cfg = w3.cfg.theme && !w3.cfg.special ? w3dTheme(w3.cfg.theme, seed) : { ...w3.cfg, seed };
   w3.t = 0; w3Refresh(true); w3Panel();
 };
 const w3NewRoute = () => { w3.cfg.camera.seed = (w3.cfg.camera.seed % 99999) + 1; w3.t = 0; w3Refresh(true); w3Panel(); };
@@ -1875,6 +1945,14 @@ function w3Tab() {
         onclick: () => { w3.cfg = c.theme === k ? w3dTheme(k, 2 + Math.floor(Math.random() * 999990)) : w3dTheme(k, 1); w3.t = 0; w3Refresh(true); w3Panel(); } }, h('span', {}, t.label)))),
       h('button', { type: 'button', class: 'ghost', onclick: () => { w3.cfg = w3dSurprise(); w3.t = 0; w3Refresh(true); w3Panel(); } }, icon('shuffle'), 'Surprends-moi'),
       h('p', { class: 'hint' }, 'Choisis un lieu : tout est déjà réglé (relief, nature, ciel, caméra, couleurs). « Nouveau monde » en donne une autre version (autre heure, autre relief, autre plan) ; recliquer sur le lieu aussi. Les réglages fins sont dans « Avancé ».'),
+    ];
+  }
+  if (w3.tab === 'special') return w3TabSpecial();
+  if (w3.tab === 'camera' && c.special) {
+    return [
+      h('p', { class: 'w3-k' }, 'Caméra de la scène'),
+      h('p', { class: 'hint' }, 'La caméra suit le scénario de la scène : déjà en mouvement à la première seconde, elle s’arrête sur les moments forts et repart. « Autre itinéraire » (en bas) la fait tourner dans l’autre sens avec un autre rythme.'),
+      w3Range('Secousse sur les kicks', () => c.camera.shake, (v) => { c.camera.shake = v; w3Refresh(); }, 0, 1, 0.01, w3Pct, 0.35),
     ];
   }
   if (w3.tab === 'camera') {
@@ -1893,13 +1971,45 @@ function w3Tab() {
     ];
   }
   return [
+    c.special && w3.sub !== 'etalo' ? h('p', { class: 'hint w3-note' }, `Tu es sur la scène « ${W3D_SPECIALS[c.special].label} » : ces réglages sont pour les lieux. L’étalonnage, lui, s’applique à la scène.`) : null,
     h('div', { class: 'seg w3-tabs', id: 'w3Sub' }, Object.entries(W3_SUBS).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${w3.sub === k ? ' active' : ''}`,
       onclick: () => { w3.sub = k; w3Panel(); $('#w3Panel').scrollTop = 0; } }, lab))),
     ...w3TabAdv(w3.sub),
   ];
 }
+// l'onglet des scènes spéciales : 4 vraies scènes de clip, la couleur du squelette
+function w3SpecialPick(k) {
+  const c = w3.cfg, S = W3D_SPECIALS[k];
+  w3.cfg = w3dClean({ ...c, special: k, grade: c.special === k ? c.grade : w3dGradePreset(S.grade) });
+  w3.scene?.setGrade(w3.cfg.grade);
+  w3.t = 0;
+  w3Refresh(true);
+  w3Panel();
+}
+function w3TabSpecial() {
+  const c = w3.cfg, cur = c.special;
+  const out = [
+    h('p', { class: 'hint' }, 'De vraies scènes de clip écrites plan par plan. Pas d’attente : la caméra est déjà en action à la première seconde, et tout le scénario se cale sur la durée de ton extrait.'),
+    h('div', { class: 'w3-themes w3-specials' }, Object.entries(W3D_SPECIALS).map(([k, s]) => h('button', { type: 'button', class: `w3-theme${cur === k ? ' active' : ''}`, 'data-special': k,
+      style: `--a:${s.sw[0]};--b:${s.sw[1]}`, onclick: () => w3SpecialPick(k) }, h('span', {}, s.label)))),
+  ];
+  if (!cur) return out;
+  out.push(h('p', { class: 'hint' }, W3D_SPECIALS[cur].hint));
+  if (cur === 'squelette') {
+    const sk = c.skel;
+    const mark = (hex) => $$('#w3Panel .w3-sw').forEach((b) => b.classList.toggle('on', b.dataset.c === hex));
+    out.push(h('p', { class: 'w3-k' }, 'Couleur du squelette'),
+      h('div', { class: 'w3-swatches' },
+        Object.entries(W3D_SKEL_COLORS).map(([hex, lab]) => h('button', { type: 'button', class: `w3-sw${sk.color === hex ? ' on' : ''}`, 'data-c': hex, title: lab, 'aria-label': lab, style: `--c:${hex}`,
+          onclick: () => { sk.color = hex; mark(hex); const i = $('#w3SkC'); if (i) i.value = hex; w3Refresh(true); } })),
+        h('input', { type: 'color', id: 'w3SkC', value: sk.color, title: 'Ta couleur', 'aria-label': 'Ta couleur', oninput: (e) => { sk.color = e.target.value.toLowerCase(); mark(sk.color); w3Refresh(true); } })),
+      w3Range('Os qui brillent', () => sk.glow, (v) => { sk.glow = v; w3Refresh(true); }, 0, 1, 0.01, w3Pct, 0.35));
+  }
+  out.push(h('button', { type: 'button', class: 'ghost', onclick: () => { c.special = ''; w3.cfg = w3dClean(c); w3.t = 0; w3Refresh(true); w3Panel(); } }, icon('x'), 'Revenir aux lieux'));
+  return out;
+}
 const W3_SUBS = { monde: 'Monde', nature: 'Nature', decor: 'Décor', camera: 'Caméra', etalo: 'Étalonnage' };
-const W3_TABS = { lieux: 'Lieux', camera: 'Caméra', avance: 'Avancé' };
+const W3_TABS = { lieux: 'Lieux', special: 'Scène spéciale', camera: 'Caméra', avance: 'Avancé' };
 function w3Panel() {
   const p = $('#w3Panel');
   if (!p) return;

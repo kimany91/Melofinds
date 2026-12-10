@@ -100,7 +100,8 @@ export const W3D_KEEP_REST = { gris: 'Le reste en gris', noir: 'Le reste en noir
 export const W3D_GRADES = {
   naturel: { label: 'Naturel' },
   cine: { label: 'Ciné', contrast: 0.25, saturation: -0.15, temp: 0.12, shadowsHue: 190, shadows: 0.25, highlightsHue: 35, highlights: 0.2, vignette: 0.45, grain: 0.18 },
-  matrix: { label: 'Vert & noir', keep: true, keepHue: 120, keepWidth: 70, keepRest: 'noir', contrast: 0.35, saturation: 0.3, blacks: 0.35, grain: 0.25, vignette: 0.5 },
+  greenglitch: { label: 'Greenglitch', green: 1, exposure: 0.08, contrast: 0.12, blacks: 0.08, sharpen: 0.25, bloom: 0.4, grain: 0.32, scan: 0.4, glitch: 0.16, vignette: 0.5 },
+  matrix: { label: 'Une couleur & noir', keep: true, keepHue: 120, keepWidth: 70, keepRest: 'noir', contrast: 0.35, saturation: 0.3, blacks: 0.35, grain: 0.25, vignette: 0.5 },
   nb: { label: 'Noir & blanc', saturation: -1, contrast: 0.35, grain: 0.3, vignette: 0.35 },
   vintage: { label: 'Vintage', saturation: -0.3, temp: 0.3, tint: 0.08, contrast: -0.1, blacks: -0.25, grain: 0.45, vignette: 0.55, blur: 0.08 },
   neon: { label: 'Néon', saturation: 0.6, contrast: 0.3, tint: 0.3, shadowsHue: 280, shadows: 0.45, highlightsHue: 180, highlights: 0.35, glitch: 0.25 },
@@ -215,7 +216,26 @@ export function w3dSurprise(rand = Math.random) {
 }
 const GRADE_KEYS = { exposure: [-1, 1, 0], contrast: [-1, 1, 0], saturation: [-1, 1, 0], temp: [-1, 1, 0], tint: [-1, 1, 0], blacks: [-1, 1, 0],
   shadows: [0, 1, 0], shadowsHue: [0, 360, 210], highlights: [0, 1, 0], highlightsHue: [0, 360, 40], keepHue: [0, 360, 120], keepWidth: [10, 180, 60],
-  hueShift: [-180, 180, 0], vignette: [0, 1, 0.2], grain: [0, 1, 0], blur: [0, 1, 0], sharpen: [0, 1, 0], glitch: [0, 1, 0], bloom: [0, 1, 0.15] };
+  hueShift: [-180, 180, 0], vignette: [0, 1, 0.2], grain: [0, 1, 0], blur: [0, 1, 0], sharpen: [0, 1, 0], glitch: [0, 1, 0], bloom: [0, 1, 0.15],
+  green: [0, 1, 0], scan: [0, 1, 0] };
+// scènes spéciales : de vraies scènes de clip écrites plan par plan (src/core/special3d.js), la caméra déjà en
+// mouvement à la seconde 0. sw : couleurs de la carte, grade : étalonnage proposé quand on la choisit.
+export const W3D_SPECIALS = {
+  chaines: { label: 'L’enchaîné', sw: ['#1b2029', '#d08a3c'], grade: 'cine',
+    hint: 'Un homme à genoux retenu par des chaînes. La caméra tourne autour de lui et s’arrête sur chaque chaîne au moment où elle casse ; il se relève, le sol explose et il chute dans le ciel au milieu des oiseaux.' },
+  fleurs: { label: 'Explosion de fleurs', sw: ['#f2789a', '#ffd36a'], grade: 'naturel',
+    hint: 'Un champ immense au coucher du soleil. La caméra fonce sur les fleurs qui éclatent en pétales, une onde fait exploser tout le champ et des papillons partent dans tous les sens.' },
+  prison: { label: 'Prison géante', sw: ['#0d1214', '#47ff8a'], grade: 'greenglitch',
+    hint: 'Une prison immense sur des dizaines d’étages : la caméra file entre les barreaux, les grilles, les poutres et les chaînes qui pendent du plafond.' },
+  squelette: { label: 'Le squelette', sw: ['#26221f', '#7fd36a'], grade: 'cine',
+    hint: 'Un squelette (couleur au choix) marche sur des tas d’os dans une terre morte ; derrière lui l’herbe, les fleurs et les arbres repoussent. Plans de cinéma : travelling, plongée, contre-plongée, il lève la main et la vie jaillit autour de lui.' },
+};
+export const W3D_SKEL_COLORS = { '#ece4cf': 'Os', '#1c1c21': 'Noir', '#d8a93b': 'Or', '#3dff7e': 'Vert', '#ff3347': 'Rouge', '#3aa9ff': 'Bleu', '#b06bff': 'Violet', '#ffffff': 'Blanc' };
+export function w3dSkel(k) {
+  k = k && typeof k === 'object' ? k : {};
+  const c = /^#[0-9a-f]{6}$/i.test(String(k.color || '')) ? String(k.color).toLowerCase() : '#ece4cf';
+  return { color: c, glow: num(k.glow, 0, 1, 0.35) };
+}
 
 const num = (v, a, b, d) => { const x = Number(v); return Number.isFinite(x) ? clamp(x, a, b) : d; };
 const pick = (v, opts, d) => (Object.prototype.hasOwnProperty.call(opts, v) ? v : d);
@@ -223,6 +243,7 @@ const many = (v, opts, d) => { const out = (Array.isArray(v) ? v : d).filter((x)
 export function w3dGrade(g, preset) {
   g = g && typeof g === 'object' ? g : {};
   const p = pick(g.preset ?? preset, W3D_GRADES, 'naturel');
+  if (p === 'greenglitch' && g.glitchKick == null) g = { ...g, glitchKick: false };  // la DA : un petit glitch tout le temps, plus fort sur les kicks
   const out = { preset: p, keep: Boolean(g.keep ?? W3D_GRADES[p].keep), keepRest: pick(g.keepRest ?? W3D_GRADES[p].keepRest, W3D_KEEP_REST, 'gris'), glitchKick: g.glitchKick !== false };
   for (const [k, [a, b, d]] of Object.entries(GRADE_KEYS)) out[k] = num(g[k] ?? W3D_GRADES[p][k], a, b, d);
   return out;
@@ -261,6 +282,8 @@ export function w3dClean(c) {
     grass: { on: c.grass?.on == null ? !bare : Boolean(c.grass.on), density: num(c.grass?.density, 0, 1, 0.5) },
     ambiance: { type: pick(c.ambiance?.type, W3D_AMBIANCE, 'aucune'), density: num(c.ambiance?.density, 0, 1, 0.5) },
     theme: pick(c.theme, W3D_THEMES, ''),
+    special: pick(c.special, W3D_SPECIALS, ''),
+    skel: w3dSkel(c.skel),
     props,
     sky: pick(c.sky, W3D_SKIES, 'jour'),
     camera: { style: pick(cam.style, W3D_CAMS, 'drone'), height: num(cam.height, 0.3, 3, 1), seed: (Number(cam.seed) >>> 0) || 1, shake: num(cam.shake, 0, 1, 0.35), fov: num(cam.fov, 30, 90, 55) },
