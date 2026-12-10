@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { kinPlan, kinGlue, kinWordTimes, kinLayout, kinHits, kinTokens, kinJoinElided, kinShots, KIN_SHOT_MIN } from '../src/core/kinetic.js';
+import { kinPlan, kinWarpAt, kinGlue, kinWordTimes, kinLayout, kinHits, kinTokens, kinJoinElided, kinShots, KIN_SHOT_MIN } from '../src/core/kinetic.js';
 
 const fx = JSON.parse(readFileSync(new URL('./fixtures/kinetic.json', import.meta.url), 'utf8'));
 const meas = (w) => { let s = 0; for (const ch of w) s += ch.codePointAt(0); return Math.round((0.42 * [...w].length + 0.03 * (s % 7)) * 1e4) / 1e4; };
@@ -88,4 +88,18 @@ test('texte géant : aucun plan qui flashe quand ça rappe vite', () => {
   const sh = kinShots(words, times, 1.6, () => true);
   assert.ok(sh.every((q) => q.t1 - q.t0 >= KIN_SHOT_MIN - 1e-6), JSON.stringify(sh));
   assert.deepEqual(sh.flatMap((q) => q.ix), words.map((_, i) => i));  // tous les mots, dans l'ordre
+});
+
+test('texte géant déformé (glitch, pics…) : même calcul que Melofinds PC', () => {
+  const kw = JSON.parse(readFileSync(new URL('./fixtures/kinwarp.json', import.meta.url), 'utf8'));
+  const m = (w) => [...w].length * 0.52;
+  const plans = {};
+  let on = 0;
+  for (const c of kw.cases) {
+    plans[c.layout] ??= kinPlan(kw.lines, 'Anton', m, { layout: c.layout, accent: 'rouge' });
+    const r = kinWarpAt(plans[c.layout], kw.lines, c.warp, c.t, 'Anton');
+    assert.deepEqual(r, c.r, `${c.layout} ${c.warp} ${c.t}`);
+    if (r) on++;
+  }
+  assert.ok(on > 100);
 });

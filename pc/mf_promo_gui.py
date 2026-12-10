@@ -1393,11 +1393,11 @@ def build(ctx):
             fr.pack(anchor="w", pady=(4, 0))
             for n, (k, lab) in enumerate(TFX.FX.items()):
                 chip(fr, lab, lambda k=k: set_fx(k), on=st["fx"] == k).grid(row=n // 5, column=n % 5, padx=(0, 4), pady=(0, 4), sticky="we")
-            label(s_sty, "Déformation du texte (dans la vidéo)", 9, MUTED).pack(anchor="w", pady=(6, 0))
-            fw = tk.Frame(s_sty, bg=PANEL)
-            fw.pack(anchor="w", pady=(4, 0))
-            for n, (k, lab) in enumerate(TFX.WARPS.items()):
-                chip(fw, lab, lambda k=k: set_warp(k), on=st["warp"] == k).grid(row=0, column=n, padx=(0, 4), pady=(0, 4), sticky="we")
+        label(s_sty, "Déformation du texte (glitch, pics… dans la vidéo)", 9, MUTED).pack(anchor="w", pady=(6, 0))
+        fw = tk.Frame(s_sty, bg=PANEL)
+        fw.pack(anchor="w", pady=(4, 0))
+        for n, (k, lab) in enumerate(TFX.WARPS.items()):
+            chip(fw, lab, lambda k=k: set_warp(k), on=st["warp"] == k).grid(row=0, column=n, padx=(0, 4), pady=(0, 4), sticky="we")
         r1 = tk.Frame(s_sty, bg=PANEL)
         r1.pack(anchor="w", pady=(6, 0))
         label(r1, "Place", 9, MUTED).pack(side="left", padx=(0, 8))

@@ -3336,6 +3336,28 @@ class TexteGeant(unittest.TestCase):
         self.assertEqual(PM.clean_preset({"warp": "pics"})["warp"], "pics")
         self.assertEqual(PM.clean_preset({"warp": "../x"})["warp"], "aucune")
 
+    def test_deformations_sur_le_texte_geant(self):
+        PM, K = self.PM, self.K
+        lines = [{"t": "Pour me consoler j'me", "s": 0.2, "e": 2.0, "wo": [0, 0.35, 0.6, 1.2]}, {"t": "vacances", "s": 2.0, "e": 3.0}]
+        kin = {"layout": "empile", "ink": "blanc", "accent": "rouge"}
+        self.assertNotIn("\\clip", PM.make_ass(lines, "impact", kin=kin))
+        for w in ("tranches", "onde", "pics", "vague"):
+            a = PM.make_ass(lines, "impact", kin=kin, warp=w)
+            self.assertIn("\\clip(", a, w)
+            ev = [x for x in a.splitlines() if x.startswith("Dialogue")]
+            self.assertGreater(len(ev), 20, w)  # le texte bouge vraiment, image par image
+            if w == "pics":
+                self.assertTrue(re.search(r"\\fscy(1[5-9]\d|2\d\d)", a), w)
+            if w == "vague":
+                self.assertTrue(re.search(r"\\fscy12\d", a) and re.search(r"\\fscy[7-8]\d\\", a), w)
+        # même calcul que le site : déformation de la ligne en cours, zone des mots affichés
+        plan_ = K.plan(lines, "Anton", lambda w: len(w) * 0.5, "empile", "centre", 1.0, "upper", "blanc", "rouge", False, None)
+        self.assertIsNone(K.warp_at(plan_, lines, "aucune", 1.0, "Anton"))
+        self.assertIsNone(K.warp_at(plan_, lines, "pics", 5.0, "Anton"))  # rien à l'écran
+        w, (x0, x1, y0, y1), ay = K.warp_at(plan_, lines, "pics", 1.0, "Anton")
+        self.assertIn("cols", w)
+        self.assertTrue(x0 < 100 and x1 > 1000 and y0 < ay < y1)
+
     def test_toutes_les_polices_mesurees(self):
         PM, K = self.PM, self.K
         self.assertGreaterEqual(len(PM.STYLES), 70)

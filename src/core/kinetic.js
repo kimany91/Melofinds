@@ -5,6 +5,8 @@
 // morceau (mesures genFeatures) : pulsation, décalage net sur les plus gros coups. Rien au hasard. Même calcul que Melofinds PC (pc/mf_kinetic.py) : seule la
 // mesure de largeur des mots vient du navigateur.
 
+import { fxWarp, fxSeed, PROMO_WARPS } from './textfx.js';
+
 export const KIN_W = 1080;
 export const KIN_H = 1920;
 export const KIN_FPS = 30;
@@ -311,4 +313,27 @@ export function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre
     }
   });
   return out.map((p) => { const { key, ...q } = p; q.t0 = kr(q.t0); q.t1 = kr(q.t1); return q; }).filter((p) => p.t1 - p.t0 >= 0.01);
+}
+
+const KIN_X0 = 70, KIN_X1 = 1010; // largeur utile du texte géant (px sur 1080)
+
+// Déformation du texte géant à l'instant t (même calcul que Melofinds PC, warp_at) :
+// { w: déformation de la ligne en cours, box: [x0, x1, y0, y1] zone des mots affichés, ay: y du centre } ou null.
+export function kinWarpAt(plan, lines, warp, t, font) {
+  if (!PROMO_WARPS[warp] || warp === 'aucune') return null;
+  const i = lines.findIndex((x) => x.s <= t && t < x.e);
+  if (i < 0) return null;
+  const ln = lines[i];
+  const w = fxWarp(warp, Math.max(0, Math.floor((t - ln.s) * KIN_FPS + 1e-6)), fxSeed(kinJoinElided(ln.t), i));
+  if (!w) return null;
+  const cap = KIN_CAP[font] ?? 0.72, desc = KIN_DESC[font] ?? 0.3;
+  let top = null, bot = null;
+  for (const p of plan) {
+    if (p.t0 <= t && t < p.t1 && p.alpha > 0) {
+      const b = p.y + desc * p.em, a = b - (desc + cap) * p.em * p.sc;
+      if (top === null) { top = a; bot = b; } else { top = Math.min(top, a); bot = Math.max(bot, b); }
+    }
+  }
+  if (top === null) return null;
+  return { w, box: [KIN_X0 - 12, KIN_X1 + 12, kr(top - 12), kr(bot + 12)], ay: kr((top + bot) / 2) };
 }

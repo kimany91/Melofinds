@@ -409,6 +409,34 @@ def plan(lines, font, measure, layout_="empile", pos="centre", scale=1.0, case="
     return [p for p in out if p["t1"] - p["t0"] >= 0.01]
 
 
+KIN_X0, KIN_X1 = 70, 1010  # largeur utile du texte géant (px sur 1080)
+
+
+def warp_at(plan_, lines, warp, t, font):
+    """Déformation du texte géant à l'instant t (même calcul que le site, kinWarpAt) :
+    (déformation de la ligne en cours, (x0, x1, y0, y1) zone des mots affichés, y du centre) ou None."""
+    import mf_textfx as T
+    if warp not in T.WARPS or warp == "aucune":
+        return None
+    i = next((j for j, x in enumerate(lines) if x["s"] <= t < x["e"]), -1)
+    if i < 0:
+        return None
+    ln = lines[i]
+    w = T.warp(warp, max(0, math.floor((t - ln["s"]) * T.FPS + 1e-6)), T.seed_of(join_elided(ln["t"]), i))
+    if not w:
+        return None
+    cap, desc = FONT_CAP.get(font, 0.72), FONT_DESC.get(font, 0.3)
+    top = bot = None
+    for p in plan_:
+        if p["t0"] <= t < p["t1"] and p["alpha"] > 0:
+            b = p["y"] + desc * p["em"]
+            a = b - (desc + cap) * p["em"] * p["sc"]
+            top, bot = (a, b) if top is None else (min(top, a), max(bot, b))
+    if top is None:
+        return None
+    return w, (KIN_X0 - 12, KIN_X1 + 12, _r(top - 12), _r(bot + 12)), _r((top + bot) / 2)
+
+
 # ---------- largeur des mots : tables de la police (.ttf), sans rien installer
 
 class TTF:
