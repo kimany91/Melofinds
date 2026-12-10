@@ -304,7 +304,9 @@ if (isNative()) {
   document.documentElement.classList.add('apk');
   nativeReady = (async () => {
     try {
-      const f = (await mfn().info())?.features || [];
+      const inf = await mfn().info();
+      const f = inf?.features || [];
+      nativeYt.version = String(inf?.version || '');
       nativeYt.desc = f.includes('ytDesc');
       nativeYt.scan = f.includes('scanQr');
       nativeYt.tba = f.includes('tbAnalyzer');
@@ -320,7 +322,18 @@ if (isNative()) {
       if (nativeYt.wifi) wifiStart();
     } catch { /* ancienne version de l'APK */ }
     nativeYt.checked = true;
+    // appli trop ancienne pour l'écoute sans pub : on le dit une fois par jour, avec le bouton pour l'installer
+    if (!nativeYt.ytAudio && local.get('apkOldTold', '') !== new Date().toDateString()) {
+      local.set('apkOldTold', new Date().toDateString());
+      setTimeout(() => toast('Nouvelle version de l’appli : les prods sans pub', { label: 'Mettre à jour', run: apkUpdate, ms: 9000 }), 2500);
+    }
   })();
+}
+// Télécharge la dernière APK (le navigateur du téléphone l'installe par-dessus l'ancienne)
+function apkUpdate() {
+  const n = mfn();
+  if (n) n.openUrl({ url: APK_URL }).catch(() => toast('Impossible d’ouvrir le lien de l’appli'));
+  else window.open(APK_URL, '_blank', 'noopener');
 }
 
 // --- Tunebat Analyzer (APK) : la prod est téléchargée dans le cache de l'appli, donnée à
@@ -1455,8 +1468,13 @@ function adFreeWholeOf(vid) {
 // qui choisis d'écouter cette prod avec le lecteur YouTube (et ses pubs).
 const adFreeAllow = new Set();
 function adFreeRefused(id) {
+  if (isNative() && !adFreeDirectOk()) {  // APK d'avant l'écoute sans pub : c'est elle qu'il faut changer, pas la prod
+    playerBlocked(`Ton appli${nativeYt.version ? ` (${nativeYt.version})` : ''} est trop ancienne pour lire sans pub : installe la nouvelle version.`, true);
+    toast('Ton appli doit être mise à jour pour lire sans pub', { label: 'Mettre à jour', run: apkUpdate, ms: 9000 });
+    return;
+  }
   playerBlocked(adFreeDirectOk() ? 'Son introuvable sans pub pour cette prod (réessaie dans un moment).'
-    : isNative() ? 'Mets l’appli à jour pour écouter sans pub.' : 'Écoute sans pub indisponible dans le navigateur pour l’instant : l’appli et le logiciel PC, eux, lisent sans pub.', true);
+    : 'Écoute sans pub indisponible dans le navigateur pour l’instant : l’appli et le logiciel PC, eux, lisent sans pub.', true);
   toast('Pas de son sans pub pour cette prod', { label: 'Écouter avec pubs', run: () => {
     adFreeAllow.add(id);
     if (player.vid !== id) return;
