@@ -6660,7 +6660,7 @@ function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink) {
   const fill = ink === 'noir' ? '#0c0c0c' : '#fff';
   const line = ink === 'noir' ? '#fff' : '#000';
   const st = promoStyleOf(style);
-  const f = fx || { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, reveal: -1, split: 0, gx: 0, gy: 0, ga: 0, glow: 0 };
+  const f = fx || { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, reveal: -1, rr: 0, ra: 0, split: 0, gx: 0, gy: 0, ga: 0, glow: 0 };
   if (f.alpha <= 0) return;
   const size = st.px * Math.max(0.6, Math.min(1.6, Number(scale) || 1));
   const t = promoCase(st, kinJoinElided(text));  // « j' m'arrêterais » jamais coupé
@@ -6676,14 +6676,26 @@ function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink) {
   // point d'accroche comme la vidéo : bas du bloc (bas), haut (haut) ou milieu
   const ay = pos === 'bas' ? H - 430 : pos === 'haut' ? 360 : H / 2;
   const top = pos === 'bas' ? -block : pos === 'haut' ? 0 : -block / 2;
-  let left = f.reveal;
-  const runs = lines.map((ln, i) => {  // arcade : lettres pas encore tapées, place gardée
+  // machine / mot à mot : reveal lettres pleines, puis rr lettres qui arrivent en fondu (ra) ; le reste attend, place gardée
+  let o = 0;
+  const runs = lines.map((ln, i) => {
     const chars = [...ln];
-    const vis = left < 0 ? ln : chars.slice(0, Math.max(0, left)).join('');
-    if (left >= 0) left = Math.max(0, left - chars.length - 1);
-    return { vis, w: g.measureText(ln).width, y: top + lh * (i + 0.5) };
+    const cut = (x) => Math.max(0, Math.min(chars.length, x - o));
+    const a = f.reveal < 0 ? chars.length : cut(f.reveal);
+    const b = f.reveal < 0 ? a : cut(f.reveal + f.rr);
+    o += chars.length + 1;
+    const vis = chars.slice(0, a).join('');
+    return { vis, part: chars.slice(a, b).join(''), px: vis ? g.measureText(vis).width : 0, w: g.measureText(ln).width, y: top + lh * (i + 0.5) };
   });
-  const draw = (ox, oy, paint) => runs.forEach((r) => { if (r.vis) paint(r.vis, -r.w / 2 + ox, r.y + oy); });
+  const draw = (ox, oy, paint) => runs.forEach((r) => {
+    if (r.vis) paint(r.vis, -r.w / 2 + ox, r.y + oy);
+    if (r.part && f.ra > 0) {
+      const a0 = g.globalAlpha;
+      g.globalAlpha = a0 * f.ra;
+      paint(r.part, -r.w / 2 + r.px + ox, r.y + oy);
+      g.globalAlpha = a0;
+    }
+  });
   g.translate(W / 2 + f.dx, ay + f.dy);
   if (f.rot) g.rotate((f.rot * Math.PI) / 180);
   g.scale(f.sx, f.sy);
@@ -6700,10 +6712,10 @@ function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink) {
     draw(0, 0, (s, x, y) => { g.lineWidth = st.outline * 4; g.strokeStyle = g.shadowColor; g.strokeText(s, x, y); });
     g.shadowBlur = 0;
   }
-  if (f.split) {  // glitch : rouge / cyan décalés
-    g.globalAlpha = 0.5 * f.alpha;
-    draw(-f.split, 0, (s, x, y) => { g.fillStyle = 'rgb(255,0,60)'; g.fillText(s, x, y); });
-    draw(f.split, 0, (s, x, y) => { g.fillStyle = 'rgb(0,240,255)'; g.fillText(s, x, y); });
+  if (f.split) {  // glitch : léger dédoublement (couleurs adoucies)
+    g.globalAlpha = 0.35 * f.alpha;
+    draw(-f.split, 0, (s, x, y) => { g.fillStyle = `rgb(${FX_SPLIT[0].join(',')})`; g.fillText(s, x, y); });
+    draw(f.split, 0, (s, x, y) => { g.fillStyle = `rgb(${FX_SPLIT[1].join(',')})`; g.fillText(s, x, y); });
   }
   g.globalAlpha = f.alpha;
   draw(0, 0, (s, x, y) => {
@@ -6778,8 +6790,9 @@ function promoFxAt(fx, lines, i, t) {
   if (!fx || fx === 'aucune' || i < 0 || !lines[i]) return null;
   const l = lines[i];
   const text = kinJoinElided(l.t);
-  const n = [...promoCase(promoStyleOf(promo.style), String(text).replace(/[\\{}]/g, ' ').replace(/\n/g, ' '))].length;
-  return fxState(fx, Math.max(0, Math.floor(t * FX_FPS + 1e-6)), Math.max(0.05, l.e - l.s), n, fxSeed(text, i));
+  // même texte que la vidéo du PC (\\ { } remplacés comme dans les sous-titres)
+  const shown = promoCase(promoStyleOf(promo.style), String(text).replace(/\\/g, '/').replace(/\{/g, '(').replace(/\}/g, ')').replace(/\n/g, ' '));
+  return fxState(fx, Math.max(0, Math.floor(t * FX_FPS + 1e-6)), Math.max(0.05, l.e - l.s), [...shown].length, fxSeed(text, i), shown);
 }
 function drawCover(g, W, H, v) {
   const vw = v.videoWidth || W;

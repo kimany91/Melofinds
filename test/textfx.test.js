@@ -10,32 +10,59 @@ test('animations des paroles : identiques à Melofinds PC, image par image', () 
   assert.deepEqual(new Set(cases.map((c) => c.fx)), new Set(Object.keys(PROMO_FX)));
   for (const c of cases) {
     assert.equal(fxSeed(c.text, c.i), c.seed, c.text);
-    c.states.forEach((want, k) => assert.deepEqual(fxState(c.fx, k, c.d, [...c.text].length, c.seed), want, `${c.fx} image ${k}`));
+    c.states.forEach((want, k) => assert.deepEqual(fxState(c.fx, k, c.d, [...c.text].length, c.seed, c.text), want, `${c.fx} image ${k}`));
   }
 });
 
 test('animations : apparition puis texte lisible (sauf secousses voulues)', () => {
   const n = 14;
   const at = (fx, k) => fxState(fx, k, 3, n, 1234);
-  assert.equal(at('arcade', 0).reveal, 1);  // lettre par lettre
+  assert.equal(at('arcade', 0).reveal, 0);  // lettre par lettre, chaque lettre en fondu
+  assert.equal(at('arcade', 0).rr, 1);
+  assert.ok(at('arcade', 1).ra > 0 && at('arcade', 1).ra < 1);
   assert.equal(at('arcade', 60).reveal, -1);
-  assert.ok(at('gothique', 1).dy < -20 && at('gothique', 1).blur > 0);  // descend en sortant du flou
+  assert.ok(at('gothique', 1).dy < -10 && at('gothique', 1).blur > 0);  // descend en sortant du flou
   assert.equal(at('gothique', 20).blur, 0);
-  assert.ok(at('glitch', 2).split > 0);  // séparation rouge / cyan au début
+  assert.ok(at('glitch', 2).split > 0);  // léger dédoublement au début
   assert.deepEqual(at('aucune', 5), at('aucune', 50));
-  for (const fx of Object.keys(PROMO_FX)) assert.ok(at(fx, 75).alpha > 0.2 || fx === 'glitch' || fx === 'neon', fx);
+  for (const fx of Object.keys(PROMO_FX)) assert.ok(fxState(fx, 75, 3, n, 1234, 'VERT VERT VERT').alpha > 0.2, fx);
+});
+
+test('mot à mot : les mots arrivent l’un après l’autre en fondu, puis toute la ligne reste', () => {
+  const text = 'ON FAIT DES SOUS';
+  const at = (k) => fxState('cascade', k, 2, [...text].length, 7, text);
+  assert.deepEqual([at(0).reveal, at(0).rr, at(0).ra], [0, 2, 0]);  // « ON » commence
+  const starts = new Set();
+  for (let k = 0; k < 60; k++) { const s = at(k); if (s.reveal >= 0) starts.add(s.reveal); }
+  assert.deepEqual([...starts], [0, 3, 8, 12]);  // ON, FAIT, DES, SOUS : début de chaque mot
+  assert.equal(at(59).reveal, -1);
+  assert.equal(fxState('cascade', 3, 2, 4, 7, 'SEUL').reveal, -1);  // un seul mot : simple fondu
+});
+
+test('fondu / montée / glisse : entrée douce, sortie en fondu à la fin de la phrase', () => {
+  for (const fx of ['fondu', 'montee', 'glisse']) {
+    assert.equal(fxState(fx, 0, 2, 10, 1).alpha, 0, fx);
+    assert.equal(fxState(fx, 30, 2, 10, 1).alpha, 1, fx);
+    assert.ok(fxState(fx, 59, 2, 10, 1).alpha < 0.5, fx);  // s'efface juste avant la phrase suivante
+    assert.equal(fxState(fx, 15, 0.6, 10, 1).alpha, 1, fx);  // phrase courte : pas de sortie (reste lisible)
+  }
+  assert.ok(fxState('montee', 1, 2, 10, 1).dy > 10 && fxState('montee', 20, 2, 10, 1).dy === 0);
+  assert.ok(fxState('glisse', 1, 2, 10, 1).dx < -10 && fxState('glisse', 20, 2, 10, 1).dx === 0);
+  assert.ok(fxState('choc', 0, 2, 10, 1).sx > 1.15 && fxState('choc', 5, 2, 10, 1).sx === 1);
 });
 
 test('animations sobres : l’effet ne joue qu’à l’apparition, puis le texte reste net et immobile', () => {
-  const still = { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, reveal: -1, split: 0, gx: 0, gy: 0, ga: 0, glow: 0 };
-  for (const fx of ['pop', 'zoom', 'rebond', 'glitch', 'lag', 'gothique']) {
-    for (let k = 15; k < 90; k++) assert.deepEqual(fxState(fx, k, 3, 14, 99), still, `${fx} image ${k}`);
+  const still = { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, reveal: -1, rr: 0, ra: 0, split: 0, gx: 0, gy: 0, ga: 0, glow: 0 };
+  for (const fx of ['pop', 'zoom', 'choc', 'rebond', 'glitch', 'lag', 'gothique', 'fondu', 'montee', 'glisse', 'arcade', 'cascade']) {
+    for (let k = 20; k < 80; k++) assert.deepEqual(fxState(fx, k, 3, 14, 99, 'VERT VERT VERT'), still, `${fx} image ${k}`);
   }
   for (let k = 0; k < 90; k++) {
     const g = fxState('glitch', k, 3, 14, 99);
-    assert.ok(g.split <= 6 && Math.abs(g.dx) <= 6 && g.alpha === 1);  // petit décalage, jamais de flash
+    assert.ok(g.split <= 4 && Math.abs(g.dx) <= 5 && g.alpha === 1);  // petit dédoublement, jamais de flash
     const tr = fxState('tremble', k, 3, 14, 99);
-    assert.ok(Math.abs(tr.dx) <= 2.5 && Math.abs(tr.rot) <= 0.4);
+    assert.ok(Math.abs(tr.dx) <= 1.5 && Math.abs(tr.rot) <= 0.2);
+    const ne = fxState('neon', k, 3, 14, 99);
+    assert.ok(k < 2 || ne.alpha >= fxState('neon', k - 1, 3, 14, 99).alpha);  // la lueur ne clignote plus
   }
   assert.ok(fxState('neon', 30, 3, 14, 99).glow === 1 && fxState('neon', 30, 3, 14, 99).alpha === 1);
 });

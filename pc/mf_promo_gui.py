@@ -233,8 +233,8 @@ def build(ctx):
         t = PLAYER.position() / 1000 - st["start"] - ln["s"]
         sty = PM.STYLES.get(st["style"], PM.STYLES["impact"])
         text = K.join_elided(ln["t"])
-        n = len(PM._ass_text(text, sty["case"]))
-        return TFX.state(st["fx"], max(0, int(t * TFX.FPS)), max(0.05, ln["e"] - ln["s"]), n, TFX.seed_of(text, i))
+        shown = PM._ass_text(text, sty["case"])
+        return TFX.state(st["fx"], max(0, int(t * TFX.FPS)), max(0.05, ln["e"] - ln["s"]), len(shown), TFX.seed_of(text, i), shown)
 
     def giant():
         return st["kin"]["layout"] != "classique"
@@ -304,8 +304,8 @@ def build(ctx):
         fx = fx_now(i) or {}
         if fx.get("alpha", 1) < 0.4:
             return
-        if fx.get("reveal", -1) >= 0:
-            text = text[:fx["reveal"]]
+        if fx.get("reveal", -1) >= 0:  # machine / mot à mot : la lettre (ou le mot) qui arrive compte dès la moitié du fondu
+            text = text[:fx["reveal"] + (fx.get("rr", 0) if fx.get("ra", 0) >= 0.5 else 0)]
         k = PREVIEW_W / PM.W
         px = sty["px"] * st["scale"] * k * (fx.get("sx", 1) + fx.get("sy", 1)) / 2
         f = font_for(px)
@@ -325,9 +325,9 @@ def build(ctx):
             for dy in range(-ow, ow + 1):
                 if dx or dy:
                     prev.create_text(x + dx, y + dy, fill=edge, **kw)
-        if fx.get("split"):  # glitch : rouge / cyan décalés
-            prev.create_text(x - fx["split"] * k, y, fill="#ff003c", **kw)
-            prev.create_text(x + fx["split"] * k, y, fill="#00f0ff", **kw)
+        if fx.get("split"):  # glitch : léger dédoublement
+            prev.create_text(x - fx["split"] * k, y, fill="#%02x%02x%02x" % TFX.SPLIT[0], **kw)
+            prev.create_text(x + fx["split"] * k, y, fill="#%02x%02x%02x" % TFX.SPLIT[1], **kw)
         prev.create_text(x, y, fill=("#0c0c0c" if noir else "#ffffff") if fx.get("alpha", 1) >= 0.9 else "#bdbdbd", **kw)
 
     def gen_key():

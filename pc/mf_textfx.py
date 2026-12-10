@@ -1,17 +1,20 @@
-"""Animations des paroles pour Promo (aucune, pop, rebond, glitch, lag, arcade, tremble, néon, gothique, zoom).
+"""Animations des paroles pour Promo (fondu, montée, glisse, mot à mot, mise au point, lueur, machine, pop, zoom,
+choc, rebond, saccade, glitch, tremble).
 
 Une animation = un état par image (30 / s) : décalage, échelle, rotation, transparence, flou, lettres
-affichées (arcade), séparation rouge/cyan (glitch), image fantôme (lag), halo (néon). Même calcul
-dans le site (src/core/textfx.js) : l'aperçu du téléphone = la vidéo du PC. Les « hasards »
-viennent d'un calcul fixe (même ligne → mêmes secousses partout).
+affichées (machine, mot à mot : reveal lettres pleines puis rr lettres à l'opacité ra), dédoublement (glitch),
+image fantôme, halo (lueur). Même calcul dans le site (src/core/textfx.js) : l'aperçu du téléphone = la vidéo
+du PC. Les « hasards » viennent d'un calcul fixe (même ligne → mêmes secousses partout).
 """
 
 import math
 
 FPS = 30
-FX = {"aucune": "Aucune", "pop": "Pop", "rebond": "Rebond", "glitch": "Glitch", "lag": "Lag", "arcade": "Arcade",
-      "tremble": "Tremble", "neon": "Néon", "gothique": "Gothique", "zoom": "Zoom"}
+FX = {"aucune": "Aucune", "fondu": "Fondu", "montee": "Montée", "glisse": "Glisse", "cascade": "Mot à mot",
+      "gothique": "Mise au point", "neon": "Lueur", "arcade": "Machine", "pop": "Pop", "zoom": "Zoom", "choc": "Choc",
+      "rebond": "Rebond", "lag": "Saccade", "glitch": "Glitch", "tremble": "Tremble"}
 NEON = (255, 255, 255)  # lueur blanche douce
+SPLIT = ((235, 64, 90), (64, 200, 235))  # glitch : dédoublement discret (couleurs adoucies)
 
 
 def rnd(seed, k):
@@ -33,66 +36,114 @@ def _r(x):
     return math.floor(x * 100 + 0.5) / 100 + 0.0  # arrondi identique en JS (Math.round)
 
 
-def state(fx, k, d, n, seed):
-    """État de l'image k (0 = apparition) d'une ligne de d secondes et n lettres."""
+def _smooth(x):
+    return x * x * (3 - 2 * x)
+
+
+def _out3(u):
+    v = 1 - u
+    return 1 - v * v * v
+
+
+def _out4(u):
+    v = 1 - u
+    return 1 - v * v * v * v
+
+
+def words_of(text):
+    """Mots de la ligne : [début, longueur] en lettres (séparés par des espaces)."""
+    out = []
+    for i, ch in enumerate(str(text)):
+        if ch == " ":
+            continue
+        if out and out[-1][0] + out[-1][1] == i:
+            out[-1][1] += 1
+        else:
+            out.append([i, 1])
+    return out
+
+
+def state(fx, k, d, n, seed, text=""):
+    """État de l'image k (0 = apparition) d'une ligne de d secondes et n lettres (text : la ligne, pour « mot à mot »).
+    reveal >= 0 : seules les reveal premières lettres sont montrées, puis rr lettres à l'opacité ra (le reste attend)."""
     t = k / FPS
-    s = {"dx": 0.0, "dy": 0.0, "sx": 1.0, "sy": 1.0, "rot": 0.0, "alpha": 1.0, "blur": 0.0, "reveal": -1, "split": 0.0,
-         "gx": 0.0, "gy": 0.0, "ga": 0.0, "glow": 0.0}
-    # Effets sobres, comme les vidéos de paroles pro : ils jouent à l'apparition de la phrase,
-    # en petit, puis le texte reste net et immobile (lisible).
-    if fx == "pop":
-        if t < 0.09:
-            s["sx"] = s["sy"] = 1.12 - t / 0.09 * 0.12
+    s = {"dx": 0.0, "dy": 0.0, "sx": 1.0, "sy": 1.0, "rot": 0.0, "alpha": 1.0, "blur": 0.0, "reveal": -1, "rr": 0, "ra": 0.0,
+         "split": 0.0, "gx": 0.0, "gy": 0.0, "ga": 0.0, "glow": 0.0}
+    # Effets sobres, comme les vidéos de paroles pro : courbes douces, l'effet joue à l'apparition de la phrase,
+    # puis le texte reste net et immobile (lisible). Fondu / Montée / Glisse s'effacent aussi en douceur à la fin.
+    out = min(1.0, (d - t) / 0.12) if d >= 0.8 else 1.0
+    if fx == "fondu":
+        s["alpha"] = _smooth(min(1.0, t / 0.3)) * out
+    elif fx == "montee":
+        s["dy"] = 26 * (1 - _out4(min(1.0, t / 0.45)))
+        s["alpha"] = _smooth(min(1.0, t / 0.25)) * out
+    elif fx == "glisse":
+        s["dx"] = -46 * (1 - _out4(min(1.0, t / 0.4)))
+        s["alpha"] = _smooth(min(1.0, t / 0.22)) * out
+    elif fx == "cascade":  # les mots arrivent l'un après l'autre en fondu
+        ws = words_of(text)
+        if len(ws) > 1:
+            iv = min(0.18, max(0.06, d * 0.45 / len(ws)))
+            j = min(len(ws) - 1, math.floor(t / iv + 1e-9))
+            a = min(1.0, (t - j * iv) / iv)
+            if j < len(ws) - 1 or a < 1:
+                s["reveal"], s["rr"], s["ra"] = ws[j][0], ws[j][1], _smooth(a)
+        else:
+            s["alpha"] = _smooth(min(1.0, t / 0.15))
+    elif fx == "pop":
+        s["sx"] = s["sy"] = 1.07 - 0.07 * _out3(min(1.0, t / 0.12))
     elif fx == "zoom":
-        if t < 0.2:
-            e = 1 - (1 - t / 0.2) ** 3
-            s["sx"] = s["sy"] = 1.25 - 0.25 * e
-            s["alpha"] = e
-    elif fx == "rebond":  # monte de 40 px, dépasse un peu, se pose
+        e = _out3(min(1.0, t / 0.25))
+        s["sx"] = s["sy"] = 1.15 - 0.15 * e
+        s["alpha"] = e
+    elif fx == "choc":  # arrive gros et flou, se pose net en 4 images
+        e = _out3(min(1.0, t / 0.14))
+        s["sx"] = s["sy"] = 1.2 - 0.2 * e
+        s["blur"] = 3 * (1 - e)
+    elif fx == "rebond":  # monte de 30 px, dépasse à peine, se pose
         if t < 0.4:
             u = t / 0.4 - 1
-            e = 1 + 2.70158 * u ** 3 + 1.70158 * u ** 2
-            s["dy"] = 40 * (1 - e)
-            s["sx"] = s["sy"] = 0.9 + 0.1 * e
-        s["alpha"] = min(1.0, t / 0.08)
-    elif fx == "glitch":  # 0,2 s : léger décalage rouge / cyan qui se résorbe, deux petites secousses
-        if k < 6:
-            s["split"] = 6 * (1 - k / 6)
-            if k < 4:
-                s["dx"] = (rnd(seed, k) - 0.5) * 12
+            e = 1 + 2.2 * u * u * u + 1.2 * u * u
+            s["dy"] = 30 * (1 - e)
+            s["sx"] = s["sy"] = 0.94 + 0.06 * e
+        s["alpha"] = min(1.0, t / 0.1)
+    elif fx == "glitch":  # 5 images : léger dédoublement qui se résorbe, deux petites secousses
+        if k < 5:
+            s["split"] = 4 * (1 - k / 5)
+            if k < 3:
+                s["dx"] = (rnd(seed, k) - 0.5) * 10
     elif fx == "lag":  # arrive par à-coups (10 images / s), puis reste fixe
         if t < 0.3:
             q = math.floor(t * 10) / 10
             s["dy"] = 30 * (1 - q / 0.3)
             s["alpha"] = 0.6 if q == 0 else 1.0
-    elif fx == "arcade":  # lettre par lettre
+    elif fx == "arcade":  # lettre par lettre, chaque lettre apparaît en fondu
         step = max(0.02, min(0.05, 0.6 / max(1, n)))
-        shown = min(n, int(t / step) + 1)
+        shown = math.floor(t / step + 1e-9)
         if shown < n:
-            s["reveal"] = shown
+            s["reveal"], s["rr"], s["ra"] = shown, 1, t / step - shown
     elif fx == "tremble":  # vibration fine, continue
-        j = k // 2
-        s["dx"] = (rnd(seed, j * 3) - 0.5) * 5
-        s["dy"] = (rnd(seed, j * 3 + 1) - 0.5) * 5
-        s["rot"] = (rnd(seed, j * 3 + 2) - 0.5) * 0.8
-    elif fx == "neon":  # lueur douce ; deux brèves coupures à l'allumage
-        s["alpha"] = 0.25 if k in (1, 4) else 1.0
-        s["glow"] = s["alpha"]
-    elif fx == "gothique":  # descend doucement en sortant du flou
-        if t < 0.4:
-            e = 1 - (1 - t / 0.4) ** 3
-            s["dy"] = -40 * (1 - e)
-            s["blur"] = 6 * (1 - e)
-        s["alpha"] = min(1.0, t / 0.25)
-    return {key: (_r(v) if isinstance(v, float) else v) for key, v in s.items()}
+        j = k // 3
+        s["dx"] = (rnd(seed, j * 3) - 0.5) * 3
+        s["dy"] = (rnd(seed, j * 3 + 1) - 0.5) * 3
+        s["rot"] = (rnd(seed, j * 3 + 2) - 0.5) * 0.4
+    elif fx == "neon":  # la lueur monte doucement, sans clignoter
+        s["alpha"] = _smooth(min(1.0, t / 0.2))
+        s["glow"] = _smooth(min(1.0, t / 0.5))
+    elif fx == "gothique":  # sort du flou en descendant un peu
+        e = _out3(min(1.0, t / 0.45))
+        s["dy"] = -18 * (1 - e)
+        s["blur"] = 7 * (1 - e)
+        s["alpha"] = _smooth(min(1.0, t / 0.3))
+    return {key: (_r(float(v)) if key not in ("reveal", "rr") else int(v)) for key, v in s.items()}
 
 
-def frames(fx, d, n, seed):
+def frames(fx, d, n, seed, text=""):
     """[(image de début, image de fin exclue, état)] : images identiques regroupées."""
     total = max(1, int(math.ceil(d * FPS - 1e-6)))
     out = []
     for k in range(total):
-        s = state(fx, k, d, n, seed)
+        s = state(fx, k, d, n, seed, text)
         if out and out[-1][2] == s:
             out[-1][1] = k + 1
         else:

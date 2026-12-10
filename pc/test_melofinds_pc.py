@@ -1880,9 +1880,10 @@ class Promo(unittest.TestCase):
         self.assertIn("PlayResX: 1080", ass)
         self.assertIn("Style: Promo,Anton,151,", ass)
         self.assertIn("Dialogue: 2,0:00:00.10,0:00:00.13,Promo", ass)  # pop : un peu plus gros à l'apparition
-        self.assertIn(r"\fscx112", ass)
+        self.assertIn(r"\fscx107", ass)
         self.assertIn("0:00:01.25,Promo", ass)
-        self.assertIn("ELLE VEUT QUE (J'LA) CAPTE", ass)  # majuscules, accolades neutralisées
+        self.assertIn("ELLE VEUT QUE", ass)  # majuscules, accolades neutralisées
+        self.assertIn("(J'LA) CAPTE", ass)
         self.assertIn(",2,90,90,430,1", ass)  # en bas
         self.assertIn("j'envoie", PM.make_ass([{"t": "J'ENVOIE", "s": 0, "e": 1}], "pixel").split("\n")[-2])
 
@@ -3495,11 +3496,20 @@ class PolicesEtAnimations(unittest.TestCase):
             self.assertFalse(any("{vert}" in e for e in ev), fx)  # accolades du texte jamais prises pour des balises
             ends = [e.split(",")[2] for e in ev]
             self.assertTrue(all(e <= "0:00:04.00" for e in ends), fx)
-        arc = [ln for ln in PM.make_ass(lines, "arcade", "centre", 1.0, "arcade").splitlines() if ln.startswith("Dialogue: 2,0:00:00.50")]
-        self.assertIn(r"V{\alpha&HFF&}ERT", arc[0])  # arcade : lettre par lettre
+        arc = PM.make_ass(lines, "arcade", "centre", 1.0, "arcade")
+        self.assertRegex(arc, r"V\{\\alpha&H[0-9A-F]{2}&\}E\{\\alpha&HFF&\}RT")  # machine : lettre par lettre, en fondu
+        cas = PM.make_ass(lines, "impact", "centre", 1.0, "cascade")
+        self.assertIn(r"VERT {\alpha&H", cas)  # mot à mot : le 2e mot arrive en fondu
+        self.assertIn(r"{\alpha&HFF&} VERT", cas)
         g = PM.make_ass(lines, "impact", "centre", 1.0, "glitch")
-        self.assertIn(r"\1c&H3C00FF&", g)  # copie rouge
-        self.assertIn(r"\1c&HFFF000&", g)  # copie cyan
+        self.assertIn(r"\1c&H5A40EB&", g)  # dédoublement discret (couleurs adoucies)
+        self.assertIn(r"\1c&HEBC840&", g)
+        self.assertNotIn(r"\1c&H3C00FF&", g)
+        z = [e for e in PM.make_ass([{"t": "J'compte les billets dans la caisse avant que le soleil se lève", "s": 0, "e": 2}],
+                                    "impact", "centre", 1.0, "zoom").splitlines() if e.startswith("Dialogue: 2,")]
+        self.assertTrue(all(r"\q2" in e and r"\N" in e for e in z))  # grossit sans changer de coupures (pas de saut)
+        self.assertEqual(len({e.split("}", 1)[1] for e in z}), 1)
+        self.assertNotIn(r"\q2", PM.make_ass(lines, "impact", "centre", 1.0, "fondu"))
         n = PM.make_ass(lines, "neon", "centre", 1.0, "neon")
         self.assertIn(r"\blur10", n)  # lueur douce
         self.assertIn("Style: Promo,Orbitron ExtraBold,", PM.make_ass(lines, "futur"))
@@ -3510,6 +3520,14 @@ class PolicesEtAnimations(unittest.TestCase):
         T = self.T
         self.assertEqual(T.seed_of("Vert vert vert é", 3), 3726022142)  # même nombre que le site (textfx.js)
         self.assertEqual([T.state("tremble", k, 2, 10, 7) for k in range(10)], [T.state("tremble", k, 2, 10, 7) for k in range(10)])
+
+    def test_memes_animations_que_le_site(self):
+        T = self.T
+        fx = json.loads((Path(__file__).resolve().parent.parent / "test" / "fixtures" / "textfx.json").read_text(encoding="utf-8"))
+        self.assertEqual({c["fx"] for c in fx}, set(T.FX))
+        for c in fx:
+            for k, want in enumerate(c["states"]):
+                self.assertEqual(json.loads(json.dumps(T.state(c["fx"], k, c["d"], len(c["text"]), c["seed"], c["text"]))), want)
 
 
 class ParolesBacksEtDebut(unittest.TestCase):

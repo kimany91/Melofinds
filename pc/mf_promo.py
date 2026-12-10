@@ -1316,6 +1316,39 @@ def _text_box(text, st, size, pos, fonts=None):
     return W / 2 - wmax / 2, W / 2 + wmax / 2, top, top + h
 
 
+def _wrap_breaks(text, st, size, fonts=None):
+    """Où couper la ligne (indices des espaces → retour à la ligne), comme le site (promoWrap) : au plus large
+    possible, et deux lignes équilibrées. Sert quand le texte grossit à l'apparition (pop, zoom, choc…) : sans
+    ça, le texte agrandi passerait sur deux lignes puis reviendrait sur une seule (saut à l'image)."""
+    import mf_kinetic as K
+    measure = K.measurer(Path(fonts or fonts_dir()) / FONT_FILES.get(st["font"], ""))
+    em_px = size / st.get("em", 1.3)
+    width = lambda x: measure(x) * em_px + st["spacing"] * max(0, len(x) - 1)
+    avail = W - 180
+    spans, i = [], 0
+    for w in text.split(" "):
+        if w:
+            spans.append((i, w))
+        i += len(w) + 1
+    if len(spans) < 2:
+        return set()
+    lines = [[spans[0]]]
+    for sp in spans[1:]:
+        if width(" ".join(x[1] for x in lines[-1] + [sp])) > avail:
+            lines.append([sp])
+        else:
+            lines[-1].append(sp)
+    if len(lines) == 2:  # deux lignes équilibrées
+        best = None
+        for k in range(1, len(spans)):
+            wa, wb = width(" ".join(x[1] for x in spans[:k])), width(" ".join(x[1] for x in spans[k:]))
+            if wa <= avail and wb <= avail and (best is None or abs(wa - wb) < best[0]):
+                best = (abs(wa - wb), k)
+        if best:
+            lines = [spans[:best[1]], spans[best[1]:]]
+    return {ln[0][0] - 1 for ln in lines[1:]}
+
+
 def _warp_cuts(w, x0, x1, y0, y1):
     """Morceaux d'un texte déformé dans la zone (x0, x1, y0, y1) : [(clip, dx, ky)] — clip en px écran,
     dx : glissement de la tranche, ky : étirement en hauteur de la colonne. Le premier et le dernier
@@ -1358,34 +1391,40 @@ def _fx_events(x, st, pos, size, fx, idx, warp="aucune", fonts=None):
     seed = T.seed_of(x["t"], idx)
     warp = warp if warp in T.WARPS else "aucune"
     if warp == "aucune":
-        frames = [(k0, k1, s, None) for k0, k1, s in T.frames(fx, d, len(letters), seed)]
+        frames = [(k0, k1, s, None) for k0, k1, s in T.frames(fx, d, len(letters), seed, text)]
     else:  # la déformation change 15 fois / s : états regroupés tant que rien ne change
         frames = []
         total = max(1, int(math.ceil(d * T.FPS - 1e-6)))
         for k in range(0, total, T.WARP_STEP):
-            s, w = T.state(fx, k, d, len(letters), seed), T.warp(warp, k, seed)
+            s, w = T.state(fx, k, d, len(letters), seed, text), T.warp(warp, k, seed)
             if frames and frames[-1][2] == s and frames[-1][3] == w:
                 frames[-1][1] = min(total, k + T.WARP_STEP)
             else:
                 frames.append([k, min(total, k + T.WARP_STEP), s, w])
     box = _text_box(text, st, size, pos, fonts) if warp != "aucune" else None
     pad = st["outline"] * 2 + st["shadow"] + 6
+    fixed = any(f[2]["sx"] > 1 or f[2]["sy"] > 1 for f in frames)  # le texte grossit : coupures fixées d'avance
+    if fixed:
+        for j in _wrap_breaks(text, st, size, fonts):
+            letters[j] = r"\N"
     out = []
     for k0, k1, s, w in frames:
         t0, t1 = x["s"] + k0 / T.FPS, min(x["e"], x["s"] + k1 / T.FPS)
         if t1 - t0 < 0.005 or s["alpha"] <= 0:
             continue
-        if s["reveal"] >= 0:  # arcade : lettres pas encore tapées, invisibles (la ligne ne bouge pas)
-            body = "".join(letters[:s["reveal"]]) + r"{\alpha&HFF&}" + "".join(letters[s["reveal"]:])
+        if s["reveal"] >= 0:  # machine / mot à mot : lettres pas encore là invisibles (la ligne ne bouge pas)
+            f, p = s["reveal"], s["reveal"] + s["rr"]
+            part = ("{\\alpha" + _ass_alpha(s["ra"] * s["alpha"]) + "}" + "".join(letters[f:p])) if s["rr"] and p > f else ""
+            body = "".join(letters[:f]) + part + r"{\alpha&HFF&}" + "".join(letters[p:])
         else:
-            body = text
+            body = "".join(letters)
         px, py = x0 + s["dx"], y0 + s["dy"]
         span = f"{_ass_time(t0)},{_ass_time(t1)},Promo,,0,0,0,,"
         pieces = _warp_pieces(w, box, px, py, s["sy"], pad) if w else [(None, 0.0, 0.0, 1.0)]
 
         def ev(layer, ox, oy, extra, sx=s["sx"], sy=s["sy"], rot=True):
             for clip, dx, dy, ky in pieces:
-                tags = (rf"\an{an}\pos({px + ox + dx:.1f},{py + oy + dy:.1f})\fscx{sx * 100:.0f}\fscy{sy * ky * 100:.0f}"
+                tags = ((r"\q2" if fixed else "") + rf"\an{an}\pos({px + ox + dx:.1f},{py + oy + dy:.1f})\fscx{sx * 100:.0f}\fscy{sy * ky * 100:.0f}"
                         + (rf"\frz{-s['rot']:.2f}" if rot and s["rot"] else "") + (rf"\blur{s['blur']:.1f}" if rot and s["blur"] else "")
                         + (rf"\clip({clip[0]:.0f},{clip[1]:.0f},{clip[2]:.0f},{clip[3]:.0f})" if clip else ""))
                 out.append(f"Dialogue: {layer},{span}{{{tags}{extra}}}{body}")
@@ -1394,9 +1433,9 @@ def _fx_events(x, st, pos, size, fx, idx, warp="aucune", fonts=None):
             ev(0, 0, 0, f"\\bord{st['outline'] * 2}\\blur10\\shad0\\1c{c}\\3c{c}\\alpha{_ass_alpha(0.4 * s['glow'])}")
         if s["ga"]:  # lag : image fantôme
             ev(1, s["gx"], s["gy"], f"\\alpha{_ass_alpha(s['ga'] * s['alpha'])}", rot=False)
-        if s["split"]:  # glitch : copies rouge et cyan décalées
-            for dx, col in ((-s["split"], (255, 0, 60)), (s["split"], (0, 240, 255))):
-                ev(1, dx, 0, f"\\bord0\\shad0\\1c{_ass_col(col)}\\alpha{_ass_alpha(0.5 * s['alpha'])}", rot=False)
+        if s["split"]:  # glitch : léger dédoublement (couleurs adoucies) de part et d'autre
+            for dx, col in ((-s["split"], T.SPLIT[0]), (s["split"], T.SPLIT[1])):
+                ev(1, dx, 0, f"\\bord0\\shad0\\1c{_ass_col(col)}\\alpha{_ass_alpha(0.35 * s['alpha'])}", rot=False)
         ev(2, 0, 0, "" if s["alpha"] >= 1 else rf"\alpha{_ass_alpha(s['alpha'])}")
     return out
 
