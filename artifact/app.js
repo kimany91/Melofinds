@@ -6359,7 +6359,7 @@ function asrWords(chunks, lead, dur, real) {
   const out = [];
   for (const c of chunks || []) {
     // « ... », « ♪ », « [Musique] » : du bruit, pas des paroles (sinon des lignes vides s'affichent)
-    const w = String(c?.text || '').replace(/[♪♫♬*]/g, '').trim();
+    const w = lyricFrFix(String(c?.text || '').replace(/[♪♫♬*]/g, '')).trim();
     if (!/[\p{L}\p{N}]/u.test(w) || ASR_MUSIC.test(w)) continue;
     const ts = Array.isArray(c?.timestamp) ? c.timestamp : [];
     const a = ts[0] == null ? NaN : Number(ts[0]);
@@ -6503,7 +6503,7 @@ async function transcribeOnPhoneRun(blob, start, dur, { mode = 'court', text = '
   }
   // Whisper a écrit du texte sans le dater : ce texte est quand même placé sur ta voix
   const mine = Boolean(String(text || '').trim());
-  if (!words.length && /[\p{L}\p{N}]/u.test(raw) && !ASR_JUNK.test(raw) && !ASR_MUSIC.test(raw) && !mine) text = raw;
+  if (!words.length && /[\p{L}\p{N}]/u.test(raw) && !ASR_JUNK.test(raw) && !ASR_MUSIC.test(raw) && !mine) text = lyricFrFix(raw);
   try { window.__mfAsrLog = log; } catch { /* rien */ }
   words = cutLoops(words);
   words.forEach((w) => { if (!(w.e > w.s)) w.e = w.s + 0.25; w.s = Math.round(w.s * 100) / 100; w.e = Math.round(Math.min(dur, w.e) * 100) / 100; });

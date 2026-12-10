@@ -137,6 +137,21 @@ export function linesFromWords(words, mode = 'court', hold = 1.2, end = null) {
   return end != null ? trimFitLines(out, end) : out;
 }
 
+// Whisper écrit parfois « ä » (ou å, ã, ö) au lieu de « a » / « à » : « çä », « lä », « ä » tout seul.
+// Ces lettres n'existent pas en français : remises comme il faut. « à » en fin de mot seulement
+// pour « à », « là », « déjà », « voilà », « holà », « delà » (et « jusqu'à », « celle-là », « là-bas »).
+const LYR_GRAVE = /(?:^|[-'’])(?:|l|déj|dej|voil|hol|del)$/;
+export function lyricFrFix(text) {
+  return String(text ?? '').replace(/[äÄåÅãÃöÖ]/g, (c, i, all) => {
+    if (/[öÖ]/.test(c)) return c === 'ö' ? 'o' : 'O';
+    const up = c !== c.toLowerCase();
+    const head = all.slice(0, i).split(/[^\p{L}'’-]/u).pop().toLowerCase();
+    const end = !/\p{L}/u.test(all[i + 1] || '');
+    const grave = end && LYR_GRAVE.test(head);
+    return grave ? (up ? 'À' : 'à') : (up ? 'A' : 'a');
+  });
+}
+
 // ---------- paroles collées
 export const lyricKey = (w) => String(w || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 

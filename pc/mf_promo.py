@@ -403,6 +403,29 @@ def _fix_text(s):
     return s.encode("utf-8", "surrogateescape").decode("utf-8", "replace").replace("�", "")
 
 
+# Whisper écrit parfois « ä » (ou å, ã, ö) au lieu de « a » / « à » : « çä », « lä », « ä » tout seul.
+# Ces lettres n'existent pas en français : remises comme il faut (« à » en fin de mot seulement
+# pour « à », « là », « déjà », « voilà », « holà », « delà », « jusqu'à », « celle-là », « là-bas »).
+_FR_ODD = re.compile("[äÄåÅãÃöÖ]")
+_FR_GRAVE = re.compile(r"(?:^|[-'’])(?:|l|déj|dej|voil|hol|del)$")
+
+
+def fr_fix(text):
+    text = str(text or "")
+
+    def sub(m):
+        c, i = m.group(0), m.start()
+        if c in "öÖ":
+            return "o" if c == "ö" else "O"
+        head = re.split(r"[^\w'’-]|[\d_]", text[:i])[-1].lower()
+        nxt = text[i + 1:i + 2]
+        end = not (nxt.isalpha())
+        grave = end and _FR_GRAVE.search(head) is not None
+        up = c != c.lower()
+        return ("À" if up else "à") if grave else ("A" if up else "a")
+    return _FR_ODD.sub(sub, text)
+
+
 def words_from_json(data):
     """Sortie JSON complète de whisper.cpp → [{w, s, e}] (secondes). Les jetons qui commencent
     par une espace ouvrent un mot ; le moment vient de l'alignement DTW quand il existe."""
@@ -425,7 +448,7 @@ def words_from_json(data):
                 words[-1]["e"] = max(words[-1]["e"], e)
     out = []
     for w in words:
-        w["w"] = _fix_text(w["w"]).strip().strip('"“”«»„').strip()  # guillemets ajoutés par Whisper
+        w["w"] = fr_fix(_fix_text(w["w"])).strip().strip('"“”«»„').strip()  # guillemets ajoutés par Whisper
         if w["w"] and re.search(r"\w", w["w"]):
             out.append(w)
     for i in range(1, len(out)):  # dans l'ordre, toujours

@@ -1486,7 +1486,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 10/12/2026 à 22:22</p>
+    <p class="build-stamp">Version du 10/12/2026 à 22:55</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -4341,6 +4341,21 @@ function linesFromWords(words, mode = 'court', hold = 1.2, end = null) {
     return { t, s: lyrR2(s), e: lyrR2(Math.max(e, s + 0.3)), wo: g.map((x) => lyrR2(Math.max(0, x.s - s))) };  // moment de chaque mot (texte géant)
   });
   return end != null ? trimFitLines(out, end) : out;
+}
+
+// Whisper écrit parfois « ä » (ou å, ã, ö) au lieu de « a » / « à » : « çä », « lä », « ä » tout seul.
+// Ces lettres n'existent pas en français : remises comme il faut. « à » en fin de mot seulement
+// pour « à », « là », « déjà », « voilà », « holà », « delà » (et « jusqu'à », « celle-là », « là-bas »).
+const LYR_GRAVE = /(?:^|[-'’])(?:|l|déj|dej|voil|hol|del)$/;
+function lyricFrFix(text) {
+  return String(text ?? '').replace(/[äÄåÅãÃöÖ]/g, (c, i, all) => {
+    if (/[öÖ]/.test(c)) return c === 'ö' ? 'o' : 'O';
+    const up = c !== c.toLowerCase();
+    const head = all.slice(0, i).split(/[^\p{L}'’-]/u).pop().toLowerCase();
+    const end = !/\p{L}/u.test(all[i + 1] || '');
+    const grave = end && LYR_GRAVE.test(head);
+    return grave ? (up ? 'À' : 'à') : (up ? 'A' : 'a');
+  });
 }
 
 // ---------- paroles collées
@@ -14074,7 +14089,7 @@ function asrWords(chunks, lead, dur, real) {
   const out = [];
   for (const c of chunks || []) {
     // « ... », « ♪ », « [Musique] » : du bruit, pas des paroles (sinon des lignes vides s'affichent)
-    const w = String(c?.text || '').replace(/[♪♫♬*]/g, '').trim();
+    const w = lyricFrFix(String(c?.text || '').replace(/[♪♫♬*]/g, '')).trim();
     if (!/[\p{L}\p{N}]/u.test(w) || ASR_MUSIC.test(w)) continue;
     const ts = Array.isArray(c?.timestamp) ? c.timestamp : [];
     const a = ts[0] == null ? NaN : Number(ts[0]);
@@ -14218,7 +14233,7 @@ async function transcribeOnPhoneRun(blob, start, dur, { mode = 'court', text = '
   }
   // Whisper a écrit du texte sans le dater : ce texte est quand même placé sur ta voix
   const mine = Boolean(String(text || '').trim());
-  if (!words.length && /[\p{L}\p{N}]/u.test(raw) && !ASR_JUNK.test(raw) && !ASR_MUSIC.test(raw) && !mine) text = raw;
+  if (!words.length && /[\p{L}\p{N}]/u.test(raw) && !ASR_JUNK.test(raw) && !ASR_MUSIC.test(raw) && !mine) text = lyricFrFix(raw);
   try { window.__mfAsrLog = log; } catch { /* rien */ }
   words = cutLoops(words);
   words.forEach((w) => { if (!(w.e > w.s)) w.e = w.s + 0.25; w.s = Math.round(w.s * 100) / 100; w.e = Math.round(Math.min(dur, w.e) * 100) / 100; });

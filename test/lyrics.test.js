@@ -176,3 +176,13 @@ test('fin de l\'extrait : pas de ligne qui flashe au cut, la ligne d\'avant rest
   assert.equal(loin[loin.length - 1].t, 'mais demain ils sauront');
   assert.equal(loin[loin.length - 1].e, 4.2);
 });
+
+test('Whisper : « ä » remis en « a » ou « à » (lettres qui n’existent pas en français)', async () => {
+  const { lyricFrFix } = await import('../src/core/lyrics.js');
+  const cases = {
+    'çä': 'ça', 'ä': 'à', 'Ä': 'À', 'lä': 'là', 'déjä': 'déjà', 'voilä': 'voilà', "jusqu'ä": "jusqu'à", 'celle-lä': 'celle-là',
+    'lä-bas': 'là-bas', 'mä': 'ma', 'pärle': 'parle', 'BÄTARD': 'BATARD', 'gäng': 'gang', 'pö': 'po', 'Je vais ä Paris, pärce que': 'Je vais à Paris, parce que',
+    'il a déjà': 'il a déjà', 'Noël naïf été': 'Noël naïf été', 'corazón': 'corazón',
+  };
+  for (const [a, b] of Object.entries(cases)) assert.equal(lyricFrFix(a), b, a);
+});

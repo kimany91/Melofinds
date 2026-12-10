@@ -3858,3 +3858,14 @@ class EcouteSansPub(unittest.TestCase):
                 mock.patch.object(mpc, "run_tool", lambda a, t: subprocess.CompletedProcess(a, 1, b"", b"ERROR: Sign in")):
             with self.assertRaises(self.PM.PromoError):
                 self.PM.yt_audio_url("dQw4w9WgXcQ")
+
+
+class WhisperAccents(unittest.TestCase):
+    def test_a_trema(self):
+        import mf_promo as PM
+        cases = {"çä": "ça", "ä": "à", "lä": "là", "déjä": "déjà", "jusqu'ä": "jusqu'à", "lä-bas": "là-bas",
+                 "mä": "ma", "BÄTARD": "BATARD", "Je vais ä Paris, pärce que": "Je vais à Paris, parce que", "Noël naïf": "Noël naïf"}
+        for a, b in cases.items():
+            self.assertEqual(PM.fr_fix(a), b, a)
+        data = {"transcription": [{"text": " çä", "tokens": [{"text": " ç", "offsets": {"from": 0, "to": 200}}, {"text": "ä", "offsets": {"from": 200, "to": 400}}]}]}
+        self.assertEqual([w["w"] for w in PM.words_from_json(data)], ["ça"])
