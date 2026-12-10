@@ -114,8 +114,12 @@ export function fxState(fx, k, d, n, seed, text = '') {
 // Déformations : le texte lui-même est découpé et déformé (pas un filtre posé dessus). Même calcul que
 // Melofinds PC (mf_textfx.warp) : bandes horizontales qui glissent (rows : [u0, u1, dx]) ou colonnes
 // étirées en hauteur (cols : [u0, u1, ky], autour du point d'accroche du texte). u = position dans le bloc de texte (0 → 1). Change 15 fois / s.
-export const PROMO_WARPS = { aucune: 'Aucune', tranches: 'Tranches', onde: 'Onde', pics: 'Pics', vague: 'Vague' };
+export const PROMO_WARPS = { aucune: 'Aucune', coupure: 'Coupure', signal: 'No signal', encre: 'Encre', epines: 'Épines', biais: 'Biais',
+  etire: 'Étiré', tranches: 'Tranches', onde: 'Onde', pics: 'Pics', vague: 'Vague' };
 export const WARP_STEP = 2;
+// pin « drip » / « spike » : texte intact, seul le bas des lettres coule (sous WARP_DRIP de la zone) ou seul leur haut
+// jaillit (au-dessus de WARP_SPIKE) — l'autre ligne ne bouge pas
+export const WARP_DRIP = 0.6, WARP_SPIKE = 0.4;
 const warpCuts = (n) => Array.from({ length: n + 1 }, (_, i) => i / n);
 const warpQ = (x) => Math.round(x * 50) / 50;
 
@@ -141,9 +145,70 @@ export function fxWarp(kind, k, seed) {
     const c = warpCuts(20);
     return { rows: c.slice(0, -1).map((a, i) => [fxR(a), fxR(c[i + 1]), fxR(16 * Math.sin(2 * Math.PI * (1.3 * ((a + c[i + 1]) / 2) - 1.4 * t)))]) };
   }
+  const q = j % 12, w = Math.floor(j / 12);  // après l'apparition : une petite secousse possible toutes les 0,8 s
+  const kick = j >= 12 && q < 3 && fxRnd(seed, 3100 + w) < 0.5;
+  const sign = fxRnd(seed, 3300 + w) < 0.5 ? 1 : -1;
+  if (kind === 'coupure') {  // coupé net en deux : les deux moitiés glissent en sens contraire, puis se recollent
+    let cut = 0.42 + 0.16 * fxRnd(seed, 3);
+    let off = 44 * (1 - fxOut3(Math.min(1, t / 0.35)));
+    if (kick) { cut = 0.3 + 0.4 * fxRnd(seed, 3200 + w); off = [22, -10, 4][q] * sign; }
+    if (Math.abs(off) < 0.5) return null;
+    return { rows: [[0, fxR(cut), fxR(-off)], [fxR(cut), 1, fxR(off)]] };
+  }
+  if (kind === 'biais') {  // le texte arrive penché (cisaillé) et se redresse ; petits coups de biais ensuite
+    let sh = 60 * (1 - fxOut3(Math.min(1, t / 0.3)));
+    if (kick) sh = [26, -12, 5][q] * sign;
+    if (Math.abs(sh) < 0.5) return null;
+    const c = warpCuts(16);
+    return { rows: c.slice(0, -1).map((a, i) => [fxR(a), fxR(c[i + 1]), fxR(sh * (0.5 - (a + c[i + 1]) / 2))]) };
+  }
+  if (kind === 'etire') {  // le texte arrive étiré en hauteur et se tasse d'un coup ; petits rebonds ensuite
+    let ky = 1 + 0.45 * (1 - fxOut3(Math.min(1, t / 0.3)));
+    if (kick) ky = [1.25, 1.1, 1.03][q];
+    ky = warpQ(ky);
+    if (ky === 1) return null;
+    return { cols: [[0, 1, fxR(ky)]], pin: 'mid' };
+  }
+  if (kind === 'signal') {  // « no signal » : lignes de balayage, bandes qui décrochent et lignes qui sautent, par salves
+    const n = 24;
+    const c = warpCuts(n);
+    const dx = Array(n).fill(0);
+    const a = Array.from({ length: n }, (_, i) => (i % 2 === 0 ? 1 : 0.72));
+    if (j < 4) {  // l'image s'accroche à l'apparition
+      for (let i = 0; i < n; i++) {
+        if (fxRnd(seed, 5000 + j * 32 + i) < 0.55) dx[i] = (fxRnd(seed, 5100 + j * 32 + i) - 0.5) * 90 * (1 - j / 4);
+        if (fxRnd(seed, 5200 + j * 32 + i) < 0.15) a[i] = 0.25;
+      }
+    } else {
+      const b = Math.floor(j / 9);
+      if (j % 9 < 2 && fxRnd(seed, 5300 + b) < 0.45) {
+        const i0 = Math.floor(fxRnd(seed, 5400 + b) * (n - 4));
+        const len = 2 + Math.floor(fxRnd(seed, 5500 + b) * 4);
+        for (let i = i0; i < i0 + len; i++) dx[i] = (fxRnd(seed, 5600 + b) < 0.5 ? 1 : -1) * (12 + 28 * fxRnd(seed, 5700 + b * 8 + (i % 8)));
+        a[Math.floor(fxRnd(seed, 5800 + b) * n)] = 0.15;
+      }
+    }
+    return { rows: c.slice(0, -1).map((u, i) => [fxR(u), fxR(c[i + 1]), fxR(dx[i]), fxR(a[i])]) };
+  }
   const n = 48;
   const c = warpCuts(n);
   const mids = c.slice(0, -1).map((a, i) => (a + c[i + 1]) / 2);
+  const colsOf = (spikes, cap, pin) => ({ cols: mids.map((u, i) => [fxR(c[i]), fxR(c[i + 1]), fxR(warpQ(Math.min(cap, 1 + spikes.reduce((s, [p, h, wd]) => s + h * Math.exp(-Math.abs(u - p) / wd), 0))))]), pin });
+  if (kind === 'encre') {  // l'encre coule : quelques lettres s'allongent vers le bas, lentement, puis restent
+    const drips = [];
+    for (let i = 0; i < 5 + Math.floor(fxRnd(seed, 40) * 3); i++) {
+      const g = fxOut3(Math.max(0, Math.min(1, (t - 0.6 * fxRnd(seed, 60 + i)) / 1.0)));
+      drips.push([fxRnd(seed, 50 + i), (0.5 + 0.9 * fxRnd(seed, 70 + i)) * g, 0.006 + 0.006 * fxRnd(seed, 80 + i)]);
+    }
+    return colsOf(drips, 2.4, 'drip');
+  }
+  if (kind === 'epines') {  // des épines fines jaillissent du haut des lettres, par salves, et retombent
+    const b = Math.floor(j / 6);
+    const fall = (1 - (j % 6) / 6) ** 2;
+    const spikes = [];
+    for (let i = 0; i < 4 + Math.floor(fxRnd(seed, 1200 + b) * 3); i++) spikes.push([fxRnd(seed, 1300 + b * 8 + i), (0.6 + 0.9 * fxRnd(seed, 1400 + b * 8 + i)) * fall * (b === 0 ? 1.3 : 1), 0.006 + 0.006 * fxRnd(seed, 1500 + b * 8 + i)]);
+    return colsOf(spikes, 2.6, 'spike');
+  }
   if (kind === 'pics') {  // les lettres s'étirent en pics qui jaillissent et filent le long de la ligne
     const p = (0.1 + 0.8 * fxRnd(seed, 1) + t * 0.75) % 1;
     const spikes = [[p, 1.2, 0.022]];

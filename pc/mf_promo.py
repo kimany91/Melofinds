@@ -1350,33 +1350,47 @@ def _wrap_breaks(text, st, size, fonts=None):
 
 
 def _warp_cuts(w, x0, x1, y0, y1):
-    """Morceaux d'un texte déformé dans la zone (x0, x1, y0, y1) : [(clip, dx, ky)] — clip en px écran,
-    dx : glissement de la tranche, ky : étirement en hauteur de la colonne. Le premier et le dernier
+    """Morceaux d'un texte déformé dans la zone (x0, x1, y0, y1) : [(clip, dx, ky, cy, a)] — clip en px écran,
+    dx : glissement de la tranche, ky : étirement en hauteur de la colonne autour de y = cy (None : le point
+    d'accroche du texte), a : opacité de la tranche. Le premier et le dernier
     morceau vont jusqu'au bord de l'écran (rien du texte ne peut disparaître)."""
+    import mf_textfx as T
     key = "rows" if "rows" in w else "cols"
+    over = w.get("pin") in ("drip", "spike")  # texte intact + coulures (sous cy) / épines (au-dessus de cy)
+    cy = y0 + (T.DRIP_V if w.get("pin") == "drip" else T.SPIKE_V) * (y1 - y0) if over else None
     parts = []
-    for u0, u1, v in w[key]:  # morceaux voisins identiques : un seul
-        if parts and parts[-1][2] == v:
+    for u0, u1, v, *al in w[key]:  # morceaux voisins identiques : un seul
+        al = al[0] if al else 1.0
+        if parts and parts[-1][2] == v and parts[-1][3] == al:
             parts[-1][1] = u1
         else:
-            parts.append([u0, u1, v])
+            parts.append([u0, u1, v, al])
     out = []
-    for i, (u0, u1, v) in enumerate(parts):
+    if over:
+        out.append((None, 0.0, 1.0, None, 1.0))
+        for u0, u1, v, _al in parts:
+            if v != 1:
+                a, b = x0 + u0 * (x1 - x0), x0 + u1 * (x1 - x0)
+                out.append(((a, cy, b, H) if w["pin"] == "drip" else (a, 0, b, cy), 0.0, v, cy, 1.0))
+        return out
+    for i, (u0, u1, v, al) in enumerate(parts):
         if key == "rows":
             a = 0 if i == 0 else y0 + u0 * (y1 - y0)
             b = H if i == len(parts) - 1 else y0 + u1 * (y1 - y0)
-            out.append(((0, a, W, b), v, 1.0))
+            out.append(((0, a, W, b), v, 1.0, None, al))
         else:
             a = 0 if i == 0 else x0 + u0 * (x1 - x0)
             b = W if i == len(parts) - 1 else x0 + u1 * (x1 - x0)
-            out.append(((a, 0, b, H), 0.0, v))
+            out.append(((a, 0, b, H), 0.0, v, cy, 1.0))
     return out
 
 
 def _warp_pieces(w, box, px, py, sy, pad):
-    """Morceaux d'une ligne classique déformée : [(clip, dx, dy, ky)] (étirée autour de son point d'accroche)."""
+    """Morceaux d'une ligne classique déformée : [(clip, dx, dy, ky, a)] (étirée autour de son point d'accroche,
+    ou du haut / du bas du texte : dy recale l'étirement fait autour de l'accroche)."""
     left, right, top, bottom = box
-    return [(c, dx, 0.0, ky) for c, dx, ky in _warp_cuts(w, left - pad, right + pad, py + (top - pad) * sy, py + (bottom + pad) * sy)]
+    return [(c, dx, 0.0 if cy is None else (cy - py) * (1 - ky), ky, a)
+            for c, dx, ky, cy, a in _warp_cuts(w, left - pad, right + pad, py + (top - pad) * sy, py + (bottom + pad) * sy)]
 
 
 def _fx_events(x, st, pos, size, fx, idx, warp="aucune", fonts=None):
@@ -1420,23 +1434,25 @@ def _fx_events(x, st, pos, size, fx, idx, warp="aucune", fonts=None):
             body = "".join(letters)
         px, py = x0 + s["dx"], y0 + s["dy"]
         span = f"{_ass_time(t0)},{_ass_time(t1)},Promo,,0,0,0,,"
-        pieces = _warp_pieces(w, box, px, py, s["sy"], pad) if w else [(None, 0.0, 0.0, 1.0)]
+        pieces = _warp_pieces(w, box, px, py, s["sy"], pad) if w else [(None, 0.0, 0.0, 1.0, 1.0)]
 
-        def ev(layer, ox, oy, extra, sx=s["sx"], sy=s["sy"], rot=True):
-            for clip, dx, dy, ky in pieces:
+        def ev(layer, ox, oy, extra, la, sx=s["sx"], sy=s["sy"], rot=True):
+            """la : opacité de la couche (multipliée par celle de la tranche : no signal)."""
+            for clip, dx, dy, ky, pa in pieces:
+                al = la * pa
                 tags = ((r"\q2" if fixed else "") + rf"\an{an}\pos({px + ox + dx:.1f},{py + oy + dy:.1f})\fscx{sx * 100:.0f}\fscy{sy * ky * 100:.0f}"
                         + (rf"\frz{-s['rot']:.2f}" if rot and s["rot"] else "") + (rf"\blur{s['blur']:.1f}" if rot and s["blur"] else "")
                         + (rf"\clip({clip[0]:.0f},{clip[1]:.0f},{clip[2]:.0f},{clip[3]:.0f})" if clip else ""))
-                out.append(f"Dialogue: {layer},{span}{{{tags}{extra}}}{body}")
+                out.append(f"Dialogue: {layer},{span}{{{tags}{extra}{'' if al >= 1 else chr(92) + 'alpha' + _ass_alpha(al)}}}{body}")
         if s["glow"]:  # néon : lueur douce sous le texte
             c = _ass_col(T.NEON)
-            ev(0, 0, 0, f"\\bord{st['outline'] * 2}\\blur10\\shad0\\1c{c}\\3c{c}\\alpha{_ass_alpha(0.4 * s['glow'])}")
+            ev(0, 0, 0, f"\\bord{st['outline'] * 2}\\blur10\\shad0\\1c{c}\\3c{c}", 0.4 * s["glow"])
         if s["ga"]:  # lag : image fantôme
-            ev(1, s["gx"], s["gy"], f"\\alpha{_ass_alpha(s['ga'] * s['alpha'])}", rot=False)
+            ev(1, s["gx"], s["gy"], "", s["ga"] * s["alpha"], rot=False)
         if s["split"]:  # glitch : léger dédoublement (couleurs adoucies) de part et d'autre
             for dx, col in ((-s["split"], T.SPLIT[0]), (s["split"], T.SPLIT[1])):
-                ev(1, dx, 0, f"\\bord0\\shad0\\1c{_ass_col(col)}\\alpha{_ass_alpha(0.35 * s['alpha'])}", rot=False)
-        ev(2, 0, 0, "" if s["alpha"] >= 1 else rf"\alpha{_ass_alpha(s['alpha'])}")
+                ev(1, dx, 0, f"\\bord0\\shad0\\1c{_ass_col(col)}", 0.35 * s["alpha"], rot=False)
+        ev(2, 0, 0, "", s["alpha"])
     return out
 
 
@@ -1523,7 +1539,7 @@ def _kin_events(lines, st, pos, scale, kin, feats, fonts, warp="aucune", fx="auc
             else:
                 text = "".join(letters)
             span = f"{_ass_time(t0)},{_ass_time(t1)},Promo,,0,0,0,,"
-            pieces = [(None, 0.0, 1.0)]
+            pieces = [(None, 0.0, 1.0, None, 1.0)]
             ay = y
             if stt:
                 w, (x0, x1, y0, y1), ay = stt
@@ -1533,8 +1549,10 @@ def _kin_events(lines, st, pos, scale, kin, feats, fonts, warp="aucune", fx="auc
                 extra += rf"\blur{f['blur'] * z:.1f}"
             if f and f["rot"]:
                 extra += rf"\frz{-f['rot']:.2f}"
-            for clip, dx, ky in pieces:
-                yy = ay + (y - ay) * ky  # colonne étirée autour du milieu des mots affichés
+            for clip, dx, ky, cy, pa in pieces:
+                c0 = ay if cy is None else cy  # colonne étirée autour du milieu des mots affichés (ou du haut / du bas)
+                yy = c0 + (y - c0) * ky
+                Ap = A * pa  # tranche à demi effacée (no signal)
                 sx, sy = p["sc"] * fsx, p["sc"] * fsy * ky
                 sc = f"\\fscx{sx * 100:.0f}\\fscy{sy * 100:.0f}" if sx != 1 or sy != 1 else ""
                 cl = rf"\clip({clip[0]:.0f},{clip[1]:.0f},{clip[2]:.0f},{clip[3]:.0f})" if clip else ""
@@ -1542,14 +1560,14 @@ def _kin_events(lines, st, pos, scale, kin, feats, fonts, warp="aucune", fx="auc
                 if f and f["glow"]:  # lueur douce
                     c = _ass_col(T.NEON)
                     out.append(f"Dialogue: 0,{span}{{{at(0)}\\bord{max(4.0, p['em'] * 0.05):.1f}\\blur{p['em'] * 0.06:.1f}\\shad0"
-                               f"\\1c{c}\\3c{c}\\alpha{_ass_alpha(0.4 * f['glow'] * A)}}}{text}")
+                               f"\\1c{c}\\3c{c}\\alpha{_ass_alpha(0.4 * f['glow'] * Ap)}}}{text}")
                 if p["split"]:
                     out.append(f"Dialogue: 1,{span}{{{at(p['split'])}\\bord0\\shad0"
-                               f"\\1c{_ass_col(p['alt'])}\\alpha{_ass_alpha(0.55 * A)}}}{text}")
+                               f"\\1c{_ass_col(p['alt'])}\\alpha{_ass_alpha(0.55 * Ap)}}}{text}")
                 if f and f["split"]:  # glitch : léger dédoublement
                     for ox, col in ((-f["split"] * z, T.SPLIT[0]), (f["split"] * z, T.SPLIT[1])):
-                        out.append(f"Dialogue: 1,{span}{{{at(ox)}\\bord0\\shad0\\1c{_ass_col(col)}\\alpha{_ass_alpha(0.35 * A)}}}{text}")
-                al = "\\3a&H80&" if A >= 1 else f"\\1a{_ass_alpha(A)}\\3a{_ass_alpha(0.5 * A)}"
+                        out.append(f"Dialogue: 1,{span}{{{at(ox)}\\bord0\\shad0\\1c{_ass_col(col)}\\alpha{_ass_alpha(0.35 * Ap)}}}{text}")
+                al = "\\3a&H80&" if Ap >= 1 else f"\\1a{_ass_alpha(Ap)}\\3a{_ass_alpha(0.5 * Ap)}"
                 out.append(f"Dialogue: 2,{span}{{{at(0)}\\bord{bord:.1f}\\shad0"
                            f"\\1c{_ass_col(p['col'])}\\3c{_ass_col(other)}{al}}}{text}")
     return out

@@ -6638,21 +6638,40 @@ function promoWarpCanvas(W, H) {
   o.clearRect(0, 0, W, H);
   return o;
 }
-// recolle src (texte dessiné à part) dans g : tranches qui glissent (rows) ou colonnes étirées autour de y = ay (cols),
-// découpées dans la zone x0..x1 / y0..y1 ; le premier et le dernier morceau vont jusqu'au bord (comme la vidéo du PC)
+// recolle src (texte dessiné à part) dans g : tranches qui glissent (rows, à l'opacité a si donnée) ou colonnes étirées
+// (cols) autour de y = ay (pin « mid »), ou coulures / épines sur le texte intact (« drip » / « spike ») ; découpées dans la zone
+// x0..x1 / y0..y1 ; le premier et le dernier morceau vont jusqu'au bord (comme la vidéo du PC)
 function promoWarpBlit(g, W, H, src, warp, x0, x1, y0, y1, ay) {
-  const merge = (list, k) => list.reduce((acc, p) => { const last = acc[acc.length - 1]; if (last && last[2] === p[2]) last[1] = p[1]; else acc.push([...p]); return acc; }, []).map((p, i, a) => [i === 0 ? 0 : null, i === a.length - 1 ? k : null, ...p]);
+  const same = (p, q) => p[2] === q[2] && (p[3] ?? 1) === (q[3] ?? 1);
+  const merge = (list, k) => list.reduce((acc, p) => { const last = acc[acc.length - 1]; if (last && same(last, p)) last[1] = p[1]; else acc.push([...p]); return acc; }, []).map((p, i, a) => [i === 0 ? 0 : null, i === a.length - 1 ? k : null, ...p]);
   if (warp.rows) {
-    for (const [lo, hi, u0, u1, dx] of merge(warp.rows, H)) {
+    const a0 = g.globalAlpha;
+    for (const [lo, hi, u0, u1, dx, al] of merge(warp.rows, H)) {
       const a = Math.max(0, lo ?? y0 + u0 * (y1 - y0));
       const b = Math.min(H, hi ?? y0 + u1 * (y1 - y0));
+      g.globalAlpha = a0 * (al ?? 1);
       if (b > a) g.drawImage(src, 0, a, W, b - a, dx, a, W, b - a);
     }
+    g.globalAlpha = a0;
+  } else if (warp.cols && (warp.pin === 'drip' || warp.pin === 'spike')) {
+    // texte intact, puis les colonnes étirées : seulement sous cy (l'encre coule) ou au-dessus (les épines jaillissent)
+    g.drawImage(src, 0, 0);
+    const down = warp.pin === 'drip';
+    const cy = y0 + (down ? WARP_DRIP : WARP_SPIKE) * (y1 - y0);
+    for (const [, , u0, u1, ky] of merge(warp.cols, W)) {
+      if (ky === 1) continue;
+      const a = Math.max(0, x0 + u0 * (x1 - x0));
+      const b = Math.min(W, x0 + u1 * (x1 - x0));
+      if (b <= a) continue;
+      if (down) g.drawImage(src, a, cy, b - a, H - cy, a, cy, b - a, (H - cy) * ky);
+      else g.drawImage(src, a, 0, b - a, cy, a, cy * (1 - ky), b - a, cy * ky);
+    }
   } else if (warp.cols) {
+    const cy = ay;
     for (const [lo, hi, u0, u1, ky] of merge(warp.cols, W)) {
       const a = Math.max(0, lo ?? x0 + u0 * (x1 - x0));
       const b = Math.min(W, hi ?? x0 + u1 * (x1 - x0));
-      if (b > a) g.drawImage(src, a, 0, b - a, H, a, ay * (1 - ky), b - a, H * ky);  // étirée autour de ay
+      if (b > a) g.drawImage(src, a, 0, b - a, H, a, cy * (1 - ky), b - a, H * ky);  // étirée autour de cy
     }
   }
 }
@@ -6818,7 +6837,10 @@ if (!PROMO_FX[promo.fx]) promo.fx = 'pop';
 if (!PROMO_WARPS[promo.warp]) promo.warp = 'aucune';
 if (!PROMO_STYLES[promo.style]) promo.style = 'impact';
 const PROMO_WARP_HINT = { tranches: 'Le texte se déchire en tranches qui glissent, par salves', onde: 'Le texte ondule comme sur l’eau',
-  pics: 'Les lettres s’étirent en pics qui jaillissent', vague: 'Les lettres grandissent et rétrécissent en vague' };
+  pics: 'Les lettres s’étirent en pics qui jaillissent', vague: 'Les lettres grandissent et rétrécissent en vague',
+  coupure: 'Coupé net en deux : les moitiés glissent puis se recollent', signal: 'Lignes de balayage, bandes qui décrochent comme un écran sans signal',
+  encre: 'L’encre coule : quelques lettres s’allongent vers le bas', epines: 'Des épines fines jaillissent du haut des lettres',
+  biais: 'Arrive penché et se redresse d’un coup', etire: 'Arrive étiré en hauteur et se tasse d’un coup' };
 // déformation du texte (tranches, onde, pics, vague) de la ligne i, t s après son début
 function promoWarpAt(warp, lines, i, t) {
   if (!warp || warp === 'aucune' || i < 0 || !lines[i]) return null;

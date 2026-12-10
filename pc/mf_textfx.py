@@ -156,7 +156,8 @@ def frames(fx, d, n, seed, text=""):
 # Le bloc de texte est coupé en bandes horizontales (« rows » : chaque bande glisse de dx px) ou en
 # colonnes (« cols » : chaque colonne est étirée en hauteur de ky, autour du point d'accroche du texte). u = position dans le bloc (0 → 1) : chaque appareil
 # place les bandes sur son propre bloc. Change 15 fois / s ; mêmes « hasards » partout.
-WARPS = {"aucune": "Aucune", "tranches": "Tranches", "onde": "Onde", "pics": "Pics", "vague": "Vague"}
+WARPS = {"aucune": "Aucune", "coupure": "Coupure", "signal": "No signal", "encre": "Encre", "epines": "Épines", "biais": "Biais",
+         "etire": "Étiré", "tranches": "Tranches", "onde": "Onde", "pics": "Pics", "vague": "Vague"}
 WARP_STEP = 2  # images
 
 
@@ -164,9 +165,19 @@ def _cuts(n):
     return [i / n for i in range(n + 1)]
 
 
+DRIP_V, SPIKE_V = 0.6, 0.4  # où commence la coulure / l'épine, dans la hauteur de la zone du texte
+
+
+def _q50(x):
+    return math.floor(x * 50 + 0.5) / 50  # arrondi au 1/50 identique en JS (Math.round)
+
+
 def warp(kind, k, seed):
     """Déformation de l'image k (0 = apparition) : None (texte intact) ou
-    {"rows": [[u0, u1, dx]]} ou {"cols": [[u0, u1, ky]], "pin": "mid" | "top"}."""
+    {"rows": [[u0, u1, dx]]} (ou [u0, u1, dx, a] : bande à l'opacité a) ou
+    {"cols": [[u0, u1, ky]], "pin": "mid"} (colonnes étirées autour du milieu du texte) ou
+    {"cols": …, "pin": "drip" | "spike"} : texte intact, seul le bas des lettres coule vers le bas (sous DRIP_V
+    de la zone) ou seul leur haut jaillit vers le haut (au-dessus de SPIKE_V) — l'autre ligne ne bouge pas."""
     if kind not in WARPS or kind == "aucune":
         return None
     j = k // WARP_STEP
@@ -191,9 +202,67 @@ def warp(kind, k, seed):
         n = 20
         c = _cuts(n)
         return {"rows": [[_r(c[i]), _r(c[i + 1]), _r(16 * math.sin(2 * math.pi * (1.3 * (c[i] + c[i + 1]) / 2 - 1.4 * t)))] for i in range(n)]}
+    q, w = j % 12, j // 12  # après l'apparition : une petite secousse possible toutes les 0,8 s
+    kick = j >= 12 and q < 3 and rnd(seed, 3100 + w) < 0.5
+    sign = 1 if rnd(seed, 3300 + w) < 0.5 else -1
+    if kind == "coupure":  # coupé net en deux : les deux moitiés glissent en sens contraire, puis se recollent
+        cut, off = 0.42 + 0.16 * rnd(seed, 3), 44 * (1 - _out3(min(1.0, t / 0.35)))
+        if kick:
+            cut, off = 0.3 + 0.4 * rnd(seed, 3200 + w), (22, -10, 4)[q] * sign
+        if abs(off) < 0.5:
+            return None
+        return {"rows": [[0.0, _r(cut), _r(-off)], [_r(cut), 1.0, _r(off)]]}
+    if kind == "biais":  # le texte arrive penché (cisaillé) et se redresse ; petits coups de biais ensuite
+        sh = 60 * (1 - _out3(min(1.0, t / 0.3)))
+        if kick:
+            sh = (26, -12, 5)[q] * sign
+        if abs(sh) < 0.5:
+            return None
+        c = _cuts(16)
+        return {"rows": [[_r(c[i]), _r(c[i + 1]), _r(sh * (0.5 - (c[i] + c[i + 1]) / 2))] for i in range(16)]}
+    if kind == "etire":  # le texte arrive étiré en hauteur et se tasse d'un coup ; petits rebonds ensuite
+        ky = 1 + 0.45 * (1 - _out3(min(1.0, t / 0.3)))
+        if kick:
+            ky = (1.25, 1.1, 1.03)[q]
+        ky = _q50(ky)
+        if ky == 1:
+            return None
+        return {"cols": [[0.0, 1.0, _r(ky)]], "pin": "mid"}
+    if kind == "signal":  # « no signal » : lignes de balayage, bandes qui décrochent et lignes qui sautent, par salves
+        n = 24
+        c = _cuts(n)
+        dx, a = [0.0] * n, [1.0 if i % 2 == 0 else 0.72 for i in range(n)]
+        if j < 4:  # l'image s'accroche à l'apparition
+            for i in range(n):
+                if rnd(seed, 5000 + j * 32 + i) < 0.55:
+                    dx[i] = (rnd(seed, 5100 + j * 32 + i) - 0.5) * 90 * (1 - j / 4)
+                if rnd(seed, 5200 + j * 32 + i) < 0.15:
+                    a[i] = 0.25
+        else:
+            b = j // 9
+            if j % 9 < 2 and rnd(seed, 5300 + b) < 0.45:
+                i0 = int(rnd(seed, 5400 + b) * (n - 4))
+                for i in range(i0, i0 + 2 + int(rnd(seed, 5500 + b) * 4)):
+                    dx[i] = (1 if rnd(seed, 5600 + b) < 0.5 else -1) * (12 + 28 * rnd(seed, 5700 + b * 8 + i % 8))
+                a[int(rnd(seed, 5800 + b) * n)] = 0.15
+        return {"rows": [[_r(c[i]), _r(c[i + 1]), _r(dx[i]), _r(a[i])] for i in range(n)]}
     n = 48
     c = _cuts(n)
     mids = [(c[i] + c[i + 1]) / 2 for i in range(n)]
+    if kind == "encre":  # l'encre coule : quelques lettres s'allongent vers le bas, lentement, puis restent
+        drips = []
+        for i in range(5 + int(rnd(seed, 40) * 3)):
+            g = _out3(max(0.0, min(1.0, (t - 0.6 * rnd(seed, 60 + i)) / 1.0)))
+            drips.append((rnd(seed, 50 + i), (0.5 + 0.9 * rnd(seed, 70 + i)) * g, 0.006 + 0.006 * rnd(seed, 80 + i)))
+        ky = [min(2.4, 1 + sum(h * math.exp(-abs(u - p) / wd) for p, h, wd in drips)) for u in mids]
+        return {"cols": [[_r(c[i]), _r(c[i + 1]), _r(_q50(ky[i]))] for i in range(n)], "pin": "drip"}
+    if kind == "epines":  # des épines fines jaillissent du haut des lettres, par salves, et retombent
+        b, q6 = j // 6, j % 6
+        fall = (1 - q6 / 6) ** 2
+        spikes = [(rnd(seed, 1300 + b * 8 + i), (0.6 + 0.9 * rnd(seed, 1400 + b * 8 + i)) * fall * (1.3 if b == 0 else 1), 0.006 + 0.006 * rnd(seed, 1500 + b * 8 + i))
+                  for i in range(4 + int(rnd(seed, 1200 + b) * 3))]
+        ky = [min(2.6, 1 + sum(h * math.exp(-abs(u - p) / wd) for p, h, wd in spikes)) for u in mids]
+        return {"cols": [[_r(c[i]), _r(c[i + 1]), _r(_q50(ky[i]))] for i in range(n)], "pin": "spike"}
     if kind == "pics":  # les lettres s'étirent en pics qui jaillissent et filent le long de la ligne
         p = (0.1 + 0.8 * rnd(seed, 1) + t * 0.75) % 1.0
         spikes = [(p, 1.2, 0.022)]

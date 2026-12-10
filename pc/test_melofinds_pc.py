@@ -3338,7 +3338,13 @@ class TexteGeant(unittest.TestCase):
         L = [{"t": "Je roule la nuit", "s": 0, "e": 2}]
         plain = PM.make_ass(L, style="impact", fx="aucune")
         self.assertNotIn("\\clip", plain)
-        for w in ("tranches", "onde", "pics", "vague"):
+        sig = PM.make_ass(L, style="impact", fx="aucune", warp="signal")
+        self.assertIn("\\alpha&H", sig)  # no signal : lignes de balayage à demi effacées
+        enc = [x for x in PM.make_ass(L, style="impact", fx="aucune", warp="encre").splitlines() if "\\fscy1" in x and "\\fscy100" not in x]
+        self.assertTrue(enc)  # l'encre coule (colonnes étirées vers le bas)
+        geant = PM.make_ass(L, style="impact", fx="aucune", warp="signal", kin={"layout": "empile"})
+        self.assertIn("\\1a&H", geant)  # aussi sur le texte géant
+        for w in ("tranches", "onde", "pics", "vague", "coupure", "signal", "encre", "epines", "biais", "etire"):
             a = PM.make_ass(L, style="impact", fx="pop", warp=w)
             self.assertIn("\\clip(", a, w)  # le texte est découpé en morceaux
             ev = [x for x in a.splitlines() if x.startswith("Dialogue")]

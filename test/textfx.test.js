@@ -87,3 +87,30 @@ test('déformations : le texte est vraiment découpé (tranches qui glissent, co
   const b = fxWarp('onde', 6, 42).rows.map((r) => r[2]);
   assert.notDeepEqual(a, b);  // l'onde avance
 });
+
+test('nouvelles déformations : marquées mais lisibles (rien ne disparaît, ça se remet en place)', () => {
+  for (const seed of [42, 7, 99001]) {
+    // coupure / biais / étiré : à l'apparition, puis le texte se remet net
+    for (const w of ['coupure', 'biais', 'etire']) {
+      assert.ok(fxWarp(w, 0, seed), w);
+      assert.equal(fxWarp(w, 10, seed), null, w);
+    }
+    const cu = fxWarp('coupure', 0, seed).rows;
+    assert.equal(cu.length, 2);
+    assert.ok(cu[0][2] < 0 && cu[1][2] > 0);  // les deux moitiés glissent en sens contraire
+    assert.equal(fxWarp('etire', 0, seed).cols[0][2], 1.46);
+    for (let k = 0; k < 120; k++) {
+      const s = fxWarp('signal', k, seed).rows;
+      assert.equal(s.length, 24);
+      assert.ok(s.every((r) => r[3] >= 0.15 && Math.abs(r[2]) <= 45));  // bandes jamais effacées en entier
+      const e = fxWarp('encre', k, seed);
+      assert.equal(e.pin, 'drip');  // l'encre coule vers le bas
+      assert.ok(e.cols.every((c) => c[2] >= 1 && c[2] <= 2.4));
+      const ep = fxWarp('epines', k, seed);
+      assert.equal(ep.pin, 'spike');  // les épines montent
+      assert.ok(ep.cols.every((c) => c[2] >= 1 && c[2] <= 2.6));
+    }
+    const grow = (k) => Math.max(...fxWarp('encre', k, seed).cols.map((c) => c[2]));
+    assert.ok(grow(30) > grow(2) && grow(60) === grow(90));  // coule lentement, puis reste
+  }
+});
