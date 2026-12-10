@@ -159,6 +159,7 @@ function showView(name) {
   if (name === 'phone') phoneRefresh();
   if (name === 'promo') renderPromo();
   document.body.classList.toggle('pr-on', name === 'promo');
+  if (name !== 'promo') document.body.classList.remove('pr-typing');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 $$('.nav-item').forEach((t) => t.addEventListener('click', () => showView(t.dataset.view)));
@@ -7111,6 +7112,16 @@ function renderPromo() {
             panel('style', h('div', { class: 'pr-card', id: 'prStyle' })),
             panel('video', h('div', { class: 'pr-card', id: 'prExport' }), h('div', { class: 'pr-card', id: 'prDesc' }))),
           h('div', { class: 'pr-nav', id: 'prNav' })))));
+  // saisie au clavier (téléphone) : l'aperçu ne reste pas collé en haut ; il revient un instant après,
+  // pour que le doigt posé sur un onglet ou un bouton ne tombe pas sur l'aperçu qui réapparaît
+  let typing = 0;
+  const isField = (t) => t?.matches?.('.pr-panels input:not([type=checkbox]):not([type=range]), .pr-panels textarea');
+  root.addEventListener('focusin', (e) => { if (isField(e.target)) { clearTimeout(typing); document.body.classList.add('pr-typing'); } });
+  root.addEventListener('focusout', (e) => {
+    if (!isField(e.target)) return;
+    clearTimeout(typing);
+    typing = setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('pr-typing'); }, 400);
+  });
   $('#prBg').muted = true;
   $('#prBg').addEventListener('timeupdate', promoBgLoop);
   $('#prAudio').addEventListener('pause', () => { $('#prBg').pause(); const was = promo.listen; promo.listen = null; syncPromoPlay(); if (was) promo.lastT = 0; promoTrimDraw(); });

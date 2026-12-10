@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-10T09:13:01.203Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-10T09:26:01.203Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1289,7 +1289,8 @@ html:has(body.pr-on) { background: #0e0f11; }
   .pr-stage, .pr-editor { grid-column: 1; grid-row: auto; }
   /* l'aperçu reste en haut de l'écran pendant les réglages (pas pendant la saisie au clavier) */
   .pr-stage { top: env(safe-area-inset-top, 0px); z-index: 30; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 12px; padding: 10px; border-radius: 14px; box-shadow: 0 10px 24px rgba(0, 0, 0, .45); }
-  body.pr-on:has(.pr-panels input:focus, .pr-panels textarea:focus) .pr-stage { position: static; }
+  body.pr-typing .pr-stage { position: static; }
+  .pr-editor { scroll-margin-top: calc(min(78vw, 30vh) + 34px); }
   .pr-phone { width: min(44vw, calc(30vh * 9 / 16)); min-width: 0; justify-self: start; }
   .pr-ctl { flex-direction: column; align-items: flex-start; gap: 8px; }
   .pr-job { grid-column: 1 / -1; }
@@ -1496,7 +1497,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 10/12/2026 à 10:13</p>
+    <p class="build-stamp">Version du 10/12/2026 à 10:26</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -6899,6 +6900,7 @@ function showView(name) {
   if (name === 'phone') phoneRefresh();
   if (name === 'promo') renderPromo();
   document.body.classList.toggle('pr-on', name === 'promo');
+  if (name !== 'promo') document.body.classList.remove('pr-typing');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 $$('.nav-item').forEach((t) => t.addEventListener('click', () => showView(t.dataset.view)));
@@ -13851,6 +13853,16 @@ function renderPromo() {
             panel('style', h('div', { class: 'pr-card', id: 'prStyle' })),
             panel('video', h('div', { class: 'pr-card', id: 'prExport' }), h('div', { class: 'pr-card', id: 'prDesc' }))),
           h('div', { class: 'pr-nav', id: 'prNav' })))));
+  // saisie au clavier (téléphone) : l'aperçu ne reste pas collé en haut ; il revient un instant après,
+  // pour que le doigt posé sur un onglet ou un bouton ne tombe pas sur l'aperçu qui réapparaît
+  let typing = 0;
+  const isField = (t) => t?.matches?.('.pr-panels input:not([type=checkbox]):not([type=range]), .pr-panels textarea');
+  root.addEventListener('focusin', (e) => { if (isField(e.target)) { clearTimeout(typing); document.body.classList.add('pr-typing'); } });
+  root.addEventListener('focusout', (e) => {
+    if (!isField(e.target)) return;
+    clearTimeout(typing);
+    typing = setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('pr-typing'); }, 400);
+  });
   $('#prBg').muted = true;
   $('#prBg').addEventListener('timeupdate', promoBgLoop);
   $('#prAudio').addEventListener('pause', () => { $('#prBg').pause(); const was = promo.listen; promo.listen = null; syncPromoPlay(); if (was) promo.lastT = 0; promoTrimDraw(); });

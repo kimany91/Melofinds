@@ -1262,7 +1262,8 @@ html:has(body.pr-on) { background: #0e0f11; }
   .pr-stage, .pr-editor { grid-column: 1; grid-row: auto; }
   /* l'aperçu reste en haut de l'écran pendant les réglages (pas pendant la saisie au clavier) */
   .pr-stage { top: env(safe-area-inset-top, 0px); z-index: 30; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 12px; padding: 10px; border-radius: 14px; box-shadow: 0 10px 24px rgba(0, 0, 0, .45); }
-  body.pr-on:has(.pr-panels input:focus, .pr-panels textarea:focus) .pr-stage { position: static; }
+  body.pr-typing .pr-stage { position: static; }
+  .pr-editor { scroll-margin-top: calc(min(78vw, 30vh) + 34px); }
   .pr-phone { width: min(44vw, calc(30vh * 9 / 16)); min-width: 0; justify-self: start; }
   .pr-ctl { flex-direction: column; align-items: flex-start; gap: 8px; }
   .pr-job { grid-column: 1 / -1; }
