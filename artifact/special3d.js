@@ -135,89 +135,302 @@ const w3SpMesh = (T, geo, mat, parent, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, 
   parent.add(o);
   return o;
 };
-// l'homme en sweat à capuche, menottes aux poignets, aux chevilles, au cou et à la taille
-function w3SpMan(T) {
-  const cloth = new T.MeshStandardMaterial({ color: 0x25272d, roughness: 0.93 });
-  const hood = new T.MeshStandardMaterial({ color: 0x25272d, roughness: 0.93, side: T.DoubleSide });
-  const pants = new T.MeshStandardMaterial({ color: 0x18191d, roughness: 0.95 });
-  const skin = new T.MeshStandardMaterial({ color: 0x6b4d3c, roughness: 0.65 });
-  const mask = new T.MeshStandardMaterial({ color: 0x111114, roughness: 0.97 });
-  const eyeM = new T.MeshStandardMaterial({ color: 0x0b0908, roughness: 0.2 });
-  const shoe = new T.MeshStandardMaterial({ color: 0x0f0f11, roughness: 0.55 });
-  const iron = new T.MeshStandardMaterial({ color: 0x4a4b50, metalness: 0.92, roughness: 0.32 });
-  const cap = (r, l) => new T.CapsuleGeometry(r, l, 4, 12);
-  const ring = (r, tb) => new T.TorusGeometry(r, tb, 8, 18);
-  return w3SpRig(T, (J) => {
-    const m = (...a) => w3SpMesh(T, ...a);
-    m(new T.SphereGeometry(0.17, 16, 10), pants, J.hips, 0, 0, 0, 1, 0.72, 0.76);
-    m(cap(0.14, 0.14), cloth, J.spine, 0, 0.13, 0, 1.18, 1, 0.8);
-    m(cap(0.16, 0.2), cloth, J.chest, 0, 0.1, 0, 1.3, 1, 0.78);
-    m(new T.SphereGeometry(0.1, 12, 8), cloth, J.chest, 0, 0.19, 0, 2.3, 0.7, 1.15);
-    m(new T.CylinderGeometry(0.048, 0.055, 0.12, 10), skin, J.neck, 0, 0.03, 0);
-    // cagoule noire : seule la fente des yeux est ouverte
-    m(new T.SphereGeometry(0.1, 18, 14), mask, J.head, 0, 0.1, 0.01, 0.92, 1.12, 1.02);
-    m(new T.SphereGeometry(0.1015, 20, 6, Math.PI / 2 - 0.62, 1.24, 1.32, 0.2), skin, J.head, 0, 0.1, 0.01, 0.92, 1.12, 1.02);
-    for (const s of [-1, 1]) m(new T.SphereGeometry(0.012, 8, 6), eyeM, J.head, 0.033 * s, 0.1 + 0.1 * 1.12 * Math.cos(1.42), 0.01 + 0.1 * 1.02 * Math.sin(1.42) * 0.985, 1.3, 0.8, 0.6);
-    m(new T.SphereGeometry(0.137, 20, 14, Math.PI / 2 + 1.1, Math.PI * 2 - 2.2), hood, J.head, 0, 0.115, -0.02, 1, 1.1, 1.14);
-    for (const k of ['L', 'R']) {
-      m(cap(0.06, 0.2), cloth, J[`arm${k}`], 0, -0.15, 0);
-      m(cap(0.052, 0.17), cloth, J[`fore${k}`], 0, -0.12, 0);
-      m(new T.SphereGeometry(0.048, 10, 8), skin, J[`hand${k}`], 0, -0.05, 0, 0.75, 1.3, 0.5);
-      m(cap(0.08, 0.3), pants, J[`leg${k}`], 0, -0.22, 0);
-      m(cap(0.062, 0.32), pants, J[`shin${k}`], 0, -0.22, 0);
-      m(new T.BoxGeometry(0.1, 0.07, 0.25), shoe, J[`foot${k}`], 0, -0.03, 0.06);
-      m(ring(0.063, 0.017), iron, J[`fore${k}`], 0, -0.22, 0, 1, 1, 1, Math.PI / 2);
-      m(ring(0.074, 0.018), iron, J[`shin${k}`], 0, -0.38, 0, 1, 1, 1, Math.PI / 2);
-    }
-    m(ring(0.074, 0.02), iron, J.neck, 0, 0.03, 0, 1, 1, 1, Math.PI / 2);
-    m(ring(0.19, 0.022), iron, J.hips, 0, 0.05, 0, 1, 0.78, 1, Math.PI / 2);
-  });
+// ---------- personnages sculptés (src/core/sculpt.js) : un seul maillage lisse par partie, articulé
+// par les os du corps (pas d'assemblage de boules). Calculés une fois, gardés pour les scènes suivantes.
+const W3SP_CACHE = new Map();
+const W3SP_BONES = ['hips', ...W3SP_JOINTS];
+// os parent, et rayon du mélange de la peau autour de chaque articulation
+const W3SP_PARENT = { spine: 'hips', chest: 'spine', neck: 'chest', head: 'neck', armL: 'chest', foreL: 'armL', handL: 'foreL', armR: 'chest', foreR: 'armR', handR: 'foreR',
+  legL: 'hips', shinL: 'legL', footL: 'shinL', legR: 'hips', shinR: 'legR', footR: 'shinR' };
+const W3SP_BLEND = { spine: 0.2, chest: 0.2, neck: 0.07, head: 0.06, armL: 0.075, foreL: 0.055, handL: 0.035, armR: 0.075, foreR: 0.055, handR: 0.035,
+  legL: 0.1, shinL: 0.065, footL: 0.05, legR: 0.1, shinR: 0.065, footR: 0.05 };
+// maillage sculpté : couleur(c, forme, x, y, z) par sommet (× creux), classe(forme) → groupe de matière
+function w3SpSculpt(T, prims, h, paint, cls, aoStep = 0.012, keep = false) {
+  const f = spField(prims);
+  const [lo, hi] = spBounds(prims, 2.5 * h);
+  const m = spMesh(f, lo, hi, h);
+  const { N, AO } = spShade(f, m.pos, h, aoStep);
+  const n = m.pos.length / 3, C = new Float32Array(n * 3), near = new Array(n), c = new T.Color();
+  for (let v = 0; v < n; v++) {
+    const x = m.pos[v * 3], y = m.pos[v * 3 + 1], z = m.pos[v * 3 + 2];
+    const p = f.nearest(x, y, z);
+    near[v] = p;
+    paint(c, p, x, y, z);
+    const a = AO[v];
+    C[v * 3] = c.r * a; C[v * 3 + 1] = c.g * a; C[v * 3 + 2] = c.b * a;
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(m.pos, 3));
+  g.setAttribute('normal', new T.BufferAttribute(N, 3));
+  g.setAttribute('color', new T.BufferAttribute(C, 3));
+  // triangles rangés par matière (peau, tissu, chaussures…)
+  const groups = [];
+  for (let t = 0; t < m.idx.length; t += 3) { const k = cls ? cls(near[m.idx[t]]) : 0; (groups[k] ||= []).push(m.idx[t], m.idx[t + 1], m.idx[t + 2]); }
+  const idx = new Uint32Array(m.idx.length);
+  let o = 0;
+  groups.forEach((list, k) => { if (!list?.length) return; idx.set(list, o); g.addGroup(o, list.length, k); o += list.length; });
+  g.setIndex(new T.BufferAttribute(idx, 1));
+  if (keep) g.userData.near = near;  // pour les poids de peau
+  return g;
 }
-// le squelette : crâne aux orbites qui brillent, côtes, colonne, bassin, os des membres (couleur au choix)
+function w3SpSkinGeo(T, g, segs) {
+  const near = g.userData.near;
+  const { SI, SW } = spSkin(g.attributes.position.array, (v) => near[v].bone, segs, W3SP_PARENT, W3SP_BLEND, W3SP_BONES);
+  g.setAttribute('skinIndex', new T.Uint16BufferAttribute(SI, 4));
+  g.setAttribute('skinWeight', new T.Float32BufferAttribute(SW, 4));
+  delete g.userData.near;
+  return g;
+}
+const W3SP_BIND = { y: 0, armL: [0, 0, 0.8], armR: [0, 0, -0.8], legL: [0, 0, 0.04], legR: [0, 0, -0.04] };
+function w3SpBindRig(T) {
+  const rig = w3SpRig(T, () => {});
+  w3SpPose(rig, W3SP_BIND);
+  rig.root.updateMatrixWorld(true);
+  const v = new T.Vector3();
+  rig.L = (j, x = 0, y = 0, z = 0) => rig.J[j].localToWorld(v.set(x, y, z)).toArray();
+  rig.B = (j) => { const e = rig.J[j].matrixWorld.elements; return [[e[0], e[1], e[2]], [e[4], e[5], e[6]], [e[8], e[9], e[10]]]; };
+  rig.segs = Object.fromEntries(W3SP_BONES.map((b) => [b, rig.L(b)]));  // articulations (début de chaque os)
+  return rig;
+}
+
+// le jeune homme (20 ans) : cheveux bruns en bataille avec frange, moustache fine et barbe au menton,
+// pull noir en maille à motif camouflage gris, chaîne en argent, jean, baskets blanches
+const W3SP_YOUNG_COL = { skin: 0xd6a68c, lips: 0xc58a7d, hair: 0x2a1c14, top: 0x17181b, camo: 0x3b3e44, camo2: 0x26282c, pants: 0x2b3446, sock: 0xe2e2e0, shoe: 0xebe8e1, sole: 0xf4f2ec };
+function w3SpYoungGeo(T, rig) {
+  const { L, B } = rig;
+  const H = (x, y, z) => L('head', x, y, z);
+  const top = { tag: 'top' };
+  const jean = { tag: 'pants' };
+  // --- le corps (pull, jean, baskets)
+  const body = [
+    spEll(L('hips', 0, -0.03, 0), [0.165, 0.12, 0.115], { ...jean, bone: 'hips' }),
+    ...[-1, 1].map((s) => spEll(L('hips', 0.065 * s, -0.085, -0.04), [0.085, 0.09, 0.078], { ...jean, bone: 'hips', k: 0.04 })),
+    spEll(L('spine', 0, 0.05, 0), [0.156, 0.1, 0.106], { ...top, bone: 'spine', k: 0.06 }),
+    spEll(L('spine', 0, 0.17, 0.003), [0.158, 0.11, 0.108], { ...top, bone: 'spine', k: 0.06 }),
+    spEll(L('chest', 0, 0.02, 0.004), [0.164, 0.12, 0.112], { ...top, bone: 'chest', k: 0.06 }),
+    spEll(L('chest', 0, 0.12, 0.006), [0.17, 0.1, 0.114], { ...top, bone: 'chest', k: 0.06 }),
+    spEll(L('chest', 0, 0.15, 0.024), [0.15, 0.07, 0.094], { ...top, bone: 'chest', k: 0.05 }),
+    spEll(L('chest', 0, 0.16, -0.03), [0.15, 0.08, 0.08], { ...top, bone: 'chest', k: 0.05 }),
+    ...[-1, 1].map((s) => spCone(L('chest', 0.035 * s, 0.235, -0.012), L('chest', 0.165 * s, 0.195, -0.006), 0.052, 0.056, { ...top, bone: 'chest', k: 0.05 })),
+    spTorus(L('chest', 0, 0.236, 0.006), 0.064, 0.012, { tag: 'top', bone: 'chest', k: 0.012 }),  // col en maille côtelée
+    spCone(L('chest', 0, 0.18, -0.004), L('head', 0, 0.0, -0.006), 0.046, 0.044, { tag: 'top', bone: 'neck', k: 0.02 }),
+  ];
+  for (const k of ['L', 'R']) {
+    body.push(
+      spEll(L(`arm${k}`, 0, -0.03, 0), [0.058, 0.07, 0.062], { ...top, bone: `arm${k}`, k: 0.04 }),
+      spCone(L(`arm${k}`, 0, -0.03, 0), L(`fore${k}`), 0.059, 0.049, { ...top, bone: `arm${k}`, k: 0.03 }),
+      spEll(L(`fore${k}`, 0, 0, -0.004), [0.048, 0.05, 0.048], { ...top, bone: `fore${k}`, k: 0.02 }),
+      spCone(L(`fore${k}`), L(`hand${k}`, 0, 0.03, 0), 0.048, 0.041, { ...top, bone: `fore${k}`, k: 0.02 }),
+      spTorus(L(`hand${k}`, 0, 0.032, 0), 0.036, 0.009, { tag: 'top', bone: `fore${k}`, k: 0.008 }, B(`fore${k}`)),
+      spCone(L(`leg${k}`), L(`shin${k}`), 0.09, 0.062, { ...jean, bone: `leg${k}`, k: 0.04 }),
+      spEll(L(`shin${k}`, 0, 0, 0.008), [0.058, 0.06, 0.058], { ...jean, bone: `shin${k}`, k: 0.02 }),
+      spCone(L(`shin${k}`), L(`foot${k}`, 0, 0.075, 0), 0.058, 0.052, { ...jean, bone: `shin${k}`, k: 0.02 }),
+      spTorus(L(`foot${k}`, 0, 0.07, 0.002), 0.048, 0.013, { tag: 'pants', bone: `shin${k}`, k: 0.012 }, B(`shin${k}`)),  // bas du jean qui tombe
+      spCone(L(`foot${k}`, 0, 0.07, 0), L(`foot${k}`, 0, 0, 0), 0.036, 0.034, { tag: 'sock', bone: `foot${k}`, k: 0.01 }),
+    );
+    const fy = L(`foot${k}`)[1];
+    const up = spEll(L(`foot${k}`, 0, -0.014, 0.046), [0.048, 0.043, 0.127], { tag: 'shoe', bone: `foot${k}`, k: 0.015 }, B(`foot${k}`));
+    up.cut = (x, y) => fy - 0.046 - y;
+    body.push(up,
+      spEll(L(`foot${k}`, 0, 0.02, -0.025), [0.045, 0.032, 0.052], { tag: 'shoe', bone: `foot${k}`, k: 0.012 }, B(`foot${k}`)),
+      spBox(L(`foot${k}`, 0, -0.047, 0.047), [0.038, 0.01, 0.112], 0.009, { tag: 'sole', bone: `foot${k}`, k: 0.006 }, B(`foot${k}`)));
+  }
+  // --- la tête (plus fine) : visage, oreilles, cheveux
+  const hairCut = (x, y, z) => {
+    const p = [x - H(0, 0, 0)[0], y - H(0, 0, 0)[1], z - H(0, 0, 0)[2]];
+    let hl = 0.035 + 0.112 * w3SpEase((p[2] + 0.05) / 0.12);  // nuque → frange sur le front
+    if (Math.abs(p[0]) > 0.06 && p[2] > -0.035 && p[2] < 0.06) hl = Math.max(hl, 0.112 + 0.02 * w3SpEase((p[2] - 0.02) / 0.04));  // au-dessus des oreilles
+    return hl - p[1];
+  };
+  hairCut.k = 0.006;
+  // cheveux : quelques grosses mèches lisses, frange en bataille
+  const hairDisp = (x, y, z) => 0.012 * (spNoise3(x * 22, y * 14, z * 9) - 0.5);
+  const hair = spEll(H(0, 0.122, -0.004), [0.091, 0.112, 0.107], { tag: 'hair', bone: 'head', k: 0.004, disp: hairDisp, amp: 0.006 });
+  hair.cut = hairCut;
+  const head = [
+    spCone(L('chest', 0, 0.17, -0.004), H(0, 0.04, -0.006), 0.05, 0.049, { tag: 'skin', bone: 'neck', k: 0.02 }),
+    spEll(H(0, 0.115, -0.006), [0.079, 0.1, 0.095], { tag: 'skin', bone: 'head', k: 0.03 }),
+    spEll(H(0, 0.068, 0.03), [0.064, 0.064, 0.068], { tag: 'skin', bone: 'head', k: 0.045 }),
+    spEll(H(0, 0.028, 0.04), [0.042, 0.026, 0.042], { tag: 'skin', bone: 'head', k: 0.035 }),
+    spEll(H(0, 0.082, 0.098), [0.0105, 0.016, 0.012], { tag: 'skin', bone: 'head', k: 0.018 }),  // petit nez arrondi
+    ...[-1, 1].map((s) => spEll(H(0.08 * s, 0.094, -0.004), [0.012, 0.024, 0.017], { tag: 'skin', bone: 'head', k: 0.008 })),
+    hair,
+    ...[[-0.05, 0.02], [-0.022, -0.012], [0.008, 0.016], [0.038, -0.01], [0.062, 0.012]].map(([x, dx]) => spCone(H(x * 0.7, 0.195, 0.05), H(x + dx, 0.142 + Math.abs(dx) * 0.4, 0.093 - Math.abs(x) * 0.3), 0.021, 0.008, { tag: 'hair', bone: 'head', k: 0.012 })),
+  ];
+  // --- les mains (plus fines)
+  const hands = [];
+  for (const [s, k] of [[1, 'L'], [-1, 'R']]) {
+    const hb = B(`hand${k}`), P = (x, y, z) => L(`hand${k}`, x, y, z), o = { tag: 'skin', bone: `hand${k}` };
+    hands.push(spCone(P(0, 0.05, 0), P(0, -0.02, 0), 0.024, 0.027, { ...o, k: 0.01 }),
+      spBox(P(0, -0.062, 0.002), [0.007, 0.038, 0.031], 0.0135, { ...o, k: 0.014 }, hb));
+    hands.push(spBox(P(-s * 0.006, -0.118, 0.002), [0.006, 0.026, 0.03], 0.0115, { ...o, k: 0.012 }, spBasis(rig.L(`hand${k}`, -s * 0.5, -1, 0).map((v, i) => v - rig.L(`hand${k}`)[i]), [hb[2][0], hb[2][1], hb[2][2]])));
+    hands.push(spCone(P(-s * 0.004, -0.04, 0.028), P(-s * 0.016, -0.09, 0.043), 0.012, 0.01, { ...o, k: 0.012 }));
+  }
+  // --- couleurs
+  const C = Object.fromEntries(Object.entries(W3SP_YOUNG_COL).map(([k, v]) => [k, new T.Color(v)]));
+  const tmp = new T.Color();
+  const h0 = H(0, 0, 0);
+  const paint = (c, p, x, y, z) => {
+    const tag = p?.tag || 'skin';
+    if (tag === 'top') {  // pull noir, camouflage gris en grandes taches douces
+      const n = spFbm(x * 5 + 3.1, y * 4, z * 5, 2);
+      c.copy(C.top).lerp(C.camo, w3SpEase((n - 0.53) / 0.05) * 0.55);
+    } else if (tag === 'brow') c.copy(C.hair);
+    else if (tag === 'mouth') c.copy(C.lips).multiplyScalar(0.55);
+    else if (C[tag]) c.copy(C[tag]);
+    else c.setRGB(0.6, 0.6, 0.6);
+  };
+  const cls = (p) => ({ skin: 0, lips: 0, hair: 1, brow: 1, mouth: 0, top: 2, pants: 2, sock: 2, shoe: 3, sole: 3 }[p?.tag] ?? 0);
+  // chaîne en argent : posée sur le pull (points ramenés sur la surface du corps), dans le repère de la poitrine
+  const fb = spField(body), c0 = L('chest'), chain = [];
+  for (let i = 0, N = 76; i < N; i++) {
+    const a = (i / N) * Math.PI * 2, fr = Math.max(0, Math.cos(a));
+    const p = [c0[0] + 0.08 * Math.sin(a), c0[1] + 0.226 - 0.088 * fr * fr, c0[2] + 0.01 + 0.09 * Math.cos(a)];
+    for (let it = 0; it < 6; it++) {
+      const d = fb(...p), e = 0.002;
+      const g = [fb(p[0] + e, p[1], p[2]) - fb(p[0] - e, p[1], p[2]), fb(p[0], p[1] + e, p[2]) - fb(p[0], p[1] - e, p[2]), fb(p[0], p[1], p[2] + e) - fb(p[0], p[1], p[2] - e)];
+      const l = Math.hypot(...g) || 1;
+      for (let j = 0; j < 3; j++) p[j] -= (g[j] / l) * (d - 0.0045);
+    }
+    chain.push([p[0] - c0[0], p[1] - c0[1], p[2] - c0[2]]);
+  }
+  return {
+    chain,
+    body: w3SpSkinGeo(T, w3SpSculpt(T, body, 0.0095, paint, cls, 0.025, true), rig.segs),
+    head: w3SpSkinGeo(T, w3SpSculpt(T, head, 0.0036, paint, cls, 0.012, true), rig.segs),
+    hands: w3SpSkinGeo(T, w3SpSculpt(T, hands, 0.0034, paint, cls, 0.008, true), rig.segs),
+  };
+}
+function w3SpYoung(T) {
+  const rig = w3SpBindRig(T);
+  let geo = W3SP_CACHE.get('young');
+  if (!geo) { geo = w3SpYoungGeo(T, rig); W3SP_CACHE.set('young', geo); }
+  const mats = [new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.52, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new T.Color(0xffd0b8) }),
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 }),
+    new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.97, sheen: 0.8, sheenRoughness: 0.9, sheenColor: new T.Color(0x6a6c72) }),
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 })];
+  const skel = new T.Skeleton(W3SP_BONES.map((b) => rig.J[b]));
+  for (const g of [geo.body, geo.head, geo.hands]) {
+    const sm = new T.SkinnedMesh(g, mats);
+    sm.frustumCulled = false; sm.castShadow = true; sm.receiveShadow = true;
+    rig.root.add(sm);
+    sm.bind(skel, new T.Matrix4());
+  }
+  // yeux (marron), puce à l'oreille, chaîne en argent sur le pull
+  const H = (x, y, z) => new T.Vector3(...rig.L('head', x, y, z)).sub(rig.J.head.getWorldPosition(new T.Vector3()));
+  const eyeM = new T.MeshStandardMaterial({ color: 0x1a110b, roughness: 0.15, metalness: 0 });
+  const browM = new T.MeshStandardMaterial({ color: W3SP_YOUNG_COL.hair, roughness: 0.8 });
+  for (const sx of [-1, 1]) {
+    const e = new T.Mesh(new T.SphereGeometry(0.0085, 16, 12), eyeM);
+    e.position.copy(H(0.03 * sx, 0.104, 0.091));
+    e.scale.set(0.82, 1.15, 0.55);
+    rig.J.head.add(e);
+    // sourcil : un trait épais et doux
+    const br = new T.Mesh(new T.CapsuleGeometry(0.0043, 0.026, 4, 10), browM);
+    br.position.copy(H(0.031 * sx, 0.1235, 0.0915)); br.rotation.set(0, -0.32 * sx, Math.PI / 2 + 0.08 * sx);
+    rig.J.head.add(br);
+  }
+  const mouth = new T.Mesh(new T.CapsuleGeometry(0.0019, 0.017, 4, 8), new T.MeshStandardMaterial({ color: 0x7a4136, roughness: 0.6 }));
+  mouth.position.copy(H(0, 0.0465, 0.0995)); mouth.rotation.z = Math.PI / 2; mouth.scale.set(1, 1, 0.6);
+  rig.J.head.add(mouth);
+  const metal = new T.MeshStandardMaterial({ color: 0xd8d8dc, metalness: 1, roughness: 0.22 });
+  const link = new T.TorusGeometry(0.0052, 0.0014, 5, 10);
+  link.scale(1, 1.35, 1);
+  const P = geo.chain.map((v) => new T.Vector3(...v)), N = P.length;
+  const chain = new T.InstancedMesh(link, metal, N);
+  const M = new T.Matrix4(), q = new T.Quaternion(), tw = new T.Quaternion(), Y = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1);
+  for (let i = 0; i < N; i++) {
+    q.setFromUnitVectors(Y, P[(i + 1) % N].clone().sub(P[(i + N - 1) % N]).normalize());
+    q.multiply(tw.setFromAxisAngle(Y, i % 2 ? Math.PI / 2 : 0));
+    chain.setMatrixAt(i, M.compose(P[i], q, one));
+  }
+  chain.castShadow = true;
+  rig.J.chest.add(chain);
+  w3SpPose(rig, { y: 0 });
+  return rig;
+}
+// menottes aux poignets, aux chevilles, au cou et à la taille
+function w3SpCuffs(T, rig) {
+  const iron = new T.MeshStandardMaterial({ color: 0x4a4b50, metalness: 0.92, roughness: 0.32 });
+  const ring = (r, tb) => new T.TorusGeometry(r, tb, 8, 18);
+  const m = (...a) => w3SpMesh(T, ...a);
+  for (const k of ['L', 'R']) {
+    m(ring(0.06, 0.016), iron, rig.J[`fore${k}`], 0, -0.22, 0, 1, 1, 1, Math.PI / 2);
+    m(ring(0.076, 0.018), iron, rig.J[`shin${k}`], 0, -0.375, 0, 1, 1, 1, Math.PI / 2);
+  }
+  m(ring(0.072, 0.019), iron, rig.J.neck, 0, 0.03, 0, 1, 1, 1, Math.PI / 2);
+  m(ring(0.195, 0.022), iron, rig.J.hips, 0, 0.05, 0, 1, 0.8, 1, Math.PI / 2);
+}
+// le squelette (style simple, lisse) : chaque os est sculpté d'un seul tenant (crâne aux grandes orbites,
+// côtes arrondies, bassin, os des membres aux bouts arrondis), couleur au choix
+function w3SpSkelParts(T) {
+  const V = (x, y, z) => [x, y, z];
+  const paint = (c, p, x, y, z) => { c.setRGB(0.93, 0.9, 0.84).multiplyScalar(0.9 + 0.14 * spNoise3(x * 30, y * 30, z * 30)); };
+  const part = (prims, h) => w3SpSculpt(T, prims, h, paint, null, h * 4);
+  const out = {};
+  // crâne
+  out.head = part([
+    spEll(V(0, 0.12, -0.01), [0.075, 0.09, 0.088], { k: 0.03 }),
+    spEll(V(0, 0.07, 0.035), [0.058, 0.055, 0.058], { k: 0.03 }),
+    spEll(V(0, 0.036, 0.05), [0.042, 0.02, 0.04], { k: 0.02 }),
+    spEll(V(0, 0.014, 0.048), [0.04, 0.017, 0.04], { k: 0.012 }),
+    spEll(V(0, 0.006, 0.072), [0.02, 0.014, 0.014], { k: 0.014 }),
+    ...[-1, 1].map((s) => spEll(V(0.03 * s, 0.088, 0.082), [0.021, 0.023, 0.022], { sub: true, k: 0.008 })),
+    spEll(V(0, 0.058, 0.093), [0.009, 0.014, 0.014], { sub: true, k: 0.006 }),
+    spCone(V(-0.032, 0.026, 0.09), V(0.032, 0.026, 0.09), 0.0032, 0.0032, { sub: true, k: 0.003 }),
+  ], 0.003);
+  // cage thoracique
+  const rib = [spChain([0, 0.06, 0.12, 0.18, 0.25].map((y) => V(0, y, -0.05)), [0.019, 0.02, 0.02, 0.02, 0.018], { k: 0.01 })].flat();
+  for (let i = 0; i < 7; i++) rib.push(spEll(V(0, 0.02 + i * 0.035, -0.052), [0.022, 0.012, 0.02], { k: 0.006 }));
+  for (let i = 0; i < 6; i++) {
+    const y0 = 0.215 - i * 0.034, a = 0.1 + 0.05 * Math.sin((Math.PI * (i + 1.4)) / 7), b = 0.08, end = i < 4 ? 0.94 : 0.8;
+    for (const s of [-1, 1]) {
+      const pts = [], rad = [];
+      for (let q = 0; q <= 6; q++) { const u = (q / 6) * end; pts.push(V(s * a * Math.sin(Math.PI * u), y0 - 0.075 * u * u + 0.012 * Math.sin(Math.PI * u), 0.015 - b * Math.cos(Math.PI * u))); rad.push(0.0085); }
+      rib.push(...spChain(pts, rad, { k: 0.008, kc: 0.006 }));
+    }
+  }
+  rib.push(spEll(V(0, 0.13, 0.092), [0.017, 0.07, 0.011], { k: 0.012 }));
+  for (const s of [-1, 1]) rib.push(...spChain([V(0.02 * s, 0.215, 0.088), V(0.09 * s, 0.226, 0.068), V(0.17 * s, 0.218, 0)], [0.009, 0.0085, 0.009], { k: 0.01 }));
+  out.chest = part(rib, 0.004);
+  // colonne (bas du dos) et cou
+  const verts = (n, h, z, r) => [spCone(V(0, 0, z), V(0, h, z), r * 0.55, r * 0.55, { k: 0.01 }), ...Array.from({ length: n }, (_, i) => spEll(V(0, ((i + 0.5) * h) / n, z), [r, r * 0.62, r * 0.9], { k: 0.006 }))];
+  out.spine = part(verts(5, 0.27, -0.035, 0.026), 0.004);
+  out.neck = part(verts(3, 0.08, -0.01, 0.019), 0.0035);
+  // bassin
+  const pel = [spCone(V(0, 0.07, -0.055), V(0, -0.04, -0.05), 0.03, 0.012, { k: 0.02 })];
+  for (const s of [-1, 1]) {
+    pel.push(spEll(V(0.075 * s, 0.035, -0.005), [0.058, 0.055, 0.016], { k: 0.025 }, spBasis([0, 1, 0], [0.55 * s, 0, 1])),
+      spEll(V(0.095 * s, -0.035, 0.005), [0.028, 0.026, 0.028], { k: 0.02 }),
+      ...spChain([V(0.09 * s, -0.045, 0.01), V(0.05 * s, -0.078, 0.05), V(0, -0.078, 0.06)], [0.012, 0.011, 0.012], { k: 0.012 }),
+      spCone(V(0.08 * s, -0.045, -0.01), V(0.065 * s, -0.1, -0.02), 0.013, 0.014, { k: 0.012 }));
+  }
+  out.hips = part(pel, 0.004);
+  for (const [s, k] of [[1, 'L'], [-1, 'R']]) {
+    out[`arm${k}`] = part([spEll(V(0, -0.005, -0.005), [0.024, 0.024, 0.024]), spCone(V(0, -0.02, 0), V(0, -0.27, 0), 0.0115, 0.0105, { k: 0.015 }), spEll(V(0, -0.285, 0), [0.024, 0.013, 0.015], { k: 0.012 })], 0.003);
+    out[`fore${k}`] = part([spEll(V(0, 0.004, -0.012), [0.013, 0.014, 0.013]), ...[-1, 1].flatMap((q) => [spCone(V(0.011 * q, 0, -0.004), V(0.011 * q, -0.252, 0), 0.0092, 0.0072, { k: 0.012 }), spEll(V(0.011 * q, -0.255, 0), [0.012, 0.01, 0.012], { k: 0.01 })])], 0.003);
+    const hd = [spEll(V(0, -0.024, 0), [0.012, 0.018, 0.022], { k: 0.01 })];
+    [-0.018, -0.006, 0.006, 0.018].forEach((z, i) => { const len = [0.11, 0.122, 0.118, 0.1][i]; hd.push(...spChain([V(0, -0.04, z * 0.7), V(-s * 0.004, -0.04 - len * 0.5, z), V(-s * 0.012, -0.04 - len * 0.8, z), V(-s * 0.02, -0.04 - len, z)], [0.006, 0.0052, 0.0048, 0.0042], { k: 0.008, kc: 0.004 })); });
+    hd.push(...spChain([V(0, -0.03, 0.02), V(-s * 0.01, -0.065, 0.038), V(-s * 0.016, -0.095, 0.042)], [0.0065, 0.0058, 0.005], { k: 0.008 }));
+    out[`hand${k}`] = part(hd, 0.0026);
+    out[`leg${k}`] = part([spEll(V(0, 0, 0), [0.024, 0.024, 0.024]), spCone(V(0, 0, 0), V(0.03 * s, -0.045, 0), 0.016, 0.016, { k: 0.012 }), spEll(V(0.045 * s, -0.035, 0), [0.02, 0.024, 0.02], { k: 0.012 }),
+      spCone(V(0.03 * s, -0.05, 0), V(0, -0.42, 0.008), 0.014, 0.0125, { k: 0.02 }), spEll(V(0, -0.437, 0.002), [0.04, 0.02, 0.03], { k: 0.018 })], 0.0035);
+    out[`shin${k}`] = part([spEll(V(0, -0.012, 0), [0.037, 0.014, 0.028]), spCone(V(0, -0.02, 0), V(0, -0.43, 0), 0.015, 0.011, { k: 0.018 }), spEll(V(0, -0.44, 0), [0.022, 0.012, 0.02], { k: 0.01 }),
+      spCone(V(0.028 * s, -0.03, -0.008), V(0.022 * s, -0.445, -0.004), 0.0068, 0.006, { k: 0.008 }), spEll(V(0.022 * s, -0.448, -0.004), [0.009, 0.012, 0.009], { k: 0.006 })], 0.0035);
+    const ft = [spEll(V(0, -0.02, 0), [0.018, 0.015, 0.02]), spEll(V(0, -0.04, -0.035), [0.02, 0.022, 0.03], { k: 0.015 }), spEll(V(0, -0.032, 0.03), [0.028, 0.016, 0.03], { k: 0.015 })];
+    [-0.024, -0.012, 0, 0.012, 0.024].forEach((x) => ft.push(...spChain([V(x * 0.8, -0.035, 0.045), V(x * 1.15, -0.052, 0.112), V(x * 1.22, -0.056, 0.148)], [0.0058, 0.0052, 0.0046], { k: 0.008, kc: 0.004 })));
+    out[`foot${k}`] = part(ft, 0.003);
+  }
+  return out;
+}
 function w3SpSkeleton(T, color, glow) {
+  let parts = W3SP_CACHE.get('skel');
+  if (!parts) { parts = w3SpSkelParts(T); W3SP_CACHE.set('skel', parts); }
   const bone = new T.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, vertexColors: true });
   const eye = new T.MeshBasicMaterial({ color });
-  const geo = (parts) => w3Merge(T, parts);
-  const B = 0xffffff, D = 0x8a8a8a, K = 0x050505;
-  const limb = (len, r) => geo([[w3At(new T.CylinderGeometry(r * 0.8, r, len, 8), 0, -len / 2, 0), B], [w3At(new T.SphereGeometry(r * 1.7, 8, 6), 0, -0.01, 0), B], [w3At(new T.SphereGeometry(r * 1.55, 8, 6), 0, -len + 0.01, 0), B]]);
   const rig = w3SpRig(T, (J) => {
-    const m = (g, p, x = 0, y = 0, z = 0) => w3SpMesh(T, g, bone, p, x, y, z);
-    // crâne
-    const sk = [];
-    sk.push([w3At(new T.SphereGeometry(0.1, 20, 14), 0, 0.12, -0.01, 0, 0, 0, 0.95, 1.05, 1.12), (x, y, z) => [0.95, 0.94, 0.9].map((c) => c * (0.8 + 0.2 * w3C01((y - 0.05) * 8)))]);
-    sk.push([w3At(new T.BoxGeometry(0.12, 0.06, 0.1, 2, 1, 2), 0, 0.045, 0.035), B]);
-    for (const s of [-1, 1]) sk.push([w3At(new T.SphereGeometry(0.032, 10, 8), 0.04 * s, 0.11, 0.085, 0, 0, 0, 1, 0.9, 0.7), K]);
-    sk.push([w3At(new T.ConeGeometry(0.016, 0.03, 3), 0, 0.075, 0.1, Math.PI, 0, 0), K]);
-    for (let k = 0; k < 8; k++) sk.push([w3At(new T.BoxGeometry(0.011, 0.02, 0.01), -0.035 + k * 0.01, 0.06, 0.098), B]);
-    sk.push([w3At(new T.BoxGeometry(0.1, 0.025, 0.08), 0, 0.02, 0.04), D]);
-    m(geo(sk), J.head);
-    if (glow > 0.02) for (const s of [-1, 1]) { const e = new T.Mesh(new T.SphereGeometry(0.0065, 8, 6), eye); e.position.set(0.04 * s, 0.105, 0.116); e.userData.eye = true; J.head.add(e); }
-    // colonne et cou
-    const vert = (n, h, r) => geo(Array.from({ length: n }, (_, k) => [w3At(new T.CylinderGeometry(r, r * 1.1, (h / n) * 0.6, 8), 0, (k + 0.5) * (h / n), -0.03), k % 2 ? D : B]));
-    m(vert(5, 0.27, 0.028), J.spine); m(vert(4, 0.25, 0.03), J.chest); m(vert(3, 0.08, 0.022), J.neck);
-    // côtes
-    const ribs = [];
-    for (let k = 0; k < 6; k++) {
-      const y = 0.18 - k * 0.032, w = 0.13 - Math.abs(k - 1.5) * 0.008;
-      const g = new T.TorusGeometry(1, 0.075, 5, 16, Math.PI * 0.82);
-      g.rotateZ(Math.PI / 2 - Math.PI * 0.41); g.rotateX(Math.PI / 2 + 0.25);
-      g.scale(w, 0.14, 0.1);
-      g.translate(0, y, 0.005);
-      ribs.push([g, B]);
-    }
-    ribs.push([w3At(new T.BoxGeometry(0.03, 0.17, 0.02), 0, 0.1, 0.1), B]);
-    ribs.push([w3At(new T.CylinderGeometry(0.02, 0.02, 0.34, 6), 0, 0.22, -0.01, 0, 0, Math.PI / 2), B]);  // clavicules
-    m(geo(ribs), J.chest);
-    // bassin
-    const pel = new T.TorusGeometry(0.11, 0.035, 6, 14);
-    pel.rotateX(Math.PI / 2 - 0.3); pel.scale(1.2, 1, 0.8);
-    m(geo([[pel, B], [w3At(new T.SphereGeometry(0.04, 8, 6), 0, 0.02, -0.07), D]]), J.hips);
-    for (const k of ['L', 'R']) {
-      m(limb(0.3, 0.022), J[`arm${k}`]); m(limb(0.26, 0.018), J[`fore${k}`]);
-      m(geo([[w3At(new T.BoxGeometry(0.06, 0.05, 0.02), 0, -0.03, 0), B], ...[0, 1, 2, 3].map((f) => [w3At(new T.CylinderGeometry(0.006, 0.007, 0.07, 4), -0.022 + f * 0.015, -0.09, 0), B])]), J[`hand${k}`]);
-      m(limb(0.45, 0.028), J[`leg${k}`]); m(limb(0.44, 0.024), J[`shin${k}`]);
-      m(geo([[w3At(new T.BoxGeometry(0.075, 0.04, 0.2), 0, -0.035, 0.05), B], [w3At(new T.SphereGeometry(0.03, 6, 5), 0, -0.035, -0.04), D]]), J[`foot${k}`]);
-    }
+    for (const [name, g] of Object.entries(parts)) w3SpMesh(T, g, bone, J[name], 0, 0, 0);
+    if (glow > 0.02) for (const s of [-1, 1]) { const e = new T.Mesh(new T.SphereGeometry(0.0075, 10, 8), eye); e.position.set(0.03 * s, 0.087, 0.074); e.userData.eye = true; J.head.add(e); }
   });
   rig.bone = bone; rig.eye = eye;
   return rig;
@@ -259,7 +472,8 @@ function w3SpChaines(S, cfg, dur) {
   const rim = new T.DirectionalLight(0x8fb4ff, 0.9);
   rim.position.set(6, 5, 8); sc.add(rim);
   // l'homme
-  const man = w3SpMan(T);
+  const man = w3SpYoung(T);
+  w3SpCuffs(T, man);
   sc.add(man.root);
   w3SpPose(man, W3SP_KNEEL);
   man.root.updateMatrixWorld(true);
@@ -978,8 +1192,17 @@ function w3SpSquelette(S, cfg, dur) {
   sc.add(ground);
   // les tas d'os : crânes, os longs, côtes
   const deadMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
-  const skullG = w3Merge(T, [[w3At(new T.SphereGeometry(0.1, 12, 9), 0, 0.09, 0, 0, 0, 0, 0.95, 1, 1.12), 0xd8cfb8], ...[-1, 1].map((s) => [w3At(new T.SphereGeometry(0.03, 6, 5), 0.04 * s, 0.09, 0.085), 0x0a0908]), [w3At(new T.BoxGeometry(0.11, 0.05, 0.09), 0, 0.03, 0.04), 0xc8bfa8]]);
-  const boneG = w3Merge(T, [[w3At(new T.CylinderGeometry(0.018, 0.02, 0.42, 6), 0, 0, 0, 0, 0, Math.PI / 2), 0xd0c6ae], [w3At(new T.SphereGeometry(0.035, 6, 5), 0.21, 0, 0), 0xd8cfb8], [w3At(new T.SphereGeometry(0.035, 6, 5), -0.21, 0, 0), 0xd8cfb8]]);
+  let pile = W3SP_CACHE.get('pile');
+  if (!pile) {  // crâne et os sculptés, en plus simple (il y en a des centaines)
+    const paint = (c, p, x, y, z) => { c.setRGB(0.86, 0.82, 0.73).multiplyScalar(0.88 + 0.16 * spNoise3(x * 25, y * 25, z * 25)); };
+    pile = {
+      skull: w3SpSculpt(T, [spEll([0, 0.12, -0.01], [0.075, 0.09, 0.088], { k: 0.03 }), spEll([0, 0.06, 0.035], [0.058, 0.06, 0.058], { k: 0.03 }), spEll([0, 0.022, 0.05], [0.042, 0.024, 0.04], { k: 0.02 }),
+        ...[-1, 1].map((s) => spEll([0.03 * s, 0.088, 0.082], [0.022, 0.024, 0.024], { sub: true, k: 0.01 })), spEll([0, 0.055, 0.093], [0.01, 0.015, 0.016], { sub: true, k: 0.008 })], 0.0065, paint, null, 0.025),
+      bone: w3SpSculpt(T, [spCone([-0.18, 0, 0], [0.18, 0, 0], 0.017, 0.017), ...[-1, 1].flatMap((s) => [spEll([0.2 * s, 0, 0.018], [0.03, 0.026, 0.026], { k: 0.02 }), spEll([0.2 * s, 0, -0.018], [0.03, 0.026, 0.026], { k: 0.02 })])], 0.0065, paint, null, 0.02),
+    };
+    W3SP_CACHE.set('pile', pile);
+  }
+  const skullG = pile.skull, boneG = pile.bone;
   const ribG = (() => { const g = new T.TorusGeometry(0.16, 0.012, 4, 10, Math.PI * 0.9); return w3Merge(T, [[g, 0xcfc5ad]]); })();
   const items = [[], [], []];
   const len = zA - zB;

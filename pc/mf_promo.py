@@ -1393,7 +1393,7 @@ def _warp_pieces(w, box, px, py, sy, pad):
             for c, dx, ky, cy, a in _warp_cuts(w, left - pad, right + pad, py + (top - pad) * sy, py + (bottom + pad) * sy)]
 
 
-def _fx_events(x, st, pos, size, fx, idx, warp="aucune", fonts=None):
+def _fx_events(x, st, pos, size, fx, idx, warp="aucune", fonts=None, bord=1.0):
     """Une ligne animée → événements ASS (un par état, au rythme des images : 30 / s).
     warp : déformation du texte lui-même (découpé en tranches / colonnes, voir mf_textfx.warp)."""
     import mf_textfx as T
@@ -1416,7 +1416,7 @@ def _fx_events(x, st, pos, size, fx, idx, warp="aucune", fonts=None):
             else:
                 frames.append([k, min(total, k + T.WARP_STEP), s, w])
     box = _text_box(text, st, size, pos, fonts) if warp != "aucune" else None
-    pad = st["outline"] * 2 + st["shadow"] + 6
+    pad = st["outline"] * 2 * bord + st["shadow"] + 6
     fixed = any(f[2]["sx"] > 1 or f[2]["sy"] > 1 for f in frames)  # le texte grossit : coupures fixées d'avance
     if fixed:
         for j in _wrap_breaks(text, st, size, fonts):
@@ -1473,8 +1473,24 @@ def clean_kin(kin):
     out = {"layout": kin.get("layout") if kin.get("layout") in K.LAYOUTS else "classique",
            "ink": kin.get("ink") if kin.get("ink") in K.INKS else "blanc",
            "accent": kin.get("accent") if kin.get("accent") in K.ACCENTS else "aucune",
-           "adapt": bool(kin.get("adapt"))}
+           "adapt": bool(kin.get("adapt")), "bord": clean_bord(kin.get("bord"))}
     return out
+
+
+def clean_bord(b):
+    """Bordure du texte : 0 (aucune) à 3 fois celle du style, 1 par défaut (comme le site), au quart près."""
+    try:
+        b = float(b)
+    except (TypeError, ValueError):
+        return 1.0
+    if b != b:  # NaN
+        return 1.0
+    return round(max(0.0, min(3.0, b)) * 4) / 4
+
+
+def kin_line_alpha(b):
+    """Contour du texte géant : un peu plus marqué quand la bordure est plus épaisse (comme le site)."""
+    return min(0.9, 0.5 + 0.2 * (b - 1)) if b > 1 else 0.5
 
 
 def _kin_warp_segments(plan_, lines, warp, font):
@@ -1511,7 +1527,8 @@ def _kin_events(lines, st, pos, scale, kin, feats, fonts, warp="aucune", fx="auc
         if p["alpha"] <= 0:
             continue
         letters = list(_ass_text(p["w"], ""))
-        fs, bord = p["em"] * em_r, max(2.0, p["em"] * 0.012)
+        kb = kin["bord"]
+        fs, bord, la = p["em"] * em_r, max(2.0, p["em"] * 0.012) * kb, kin_line_alpha(kb)
         z, wpx = K.fx_zoom(p["em"]), measure(p["w"]) * p["em"]
         other = (12, 12, 12) if p["col"] != (12, 12, 12) else (255, 255, 255)
         spans = [(p["t0"], p["t1"], None)]
@@ -1534,7 +1551,7 @@ def _kin_events(lines, st, pos, scale, kin, feats, fonts, warp="aucune", fx="auc
             y = p["y"] + desc * p["em"] + ((f["dy"] * z + (fsy - 1) * (desc + cap / 2) * p["em"] * p["sc"]) if f else 0.0)
             if f and f["reveal"] >= 0:  # machine / mot à mot : lettres pas encore là invisibles
                 a0, a1 = f["reveal"], f["reveal"] + f["rr"]
-                part = ("{\\1a" + _ass_alpha(f["ra"] * A) + "\\3a" + _ass_alpha(0.5 * f["ra"] * A) + "}" + "".join(letters[a0:a1])) if f["rr"] else ""
+                part = ("{\\1a" + _ass_alpha(f["ra"] * A) + "\\3a" + _ass_alpha(la * f["ra"] * A) + "}" + "".join(letters[a0:a1])) if f["rr"] else ""
                 text = "".join(letters[:a0]) + part + r"{\alpha&HFF&}" + "".join(letters[a1:])
             else:
                 text = "".join(letters)
@@ -1567,7 +1584,7 @@ def _kin_events(lines, st, pos, scale, kin, feats, fonts, warp="aucune", fx="auc
                 if f and f["split"]:  # glitch : léger dédoublement
                     for ox, col in ((-f["split"] * z, T.SPLIT[0]), (f["split"] * z, T.SPLIT[1])):
                         out.append(f"Dialogue: 1,{span}{{{at(ox)}\\bord0\\shad0\\1c{_ass_col(col)}\\alpha{_ass_alpha(0.35 * Ap)}}}{text}")
-                al = "\\3a&H80&" if Ap >= 1 else f"\\1a{_ass_alpha(Ap)}\\3a{_ass_alpha(0.5 * Ap)}"
+                al = f"\\3a{_ass_alpha(la)}" if Ap >= 1 else f"\\1a{_ass_alpha(Ap)}\\3a{_ass_alpha(la * Ap)}"
                 out.append(f"Dialogue: 2,{span}{{{at(0)}\\bord{bord:.1f}\\shad0"
                            f"\\1c{_ass_col(p['col'])}\\3c{_ass_col(other)}{al}}}{text}")
     return out
@@ -1587,7 +1604,7 @@ def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop", kin=None,
             "StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
             f"Style: Promo,{st['sys']},{size},{'&H000C0C0C' if kin['ink'] == 'noir' else '&H00FFFFFF'},&H00FFFFFF,"
             f"{'&H00FFFFFF' if kin['ink'] == 'noir' else '&H00000000'},&H78000000,0,0,0,0,100,100,{st['spacing']},0,1,"
-            f"{st['outline']},{st['shadow']},{align},90,90,{margin},1", "",
+            f"{st['outline'] * kin['bord']:g},{st['shadow']},{align},90,90,{margin},1", "",
             "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
     ev = []
     if kin["layout"] != "classique":
@@ -1598,7 +1615,7 @@ def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop", kin=None,
         if fx == "aucune" and warp == "aucune":
             ev.append(f"Dialogue: 2,{_ass_time(x['s'])},{_ass_time(x['e'])},Promo,,0,0,0,,{_ass_text(x['t'], st['case'])}")
         else:
-            ev += _fx_events(x, st, pos, size, fx, i, warp, fonts)
+            ev += _fx_events(x, st, pos, size, fx, i, warp, fonts, kin["bord"])
     return "\n".join(head + ev) + "\n"
 
 

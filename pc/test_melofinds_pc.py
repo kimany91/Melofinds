@@ -1887,6 +1887,24 @@ class Promo(unittest.TestCase):
         self.assertIn(",2,90,90,430,1", ass)  # en bas
         self.assertIn("j'envoie", PM.make_ass([{"t": "J'ENVOIE", "s": 0, "e": 1}], "pixel").split("\n")[-2])
 
+    def test_bordure_du_texte(self):
+        PM = self.PM
+        L = [{"t": "Je roule la nuit", "s": 0, "e": 2}]
+        style = lambda b: next(x for x in PM.make_ass(L, "impact", fx="aucune", kin={"bord": b}).splitlines() if x.startswith("Style:"))
+        self.assertIn(",1,7,3,", style(None))  # par défaut : celle du style (Impact : 7)
+        self.assertIn(",1,0,3,", style(0))  # aucune bordure
+        self.assertIn(",1,17.5,3,", style(2.5))
+        self.assertIn(",1,21,3,", style(99))  # au plus 3 fois
+        self.assertEqual(PM.clean_kin({"bord": "1.1"})["bord"], 1.0)  # au quart près
+        self.assertEqual(PM.clean_kin({"bord": "x"})["bord"], 1.0)
+        geant = lambda b: [x for x in PM.make_ass(L, "impact", fx="aucune", kin={"layout": "empile", "bord": b}).splitlines() if x.startswith("Dialogue: 2")]
+        self.assertTrue(all("\\3a&H80&" in x for x in geant(1)))  # comme avant
+        self.assertTrue(all("\\bord0.0" in x for x in geant(0)))
+        b1 = float(geant(1)[0].split("\\bord")[1].split("\\")[0])
+        b2 = float(geant(2)[0].split("\\bord")[1].split("\\")[0])
+        self.assertAlmostEqual(b2, b1 * 2, delta=0.11)
+        self.assertTrue(all("\\3a&H4D&" in x for x in geant(2)))  # contour plus marqué (0,7)
+
     def test_description(self):
         PM = self.PM
         d = PM.description("LESGUI", ["rap", "#rapfr", "#spotify", "#rap", "#"], "@godhandusa")
@@ -3446,7 +3464,7 @@ class TexteGeant(unittest.TestCase):
 
     def test_reglages_inconnus_ignores(self):
         self.assertEqual(self.PM.clean_kin({"layout": "x", "ink": "rose", "accent": "<b>", "adapt": 1}),
-                         {"layout": "classique", "ink": "blanc", "accent": "aucune", "adapt": True})
+                         {"layout": "classique", "ink": "blanc", "accent": "aucune", "adapt": True, "bord": 1.0})
         self.assertEqual(self.PM.clean_kin(None)["layout"], "classique")
 
     def test_moments_des_mots_gardes(self):

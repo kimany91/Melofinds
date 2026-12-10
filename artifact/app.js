@@ -5932,8 +5932,12 @@ const PROMO_DURS = [10, 15, 20, 30, 45, 60];
 function promoKinClean(k) {
   k = k && typeof k === 'object' ? k : {};
   return { layout: KIN_LAYOUTS[k.layout] ? k.layout : 'classique', ink: KIN_INKS[k.ink] ? k.ink : 'blanc',
-    accent: k.accent in KIN_ACCENTS ? k.accent : 'aucune', adapt: Boolean(k.adapt) };
+    accent: k.accent in KIN_ACCENTS ? k.accent : 'aucune', adapt: Boolean(k.adapt), bord: promoBord(k.bord) };
 }
+// Bordure du texte : 0 (aucune) à 3 fois celle du style, 1 par défaut (même valeur pour la vidéo du PC)
+function promoBord(b) { b = Number(b); return Number.isFinite(b) ? Math.round(Math.max(0, Math.min(3, b)) * 4) / 4 : 1; }
+// contour du texte géant : un peu plus marqué quand la bordure est plus épaisse
+const kinLineAlpha = (b) => (b > 1 ? Math.min(0.9, 0.5 + 0.2 * (b - 1)) : 0.5);
 const promo = {
   hello: null, projects: null, visuals: null, audio: null, vocals: null, start: 0, dur: 20, lines: [], bg: null,
   style: local.get('promoStyle', 'impact'), fx: local.get('promoFx', 'pop'), warp: local.get('promoWarp', 'aucune'), kin: promoKinClean(local.get('promoKin', null)), pos: local.get('promoPos', 'centre'), scale: Number(local.get('promoScale', 1)) || 1,
@@ -6620,10 +6624,10 @@ function promoWrap(g, text, maxW) {
 // Déformation (fxWarp) : le texte est dessiné à part, puis recollé en tranches qui glissent ou en
 // colonnes étirées (même découpage que la vidéo du PC)
 let promoWarpCv = null;
-function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink, warp) {
-  if (!warp) { drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink); return; }
+function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink, warp, bord = 1) {
+  if (!warp) { drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord); return; }
   const o = promoWarpCanvas(W, H);
-  const box = drawPromoSubOn(o, W, H, text, style, pos, scale, fx, ink);
+  const box = drawPromoSubOn(o, W, H, text, style, pos, scale, fx, ink, bord);
   if (!box) return;
   const { left, right, top, bottom, ay, sy, pad } = box;
   promoWarpBlit(g, W, H, promoWarpCv, warp, left - pad, right + pad, ay + (top - pad) * sy, ay + (bottom + pad) * sy, ay);
@@ -6675,7 +6679,7 @@ function promoWarpBlit(g, W, H, src, warp, x0, x1, y0, y1, ay) {
     }
   }
 }
-function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink) {
+function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord = 1) {
   const fill = ink === 'noir' ? '#0c0c0c' : '#fff';
   const line = ink === 'noir' ? '#fff' : '#000';
   const st = promoStyleOf(style);
@@ -6719,10 +6723,11 @@ function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink) {
   if (f.rot) g.rotate((f.rot * Math.PI) / 180);
   g.scale(f.sx, f.sy);
   if (f.blur) { try { g.filter = `blur(${f.blur}px)`; } catch { /* sans flou */ } }
-  const ow = st.outline * 2;
+  const ow = st.outline * 2 * promoBord(bord);
+  const stroke = (s, x, y) => { if (ow > 0) { g.lineWidth = ow; g.strokeText(s, x, y); } };  // lineWidth 0 : ignoré par le canvas
   if (f.ga) {  // lag : image fantôme
     g.globalAlpha = f.ga * f.alpha;
-    draw(f.gx, f.gy, (s, x, y) => { g.lineWidth = ow; g.strokeStyle = line; g.strokeText(s, x, y); g.fillStyle = fill; g.fillText(s, x, y); });
+    draw(f.gx, f.gy, (s, x, y) => { g.strokeStyle = line; stroke(s, x, y); g.fillStyle = fill; g.fillText(s, x, y); });
   }
   if (f.glow) {  // néon : lueur douce
     g.globalAlpha = 0.4 * f.glow;
@@ -6738,13 +6743,13 @@ function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink) {
   }
   g.globalAlpha = f.alpha;
   draw(0, 0, (s, x, y) => {
-    if (st.shadow) { g.fillStyle = 'rgba(0,0,0,.53)'; g.lineWidth = ow; g.strokeStyle = 'rgba(0,0,0,.53)'; g.strokeText(s, x + st.shadow, y + st.shadow); g.fillText(s, x + st.shadow, y + st.shadow); }
-    g.lineWidth = ow; g.strokeStyle = line; g.strokeText(s, x, y);
+    if (st.shadow) { g.fillStyle = 'rgba(0,0,0,.53)'; g.strokeStyle = 'rgba(0,0,0,.53)'; stroke(s, x + st.shadow, y + st.shadow); g.fillText(s, x + st.shadow, y + st.shadow); }
+    g.strokeStyle = line; stroke(s, x, y);
     g.fillStyle = fill; g.fillText(s, x, y);
   });
   g.restore();
   const wmax = Math.max(...runs.map((r) => r.w));
-  return { left: W / 2 - wmax / 2, right: W / 2 + wmax / 2, top, bottom: top + block, ay: ay + f.dy, sy: f.sy, pad: st.outline * 2 + st.shadow + 6 };
+  return { left: W / 2 - wmax / 2, right: W / 2 + wmax / 2, top, bottom: top + block, ay: ay + f.dy, sy: f.sy, pad: ow + st.shadow + 6 };
 }
 // Texte géant : plan (mots, places, couleurs, réactions au son) calculé une fois, puis chaque image
 // dessine les mots visibles à l'instant t (même rendu que la vidéo du PC)
@@ -6761,14 +6766,16 @@ function promoKinPlan(g, lines, style, pos, scale, kin, feats) {
 }
 // lines + warp : texte géant déformé (même découpage que la vidéo du PC, kinWarpAt) ; fx : animation des paroles,
 // jouée sur chaque mot quand il arrive (kinFxAt, comme la vidéo du PC)
-function drawPromoKin(g, plan, style, t, lines, warp, fx) {
+function drawPromoKin(g, plan, style, t, lines, warp, fx, bord = 1) {
   const ws = lines && warp ? kinWarpAt(plan, lines, warp, t, promoStyleOf(style).font) : null;
-  if (!ws) { drawPromoKinOn(g, plan, style, t, fx); return; }
-  drawPromoKinOn(promoWarpCanvas(KIN_W, KIN_H), plan, style, t, fx);
+  if (!ws) { drawPromoKinOn(g, plan, style, t, fx, bord); return; }
+  drawPromoKinOn(promoWarpCanvas(KIN_W, KIN_H), plan, style, t, fx, bord);
   promoWarpBlit(g, KIN_W, KIN_H, promoWarpCv, ws.w, ...ws.box, ws.ay);
 }
-function drawPromoKinOn(g, plan, style, t, fx) {
+function drawPromoKinOn(g, plan, style, t, fx, bord = 1) {
   const st = promoStyleOf(style);
+  const kb = promoBord(bord);
+  const la = kinLineAlpha(kb);
   const desc = KIN_DESC[st.font] ?? 0.3;
   const cap = KIN_CAP[st.font] ?? 0.72;
   const rgb = (c) => `rgb(${c.join(',')})`;
@@ -6823,9 +6830,11 @@ function drawPromoKinOn(g, plan, style, t, fx) {
       g.fillStyle = rgb(FX_SPLIT[1]); each(f.split * z, 0.35 * A, (s, x, y) => g.fillText(s, x, y));
     }
     const other = p.col.join(',') === '12,12,12' ? '#fff' : '#0c0c0c';
-    g.lineWidth = 2 * Math.max(2, p.em * 0.012);
-    g.strokeStyle = other;
-    each(0, 0.5 * A, (s, x, y) => g.strokeText(s, x, y));
+    if (kb > 0) {
+      g.lineWidth = 2 * Math.max(2, p.em * 0.012) * kb;
+      g.strokeStyle = other;
+      each(0, la * A, (s, x, y) => g.strokeText(s, x, y));
+    }
     g.fillStyle = rgb(p.col);
     each(0, A, (s, x, y) => g.fillText(s, x, y));
     g.restore();
@@ -7052,10 +7061,10 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
       if (v.currentTime >= vs + vlen - 0.04 || v.ended) { try { v.currentTime = vs; v.play().catch(() => {}); } catch { /* boucle */ } }
       drawCover(g, W, H, v);
     }
-    if (giant) { drawPromoKin(g, kplan, style, t, clean, warp, fx); return; }
+    if (giant) { drawPromoKin(g, kplan, style, t, clean, warp, fx, kin.bord); return; }
     const l = clean.find((x) => t >= x.s && t < x.e);
     const li = l ? clean.indexOf(l) : -1;
-    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink, promoWarpAt(warp, clean, li, t - l.s));
+    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink, promoWarpAt(warp, clean, li, t - l.s), kin.bord);
   };
   const fileName = (type) => `${String(title || 'promo').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'promo'} - promo.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
   if (enc) {
@@ -8145,7 +8154,11 @@ function renderPromoStyle() {
       h('div', { class: 'pr-row' }, seg({ haut: 'Haut', centre: 'Milieu', bas: 'Bas' }, promo.pos, (k) => { promo.pos = k; local.set('promoPos', k); })),
       h('label', { class: 'pr-scale' }, 'Taille', h('input', { type: 'range', min: 0.7, max: 1.4, step: 0.05, value: promo.scale, oninput: (e) => {
         promo.scale = Number(e.target.value); local.set('promoScale', promo.scale); promo.result = null; renderPromoPreview();
-      } }))));
+      } })),
+      h('label', { class: 'pr-scale' }, 'Bordure', h('input', { type: 'range', min: 0, max: 3, step: 0.25, value: promo.kin.bord, 'aria-label': 'Épaisseur de la bordure du texte',
+        title: 'Épaisseur du contour des lettres (tout à gauche : pas de contour)', oninput: (e) => {
+          promo.kin = promoKinClean({ ...promo.kin, bord: e.target.value }); local.set('promoKin', promo.kin); promo.result = null; renderPromoPreview();
+        } }))));
 }
 
 // ----- Aperçu (même rendu que la vidéo : 1080x1920 réduit)
@@ -8213,8 +8226,8 @@ function promoSubDraw(i, t, playing) {
   if (promoGiant()) {
     const plan = promoKinPreviewPlan(g, playing);
     // à l'arrêt : la ligne entière (tous ses mots), pour voir la mise en page ; en lecture : avec la déformation
-    drawPromoKin(g, plan, promo.style, playing ? t : l.e - 0.04, playing ? promo.lines.filter((x) => String(x.t || '').trim()) : null, promo.warp, playing ? promo.fx : null);
-  } else drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null, promo.kin.ink, playing ? promoWarpAt(promo.warp, promo.lines, k, t - l.s) : null);
+    drawPromoKin(g, plan, promo.style, playing ? t : l.e - 0.04, playing ? promo.lines.filter((x) => String(x.t || '').trim()) : null, promo.warp, playing ? promo.fx : null, promo.kin.bord);
+  } else drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null, promo.kin.ink, playing ? promoWarpAt(promo.warp, promo.lines, k, t - l.s) : null, promo.kin.bord);
   g.restore();
 }
 // plan du texte géant pour l'aperçu (recalculé quand les paroles, le style ou le son changent)

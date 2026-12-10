@@ -33,6 +33,7 @@ const MODULES = [
   'src/core/trim.js',
   'src/core/world3d.js',
   'src/core/special3d.js',
+  'src/core/sculpt.js',
   'src/youtube/demo.js',
 ];
 

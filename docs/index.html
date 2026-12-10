@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-10T18:38:27.399Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-10T20:21:30.096Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1506,7 +1506,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 10/12/2026 à 19:38</p>
+    <p class="build-stamp">Version du 10/12/2026 à 21:21</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -7103,6 +7103,248 @@ function w3dSpecialCam(plan, t) {
   const h = spHand(t, plan.hand || 0, plan.seed || 1);
   c.x += h[0]; c.y += h[1]; c.z += h[2];
   return c;
+}
+
+
+// ===== src/core/sculpt.js =====
+// Sculpture par champs de distance (SDF) → maillage lisse d'un seul tenant (surface nets), sans
+// modèle 3D extérieur : les personnages des scènes spéciales sont « modelés » ici, comme de l'argile
+// (formes fondues les unes dans les autres), puis articulés (poids de peau calculés ici aussi).
+
+// ---------- bruit
+function spHash3(x, y, z) {
+  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(z | 0, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+// bruit de valeur 3D lisse, dans [0, 1]
+function spNoise3(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const fx = x - xi, fy = y - yi, fz = z - zi;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
+  const l = (a, b, t) => a + (b - a) * t;
+  const h = (i, j, k) => spHash3(xi + i, yi + j, zi + k);
+  return l(l(l(h(0, 0, 0), h(1, 0, 0), u), l(h(0, 1, 0), h(1, 1, 0), u), v), l(l(h(0, 0, 1), h(1, 0, 1), u), l(h(0, 1, 1), h(1, 1, 1), u), v), w);
+}
+const spFbm = (x, y, z, oct = 3) => { let s = 0, a = 0.5, f = 1, n = 0; for (let i = 0; i < oct; i++) { s += a * spNoise3(x * f, y * f, z * f); n += a; a *= 0.5; f *= 2.03; } return s / n; };
+
+// ---------- opérations
+const spSmin = (a, b, k) => { if (k <= 0) return Math.min(a, b); const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
+const spSmax = (a, b, k) => -spSmin(-a, -b, k);
+
+// repère orthonormé dont l'axe y suit dir (et z au plus près de zHint)
+function spBasis(dir, zHint = [0, 0, 1]) {
+  const n = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const y = n(dir);
+  let x = cr(y, zHint);
+  if (Math.hypot(...x) < 1e-6) x = cr(y, [1, 0, 0]);
+  x = n(x);
+  return [x, y, n(cr(x, y))];
+}
+
+// ---------- formes (chacune : d(x, y, z), boîte englobante, réglages de fusion)
+// o : { k: fusion avec ce qui précède, tag, bone, sub: creuse au lieu d'ajouter, disp: (x,y,z) → relief, amp: relief max }
+function spPrim(d, box, o = {}) {
+  return { d, box, k: o.k ?? 0.02, tag: o.tag ?? 0, bone: o.bone ?? null, sub: Boolean(o.sub), disp: o.disp || null, amp: o.amp ?? 0, cut: o.cut || null };
+}
+// cône arrondi (rayon ra en a → rb en b)
+function spCone(a, b, ra, rb, o) {
+  const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2];
+  const L2 = bx * bx + by * by + bz * bz || 1e-9;
+  const r = Math.max(ra, rb);
+  return spPrim((x, y, z) => {
+    const px = x - a[0], py = y - a[1], pz = z - a[2];
+    const t = Math.max(0, Math.min(1, (px * bx + py * by + pz * bz) / L2));
+    return Math.hypot(px - bx * t, py - by * t, pz - bz * t) - (ra + (rb - ra) * t);
+  }, [Math.min(a[0], b[0]) - r, Math.min(a[1], b[1]) - r, Math.min(a[2], b[2]) - r, Math.max(a[0], b[0]) + r, Math.max(a[1], b[1]) + r, Math.max(a[2], b[2]) + r], o);
+}
+// chaîne de cônes passant par des points (rayons au choix à chaque point)
+function spChain(pts, rad, o) { return pts.slice(1).map((p, i) => spCone(pts[i], p, rad[i], rad[i + 1], { ...o, k: i ? (o?.kc ?? 0.004) : o?.k })); }
+// ellipsoïde (rayons r, repère B = [ax, ay, az] ou axes du monde)
+function spEll(c, r, o, B) {
+  const [X, Y, Z] = B || [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const m = Math.max(r[0], r[1], r[2]);
+  return spPrim((x, y, z) => {
+    const px = x - c[0], py = y - c[1], pz = z - c[2];
+    const u = (px * X[0] + py * X[1] + pz * X[2]) / r[0], v = (px * Y[0] + py * Y[1] + pz * Y[2]) / r[1], w = (px * Z[0] + py * Z[1] + pz * Z[2]) / r[2];
+    const k0 = Math.hypot(u, v, w);
+    const k1 = Math.hypot(u / r[0], v / r[1], w / r[2]);
+    return k1 < 1e-9 ? -Math.min(r[0], r[1], r[2]) : (k0 * (k0 - 1)) / k1;
+  }, [c[0] - m, c[1] - m, c[2] - m, c[0] + m, c[1] + m, c[2] + m], o);
+}
+// boîte arrondie (demi-tailles h, arrondi rr, repère B)
+function spBox(c, h, rr, o, B) {
+  const [X, Y, Z] = B || [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const m = Math.hypot(h[0], h[1], h[2]) + rr;
+  return spPrim((x, y, z) => {
+    const px = x - c[0], py = y - c[1], pz = z - c[2];
+    const qx = Math.abs(px * X[0] + py * X[1] + pz * X[2]) - h[0], qy = Math.abs(px * Y[0] + py * Y[1] + pz * Y[2]) - h[1], qz = Math.abs(px * Z[0] + py * Z[1] + pz * Z[2]) - h[2];
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - rr;
+  }, [c[0] - m, c[1] - m, c[2] - m, c[0] + m, c[1] + m, c[2] + m], o);
+}
+// tore (centre c, axe y du repère B), rayon R, épaisseur r
+function spTorus(c, R, r, o, B) {
+  const [X, Y, Z] = B || [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const m = R + r;
+  return spPrim((x, y, z) => {
+    const px = x - c[0], py = y - c[1], pz = z - c[2];
+    const u = px * X[0] + py * X[1] + pz * X[2], v = px * Y[0] + py * Y[1] + pz * Y[2], w = px * Z[0] + py * Z[1] + pz * Z[2];
+    return Math.hypot(Math.hypot(u, w) - R, v) - r;
+  }, [c[0] - m, c[1] - m, c[2] - m, c[0] + m, c[1] + m, c[2] + m], o);
+}
+// une forme quelconque (d et sa boîte)
+const spCustom = (d, box, o) => spPrim(d, box, o);
+
+// ---------- le champ : formes ajoutées (fusion douce) puis creusées
+const spBoxDist = (b, x, y, z) => Math.hypot(Math.max(b[0] - x, 0, x - b[3]), Math.max(b[1] - y, 0, y - b[4]), Math.max(b[2] - z, 0, z - b[5]));
+const spPd = (p, x, y, z) => { let d = p.d(x, y, z); if (p.disp) d += p.disp(x, y, z); if (p.cut) d = spSmax(d, p.cut(x, y, z), p.cut.k ?? 0.004); return d; };
+function spField(prims) {
+  const add = prims.filter((p) => !p.sub), sub = prims.filter((p) => p.sub);
+  const f = (x, y, z) => {
+    let d = 1e9;
+    for (const p of add) {
+      if (d < 1e8 && spBoxDist(p.box, x, y, z) - p.amp >= d + p.k) continue;  // trop loin pour compter
+      const e = spPd(p, x, y, z);
+      d = d >= 1e8 ? e : spSmin(d, e, p.k);
+    }
+    for (const p of sub) {
+      if (spBoxDist(p.box, x, y, z) - p.amp >= p.k - d) continue;
+      d = spSmax(d, -spPd(p, x, y, z), p.k);
+    }
+    return d;
+  };
+  // la forme ajoutée la plus proche (sa couleur, son os)
+  f.nearest = (x, y, z) => {
+    let best = null, bd = 1e9;
+    for (const p of add) {
+      if (spBoxDist(p.box, x, y, z) - p.amp > bd) continue;
+      const e = spPd(p, x, y, z);
+      if (e < bd) { bd = e; best = p; }
+    }
+    return best;
+  };
+  return f;
+}
+// boîte englobant toutes les formes ajoutées (+ marge)
+function spBounds(prims, m = 0.02) {
+  const b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
+  for (const p of prims) if (!p.sub) for (let i = 0; i < 3; i++) { b[i] = Math.min(b[i], p.box[i] - p.amp); b[i + 3] = Math.max(b[i + 3], p.box[i + 3] + p.amp); }
+  return [[b[0] - m, b[1] - m, b[2] - m], [b[3] + m, b[4] + m, b[5] + m]];
+}
+
+// ---------- maillage : « surface nets » (un sommet par cellule traversée, des quadrilatères)
+// Les valeurs loin de la surface sont reprises d'une grille 4 fois plus grossière (bien plus rapide).
+function spMesh(f, lo, hi, h) {
+  const nx = Math.ceil((hi[0] - lo[0]) / h) + 1, ny = Math.ceil((hi[1] - lo[1]) / h) + 1, nz = Math.ceil((hi[2] - lo[2]) / h) + 1;
+  const C = 4;
+  const cx = Math.ceil((nx - 1) / C) + 1, cy = Math.ceil((ny - 1) / C) + 1, cz = Math.ceil((nz - 1) / C) + 1;
+  const G = new Float32Array(cx * cy * cz);
+  for (let k = 0; k < cz; k++) for (let j = 0; j < cy; j++) for (let i = 0; i < cx; i++) G[i + cx * (j + cy * k)] = f(lo[0] + i * C * h, lo[1] + j * C * h, lo[2] + k * C * h);
+  const band = (C * 0.87 + 2.5) * h;
+  const F = new Float32Array(nx * ny * nz);
+  let evals = 0;
+  for (let k = 0; k < nz; k++) {
+    const kk = Math.min(cz - 1, Math.round(k / C));
+    for (let j = 0; j < ny; j++) {
+      const jj = Math.min(cy - 1, Math.round(j / C));
+      for (let i = 0; i < nx; i++) {
+        const q = G[Math.min(cx - 1, Math.round(i / C)) + cx * (jj + cy * kk)];
+        if (Math.abs(q) > band) { F[i + nx * (j + ny * k)] = q; continue; }
+        F[i + nx * (j + ny * k)] = f(lo[0] + i * h, lo[1] + j * h, lo[2] + k * h);
+        evals++;
+      }
+    }
+  }
+  // bords de la grille : toujours dehors (maillage fermé)
+  const at = (i, j, k) => i + nx * (j + ny * k);
+  const cell = new Int32Array((nx - 1) * (ny - 1) * (nz - 1)).fill(-1);
+  const ci = (i, j, k) => i + (nx - 1) * (j + (ny - 1) * k);
+  const pos = [];
+  const E = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+  const cv = new Float64Array(8);
+  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    let mask = 0;
+    for (let c = 0; c < 8; c++) {
+      const v = F[at(i + (c & 1), j + ((c >> 1) & 1), k + ((c >> 2) & 1))];
+      cv[c] = v;
+      if (v < 0) mask |= 1 << c;
+    }
+    if (mask === 0 || mask === 255) continue;
+    let sx = 0, sy = 0, sz = 0, n = 0;
+    for (const [a, b] of E) {
+      if ((cv[a] < 0) === (cv[b] < 0)) continue;
+      const t = cv[a] / (cv[a] - cv[b]);
+      sx += (a & 1) + ((b & 1) - (a & 1)) * t;
+      sy += ((a >> 1) & 1) + (((b >> 1) & 1) - ((a >> 1) & 1)) * t;
+      sz += ((a >> 2) & 1) + (((b >> 2) & 1) - ((a >> 2) & 1)) * t;
+      n++;
+    }
+    cell[ci(i, j, k)] = pos.length / 3;
+    pos.push(lo[0] + (i + sx / n) * h, lo[1] + (j + sy / n) * h, lo[2] + (k + sz / n) * h);
+  }
+  const idx = [];
+  const quad = (a, b, c, d, flip) => {
+    if (a < 0 || b < 0 || c < 0 || d < 0) return;
+    if (flip) [b, d] = [d, b];
+    // la diagonale la plus courte
+    const l = (p, q) => (pos[p * 3] - pos[q * 3]) ** 2 + (pos[p * 3 + 1] - pos[q * 3 + 1]) ** 2 + (pos[p * 3 + 2] - pos[q * 3 + 2]) ** 2;
+    if (l(a, c) <= l(b, d)) idx.push(a, b, c, a, c, d);
+    else idx.push(a, b, d, b, c, d);
+  };
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const v0 = F[at(i, j, k)] < 0;
+    // arête x : cellules autour dans le plan (y, z)
+    if (i < nx - 1 && j > 0 && k > 0 && j < ny - 1 && k < nz - 1 && v0 !== (F[at(i + 1, j, k)] < 0))
+      quad(cell[ci(i, j - 1, k - 1)], cell[ci(i, j, k - 1)], cell[ci(i, j, k)], cell[ci(i, j - 1, k)], !v0);
+    // arête y : plan (z, x)
+    if (j < ny - 1 && i > 0 && k > 0 && i < nx - 1 && k < nz - 1 && v0 !== (F[at(i, j + 1, k)] < 0))
+      quad(cell[ci(i - 1, j, k - 1)], cell[ci(i - 1, j, k)], cell[ci(i, j, k)], cell[ci(i, j, k - 1)], !v0);
+    // arête z : plan (x, y)
+    if (k < nz - 1 && i > 0 && j > 0 && i < nx - 1 && j < ny - 1 && v0 !== (F[at(i, j, k + 1)] < 0))
+      quad(cell[ci(i - 1, j - 1, k)], cell[ci(i, j - 1, k)], cell[ci(i, j, k)], cell[ci(i - 1, j, k)], !v0);
+  }
+  return { pos: new Float32Array(pos), idx: new Uint32Array(idx), evals, grid: nx * ny * nz };
+}
+
+// normales (gradient du champ) et occlusion ambiante (creux plus sombres), par sommet
+function spShade(f, pos, h, aoStep = 0.012) {
+  const n = pos.length / 3, N = new Float32Array(n * 3), AO = new Float32Array(n);
+  const e = h * 0.5;
+  for (let v = 0; v < n; v++) {
+    const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
+    let gx = f(x + e, y, z) - f(x - e, y, z), gy = f(x, y + e, z) - f(x, y - e, z), gz = f(x, y, z + e) - f(x, y, z - e);
+    const l = Math.hypot(gx, gy, gz) || 1;
+    gx /= l; gy /= l; gz /= l;
+    N[v * 3] = gx; N[v * 3 + 1] = gy; N[v * 3 + 2] = gz;
+    let occ = 0;
+    for (let s = 1; s <= 4; s++) { const dd = s * aoStep; occ += Math.max(0, dd - f(x + gx * dd, y + gy * dd, z + gz * dd)) / (1 << s); }
+    AO[v] = Math.max(0.25, Math.min(1, 1 - (occ / aoStep) * 1.6));
+  }
+  return { N, AO };
+}
+
+// poids de peau : chaque sommet suit l'os de sa forme (poids 1), et se mêle à l'os parent ou enfant
+// seulement autour de l'articulation qui les relie (boule de rayon R[os enfant]) : pas d'épaule qui
+// suit tout le flanc quand le bras se lève.
+// joint[os] : point de l'articulation (début de l'os) ; parent[os] ; R[os] : rayon du mélange à cette articulation
+function spSkin(pos, boneOf, joint, parent, R, names) {
+  const n = pos.length / 3, SI = new Uint16Array(n * 4), SW = new Float32Array(n * 4);
+  const id = new Map(names.map((b, i) => [b, i]));
+  const kids = {};
+  for (const b of names) if (parent[b]) (kids[parent[b]] ||= []).push(b);
+  for (let v = 0; v < n; v++) {
+    const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
+    const own = boneOf(v);
+    const ws = [{ b: own, w: 1 }];
+    const near = (j, r) => { const p = joint[j]; const d = Math.hypot(x - p[0], y - p[1], z - p[2]) / r; return Math.exp(-d * d); };
+    if (parent[own]) ws.push({ b: parent[own], w: near(own, R[own]) });
+    for (const c of kids[own] || []) ws.push({ b: c, w: near(c, R[c]) });
+    ws.sort((p, q) => q.w - p.w);
+    const top = ws.slice(0, 4), sum = top.reduce((s, c) => s + c.w, 0);
+    top.forEach((c, i) => { SI[v * 4 + i] = id.get(c.b); SW[v * 4 + i] = c.w / sum; });
+  }
+  return { SI, SW };
 }
 
 
@@ -13143,8 +13385,12 @@ const PROMO_DURS = [10, 15, 20, 30, 45, 60];
 function promoKinClean(k) {
   k = k && typeof k === 'object' ? k : {};
   return { layout: KIN_LAYOUTS[k.layout] ? k.layout : 'classique', ink: KIN_INKS[k.ink] ? k.ink : 'blanc',
-    accent: k.accent in KIN_ACCENTS ? k.accent : 'aucune', adapt: Boolean(k.adapt) };
+    accent: k.accent in KIN_ACCENTS ? k.accent : 'aucune', adapt: Boolean(k.adapt), bord: promoBord(k.bord) };
 }
+// Bordure du texte : 0 (aucune) à 3 fois celle du style, 1 par défaut (même valeur pour la vidéo du PC)
+function promoBord(b) { b = Number(b); return Number.isFinite(b) ? Math.round(Math.max(0, Math.min(3, b)) * 4) / 4 : 1; }
+// contour du texte géant : un peu plus marqué quand la bordure est plus épaisse
+const kinLineAlpha = (b) => (b > 1 ? Math.min(0.9, 0.5 + 0.2 * (b - 1)) : 0.5);
 const promo = {
   hello: null, projects: null, visuals: null, audio: null, vocals: null, start: 0, dur: 20, lines: [], bg: null,
   style: local.get('promoStyle', 'impact'), fx: local.get('promoFx', 'pop'), warp: local.get('promoWarp', 'aucune'), kin: promoKinClean(local.get('promoKin', null)), pos: local.get('promoPos', 'centre'), scale: Number(local.get('promoScale', 1)) || 1,
@@ -13831,10 +14077,10 @@ function promoWrap(g, text, maxW) {
 // Déformation (fxWarp) : le texte est dessiné à part, puis recollé en tranches qui glissent ou en
 // colonnes étirées (même découpage que la vidéo du PC)
 let promoWarpCv = null;
-function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink, warp) {
-  if (!warp) { drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink); return; }
+function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink, warp, bord = 1) {
+  if (!warp) { drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord); return; }
   const o = promoWarpCanvas(W, H);
-  const box = drawPromoSubOn(o, W, H, text, style, pos, scale, fx, ink);
+  const box = drawPromoSubOn(o, W, H, text, style, pos, scale, fx, ink, bord);
   if (!box) return;
   const { left, right, top, bottom, ay, sy, pad } = box;
   promoWarpBlit(g, W, H, promoWarpCv, warp, left - pad, right + pad, ay + (top - pad) * sy, ay + (bottom + pad) * sy, ay);
@@ -13886,7 +14132,7 @@ function promoWarpBlit(g, W, H, src, warp, x0, x1, y0, y1, ay) {
     }
   }
 }
-function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink) {
+function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord = 1) {
   const fill = ink === 'noir' ? '#0c0c0c' : '#fff';
   const line = ink === 'noir' ? '#fff' : '#000';
   const st = promoStyleOf(style);
@@ -13930,10 +14176,11 @@ function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink) {
   if (f.rot) g.rotate((f.rot * Math.PI) / 180);
   g.scale(f.sx, f.sy);
   if (f.blur) { try { g.filter = `blur(${f.blur}px)`; } catch { /* sans flou */ } }
-  const ow = st.outline * 2;
+  const ow = st.outline * 2 * promoBord(bord);
+  const stroke = (s, x, y) => { if (ow > 0) { g.lineWidth = ow; g.strokeText(s, x, y); } };  // lineWidth 0 : ignoré par le canvas
   if (f.ga) {  // lag : image fantôme
     g.globalAlpha = f.ga * f.alpha;
-    draw(f.gx, f.gy, (s, x, y) => { g.lineWidth = ow; g.strokeStyle = line; g.strokeText(s, x, y); g.fillStyle = fill; g.fillText(s, x, y); });
+    draw(f.gx, f.gy, (s, x, y) => { g.strokeStyle = line; stroke(s, x, y); g.fillStyle = fill; g.fillText(s, x, y); });
   }
   if (f.glow) {  // néon : lueur douce
     g.globalAlpha = 0.4 * f.glow;
@@ -13949,13 +14196,13 @@ function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink) {
   }
   g.globalAlpha = f.alpha;
   draw(0, 0, (s, x, y) => {
-    if (st.shadow) { g.fillStyle = 'rgba(0,0,0,.53)'; g.lineWidth = ow; g.strokeStyle = 'rgba(0,0,0,.53)'; g.strokeText(s, x + st.shadow, y + st.shadow); g.fillText(s, x + st.shadow, y + st.shadow); }
-    g.lineWidth = ow; g.strokeStyle = line; g.strokeText(s, x, y);
+    if (st.shadow) { g.fillStyle = 'rgba(0,0,0,.53)'; g.strokeStyle = 'rgba(0,0,0,.53)'; stroke(s, x + st.shadow, y + st.shadow); g.fillText(s, x + st.shadow, y + st.shadow); }
+    g.strokeStyle = line; stroke(s, x, y);
     g.fillStyle = fill; g.fillText(s, x, y);
   });
   g.restore();
   const wmax = Math.max(...runs.map((r) => r.w));
-  return { left: W / 2 - wmax / 2, right: W / 2 + wmax / 2, top, bottom: top + block, ay: ay + f.dy, sy: f.sy, pad: st.outline * 2 + st.shadow + 6 };
+  return { left: W / 2 - wmax / 2, right: W / 2 + wmax / 2, top, bottom: top + block, ay: ay + f.dy, sy: f.sy, pad: ow + st.shadow + 6 };
 }
 // Texte géant : plan (mots, places, couleurs, réactions au son) calculé une fois, puis chaque image
 // dessine les mots visibles à l'instant t (même rendu que la vidéo du PC)
@@ -13972,14 +14219,16 @@ function promoKinPlan(g, lines, style, pos, scale, kin, feats) {
 }
 // lines + warp : texte géant déformé (même découpage que la vidéo du PC, kinWarpAt) ; fx : animation des paroles,
 // jouée sur chaque mot quand il arrive (kinFxAt, comme la vidéo du PC)
-function drawPromoKin(g, plan, style, t, lines, warp, fx) {
+function drawPromoKin(g, plan, style, t, lines, warp, fx, bord = 1) {
   const ws = lines && warp ? kinWarpAt(plan, lines, warp, t, promoStyleOf(style).font) : null;
-  if (!ws) { drawPromoKinOn(g, plan, style, t, fx); return; }
-  drawPromoKinOn(promoWarpCanvas(KIN_W, KIN_H), plan, style, t, fx);
+  if (!ws) { drawPromoKinOn(g, plan, style, t, fx, bord); return; }
+  drawPromoKinOn(promoWarpCanvas(KIN_W, KIN_H), plan, style, t, fx, bord);
   promoWarpBlit(g, KIN_W, KIN_H, promoWarpCv, ws.w, ...ws.box, ws.ay);
 }
-function drawPromoKinOn(g, plan, style, t, fx) {
+function drawPromoKinOn(g, plan, style, t, fx, bord = 1) {
   const st = promoStyleOf(style);
+  const kb = promoBord(bord);
+  const la = kinLineAlpha(kb);
   const desc = KIN_DESC[st.font] ?? 0.3;
   const cap = KIN_CAP[st.font] ?? 0.72;
   const rgb = (c) => `rgb(${c.join(',')})`;
@@ -14034,9 +14283,11 @@ function drawPromoKinOn(g, plan, style, t, fx) {
       g.fillStyle = rgb(FX_SPLIT[1]); each(f.split * z, 0.35 * A, (s, x, y) => g.fillText(s, x, y));
     }
     const other = p.col.join(',') === '12,12,12' ? '#fff' : '#0c0c0c';
-    g.lineWidth = 2 * Math.max(2, p.em * 0.012);
-    g.strokeStyle = other;
-    each(0, 0.5 * A, (s, x, y) => g.strokeText(s, x, y));
+    if (kb > 0) {
+      g.lineWidth = 2 * Math.max(2, p.em * 0.012) * kb;
+      g.strokeStyle = other;
+      each(0, la * A, (s, x, y) => g.strokeText(s, x, y));
+    }
     g.fillStyle = rgb(p.col);
     each(0, A, (s, x, y) => g.fillText(s, x, y));
     g.restore();
@@ -14263,10 +14514,10 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
       if (v.currentTime >= vs + vlen - 0.04 || v.ended) { try { v.currentTime = vs; v.play().catch(() => {}); } catch { /* boucle */ } }
       drawCover(g, W, H, v);
     }
-    if (giant) { drawPromoKin(g, kplan, style, t, clean, warp, fx); return; }
+    if (giant) { drawPromoKin(g, kplan, style, t, clean, warp, fx, kin.bord); return; }
     const l = clean.find((x) => t >= x.s && t < x.e);
     const li = l ? clean.indexOf(l) : -1;
-    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink, promoWarpAt(warp, clean, li, t - l.s));
+    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink, promoWarpAt(warp, clean, li, t - l.s), kin.bord);
   };
   const fileName = (type) => `${String(title || 'promo').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'promo'} - promo.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
   if (enc) {
@@ -15356,7 +15607,11 @@ function renderPromoStyle() {
       h('div', { class: 'pr-row' }, seg({ haut: 'Haut', centre: 'Milieu', bas: 'Bas' }, promo.pos, (k) => { promo.pos = k; local.set('promoPos', k); })),
       h('label', { class: 'pr-scale' }, 'Taille', h('input', { type: 'range', min: 0.7, max: 1.4, step: 0.05, value: promo.scale, oninput: (e) => {
         promo.scale = Number(e.target.value); local.set('promoScale', promo.scale); promo.result = null; renderPromoPreview();
-      } }))));
+      } })),
+      h('label', { class: 'pr-scale' }, 'Bordure', h('input', { type: 'range', min: 0, max: 3, step: 0.25, value: promo.kin.bord, 'aria-label': 'Épaisseur de la bordure du texte',
+        title: 'Épaisseur du contour des lettres (tout à gauche : pas de contour)', oninput: (e) => {
+          promo.kin = promoKinClean({ ...promo.kin, bord: e.target.value }); local.set('promoKin', promo.kin); promo.result = null; renderPromoPreview();
+        } }))));
 }
 
 // ----- Aperçu (même rendu que la vidéo : 1080x1920 réduit)
@@ -15424,8 +15679,8 @@ function promoSubDraw(i, t, playing) {
   if (promoGiant()) {
     const plan = promoKinPreviewPlan(g, playing);
     // à l'arrêt : la ligne entière (tous ses mots), pour voir la mise en page ; en lecture : avec la déformation
-    drawPromoKin(g, plan, promo.style, playing ? t : l.e - 0.04, playing ? promo.lines.filter((x) => String(x.t || '').trim()) : null, promo.warp, playing ? promo.fx : null);
-  } else drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null, promo.kin.ink, playing ? promoWarpAt(promo.warp, promo.lines, k, t - l.s) : null);
+    drawPromoKin(g, plan, promo.style, playing ? t : l.e - 0.04, playing ? promo.lines.filter((x) => String(x.t || '').trim()) : null, promo.warp, playing ? promo.fx : null, promo.kin.bord);
+  } else drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null, promo.kin.ink, playing ? promoWarpAt(promo.warp, promo.lines, k, t - l.s) : null, promo.kin.bord);
   g.restore();
 }
 // plan du texte géant pour l'aperçu (recalculé quand les paroles, le style ou le son changent)
@@ -17782,89 +18037,302 @@ const w3SpMesh = (T, geo, mat, parent, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, 
   parent.add(o);
   return o;
 };
-// l'homme en sweat à capuche, menottes aux poignets, aux chevilles, au cou et à la taille
-function w3SpMan(T) {
-  const cloth = new T.MeshStandardMaterial({ color: 0x25272d, roughness: 0.93 });
-  const hood = new T.MeshStandardMaterial({ color: 0x25272d, roughness: 0.93, side: T.DoubleSide });
-  const pants = new T.MeshStandardMaterial({ color: 0x18191d, roughness: 0.95 });
-  const skin = new T.MeshStandardMaterial({ color: 0x6b4d3c, roughness: 0.65 });
-  const mask = new T.MeshStandardMaterial({ color: 0x111114, roughness: 0.97 });
-  const eyeM = new T.MeshStandardMaterial({ color: 0x0b0908, roughness: 0.2 });
-  const shoe = new T.MeshStandardMaterial({ color: 0x0f0f11, roughness: 0.55 });
-  const iron = new T.MeshStandardMaterial({ color: 0x4a4b50, metalness: 0.92, roughness: 0.32 });
-  const cap = (r, l) => new T.CapsuleGeometry(r, l, 4, 12);
-  const ring = (r, tb) => new T.TorusGeometry(r, tb, 8, 18);
-  return w3SpRig(T, (J) => {
-    const m = (...a) => w3SpMesh(T, ...a);
-    m(new T.SphereGeometry(0.17, 16, 10), pants, J.hips, 0, 0, 0, 1, 0.72, 0.76);
-    m(cap(0.14, 0.14), cloth, J.spine, 0, 0.13, 0, 1.18, 1, 0.8);
-    m(cap(0.16, 0.2), cloth, J.chest, 0, 0.1, 0, 1.3, 1, 0.78);
-    m(new T.SphereGeometry(0.1, 12, 8), cloth, J.chest, 0, 0.19, 0, 2.3, 0.7, 1.15);
-    m(new T.CylinderGeometry(0.048, 0.055, 0.12, 10), skin, J.neck, 0, 0.03, 0);
-    // cagoule noire : seule la fente des yeux est ouverte
-    m(new T.SphereGeometry(0.1, 18, 14), mask, J.head, 0, 0.1, 0.01, 0.92, 1.12, 1.02);
-    m(new T.SphereGeometry(0.1015, 20, 6, Math.PI / 2 - 0.62, 1.24, 1.32, 0.2), skin, J.head, 0, 0.1, 0.01, 0.92, 1.12, 1.02);
-    for (const s of [-1, 1]) m(new T.SphereGeometry(0.012, 8, 6), eyeM, J.head, 0.033 * s, 0.1 + 0.1 * 1.12 * Math.cos(1.42), 0.01 + 0.1 * 1.02 * Math.sin(1.42) * 0.985, 1.3, 0.8, 0.6);
-    m(new T.SphereGeometry(0.137, 20, 14, Math.PI / 2 + 1.1, Math.PI * 2 - 2.2), hood, J.head, 0, 0.115, -0.02, 1, 1.1, 1.14);
-    for (const k of ['L', 'R']) {
-      m(cap(0.06, 0.2), cloth, J[`arm${k}`], 0, -0.15, 0);
-      m(cap(0.052, 0.17), cloth, J[`fore${k}`], 0, -0.12, 0);
-      m(new T.SphereGeometry(0.048, 10, 8), skin, J[`hand${k}`], 0, -0.05, 0, 0.75, 1.3, 0.5);
-      m(cap(0.08, 0.3), pants, J[`leg${k}`], 0, -0.22, 0);
-      m(cap(0.062, 0.32), pants, J[`shin${k}`], 0, -0.22, 0);
-      m(new T.BoxGeometry(0.1, 0.07, 0.25), shoe, J[`foot${k}`], 0, -0.03, 0.06);
-      m(ring(0.063, 0.017), iron, J[`fore${k}`], 0, -0.22, 0, 1, 1, 1, Math.PI / 2);
-      m(ring(0.074, 0.018), iron, J[`shin${k}`], 0, -0.38, 0, 1, 1, 1, Math.PI / 2);
-    }
-    m(ring(0.074, 0.02), iron, J.neck, 0, 0.03, 0, 1, 1, 1, Math.PI / 2);
-    m(ring(0.19, 0.022), iron, J.hips, 0, 0.05, 0, 1, 0.78, 1, Math.PI / 2);
-  });
+// ---------- personnages sculptés (src/core/sculpt.js) : un seul maillage lisse par partie, articulé
+// par les os du corps (pas d'assemblage de boules). Calculés une fois, gardés pour les scènes suivantes.
+const W3SP_CACHE = new Map();
+const W3SP_BONES = ['hips', ...W3SP_JOINTS];
+// os parent, et rayon du mélange de la peau autour de chaque articulation
+const W3SP_PARENT = { spine: 'hips', chest: 'spine', neck: 'chest', head: 'neck', armL: 'chest', foreL: 'armL', handL: 'foreL', armR: 'chest', foreR: 'armR', handR: 'foreR',
+  legL: 'hips', shinL: 'legL', footL: 'shinL', legR: 'hips', shinR: 'legR', footR: 'shinR' };
+const W3SP_BLEND = { spine: 0.2, chest: 0.2, neck: 0.07, head: 0.06, armL: 0.075, foreL: 0.055, handL: 0.035, armR: 0.075, foreR: 0.055, handR: 0.035,
+  legL: 0.1, shinL: 0.065, footL: 0.05, legR: 0.1, shinR: 0.065, footR: 0.05 };
+// maillage sculpté : couleur(c, forme, x, y, z) par sommet (× creux), classe(forme) → groupe de matière
+function w3SpSculpt(T, prims, h, paint, cls, aoStep = 0.012, keep = false) {
+  const f = spField(prims);
+  const [lo, hi] = spBounds(prims, 2.5 * h);
+  const m = spMesh(f, lo, hi, h);
+  const { N, AO } = spShade(f, m.pos, h, aoStep);
+  const n = m.pos.length / 3, C = new Float32Array(n * 3), near = new Array(n), c = new T.Color();
+  for (let v = 0; v < n; v++) {
+    const x = m.pos[v * 3], y = m.pos[v * 3 + 1], z = m.pos[v * 3 + 2];
+    const p = f.nearest(x, y, z);
+    near[v] = p;
+    paint(c, p, x, y, z);
+    const a = AO[v];
+    C[v * 3] = c.r * a; C[v * 3 + 1] = c.g * a; C[v * 3 + 2] = c.b * a;
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(m.pos, 3));
+  g.setAttribute('normal', new T.BufferAttribute(N, 3));
+  g.setAttribute('color', new T.BufferAttribute(C, 3));
+  // triangles rangés par matière (peau, tissu, chaussures…)
+  const groups = [];
+  for (let t = 0; t < m.idx.length; t += 3) { const k = cls ? cls(near[m.idx[t]]) : 0; (groups[k] ||= []).push(m.idx[t], m.idx[t + 1], m.idx[t + 2]); }
+  const idx = new Uint32Array(m.idx.length);
+  let o = 0;
+  groups.forEach((list, k) => { if (!list?.length) return; idx.set(list, o); g.addGroup(o, list.length, k); o += list.length; });
+  g.setIndex(new T.BufferAttribute(idx, 1));
+  if (keep) g.userData.near = near;  // pour les poids de peau
+  return g;
 }
-// le squelette : crâne aux orbites qui brillent, côtes, colonne, bassin, os des membres (couleur au choix)
+function w3SpSkinGeo(T, g, segs) {
+  const near = g.userData.near;
+  const { SI, SW } = spSkin(g.attributes.position.array, (v) => near[v].bone, segs, W3SP_PARENT, W3SP_BLEND, W3SP_BONES);
+  g.setAttribute('skinIndex', new T.Uint16BufferAttribute(SI, 4));
+  g.setAttribute('skinWeight', new T.Float32BufferAttribute(SW, 4));
+  delete g.userData.near;
+  return g;
+}
+const W3SP_BIND = { y: 0, armL: [0, 0, 0.8], armR: [0, 0, -0.8], legL: [0, 0, 0.04], legR: [0, 0, -0.04] };
+function w3SpBindRig(T) {
+  const rig = w3SpRig(T, () => {});
+  w3SpPose(rig, W3SP_BIND);
+  rig.root.updateMatrixWorld(true);
+  const v = new T.Vector3();
+  rig.L = (j, x = 0, y = 0, z = 0) => rig.J[j].localToWorld(v.set(x, y, z)).toArray();
+  rig.B = (j) => { const e = rig.J[j].matrixWorld.elements; return [[e[0], e[1], e[2]], [e[4], e[5], e[6]], [e[8], e[9], e[10]]]; };
+  rig.segs = Object.fromEntries(W3SP_BONES.map((b) => [b, rig.L(b)]));  // articulations (début de chaque os)
+  return rig;
+}
+
+// le jeune homme (20 ans) : cheveux bruns en bataille avec frange, moustache fine et barbe au menton,
+// pull noir en maille à motif camouflage gris, chaîne en argent, jean, baskets blanches
+const W3SP_YOUNG_COL = { skin: 0xd6a68c, lips: 0xc58a7d, hair: 0x2a1c14, top: 0x17181b, camo: 0x3b3e44, camo2: 0x26282c, pants: 0x2b3446, sock: 0xe2e2e0, shoe: 0xebe8e1, sole: 0xf4f2ec };
+function w3SpYoungGeo(T, rig) {
+  const { L, B } = rig;
+  const H = (x, y, z) => L('head', x, y, z);
+  const top = { tag: 'top' };
+  const jean = { tag: 'pants' };
+  // --- le corps (pull, jean, baskets)
+  const body = [
+    spEll(L('hips', 0, -0.03, 0), [0.165, 0.12, 0.115], { ...jean, bone: 'hips' }),
+    ...[-1, 1].map((s) => spEll(L('hips', 0.065 * s, -0.085, -0.04), [0.085, 0.09, 0.078], { ...jean, bone: 'hips', k: 0.04 })),
+    spEll(L('spine', 0, 0.05, 0), [0.156, 0.1, 0.106], { ...top, bone: 'spine', k: 0.06 }),
+    spEll(L('spine', 0, 0.17, 0.003), [0.158, 0.11, 0.108], { ...top, bone: 'spine', k: 0.06 }),
+    spEll(L('chest', 0, 0.02, 0.004), [0.164, 0.12, 0.112], { ...top, bone: 'chest', k: 0.06 }),
+    spEll(L('chest', 0, 0.12, 0.006), [0.17, 0.1, 0.114], { ...top, bone: 'chest', k: 0.06 }),
+    spEll(L('chest', 0, 0.15, 0.024), [0.15, 0.07, 0.094], { ...top, bone: 'chest', k: 0.05 }),
+    spEll(L('chest', 0, 0.16, -0.03), [0.15, 0.08, 0.08], { ...top, bone: 'chest', k: 0.05 }),
+    ...[-1, 1].map((s) => spCone(L('chest', 0.035 * s, 0.235, -0.012), L('chest', 0.165 * s, 0.195, -0.006), 0.052, 0.056, { ...top, bone: 'chest', k: 0.05 })),
+    spTorus(L('chest', 0, 0.236, 0.006), 0.064, 0.012, { tag: 'top', bone: 'chest', k: 0.012 }),  // col en maille côtelée
+    spCone(L('chest', 0, 0.18, -0.004), L('head', 0, 0.0, -0.006), 0.046, 0.044, { tag: 'top', bone: 'neck', k: 0.02 }),
+  ];
+  for (const k of ['L', 'R']) {
+    body.push(
+      spEll(L(`arm${k}`, 0, -0.03, 0), [0.058, 0.07, 0.062], { ...top, bone: `arm${k}`, k: 0.04 }),
+      spCone(L(`arm${k}`, 0, -0.03, 0), L(`fore${k}`), 0.059, 0.049, { ...top, bone: `arm${k}`, k: 0.03 }),
+      spEll(L(`fore${k}`, 0, 0, -0.004), [0.048, 0.05, 0.048], { ...top, bone: `fore${k}`, k: 0.02 }),
+      spCone(L(`fore${k}`), L(`hand${k}`, 0, 0.03, 0), 0.048, 0.041, { ...top, bone: `fore${k}`, k: 0.02 }),
+      spTorus(L(`hand${k}`, 0, 0.032, 0), 0.036, 0.009, { tag: 'top', bone: `fore${k}`, k: 0.008 }, B(`fore${k}`)),
+      spCone(L(`leg${k}`), L(`shin${k}`), 0.09, 0.062, { ...jean, bone: `leg${k}`, k: 0.04 }),
+      spEll(L(`shin${k}`, 0, 0, 0.008), [0.058, 0.06, 0.058], { ...jean, bone: `shin${k}`, k: 0.02 }),
+      spCone(L(`shin${k}`), L(`foot${k}`, 0, 0.075, 0), 0.058, 0.052, { ...jean, bone: `shin${k}`, k: 0.02 }),
+      spTorus(L(`foot${k}`, 0, 0.07, 0.002), 0.048, 0.013, { tag: 'pants', bone: `shin${k}`, k: 0.012 }, B(`shin${k}`)),  // bas du jean qui tombe
+      spCone(L(`foot${k}`, 0, 0.07, 0), L(`foot${k}`, 0, 0, 0), 0.036, 0.034, { tag: 'sock', bone: `foot${k}`, k: 0.01 }),
+    );
+    const fy = L(`foot${k}`)[1];
+    const up = spEll(L(`foot${k}`, 0, -0.014, 0.046), [0.048, 0.043, 0.127], { tag: 'shoe', bone: `foot${k}`, k: 0.015 }, B(`foot${k}`));
+    up.cut = (x, y) => fy - 0.046 - y;
+    body.push(up,
+      spEll(L(`foot${k}`, 0, 0.02, -0.025), [0.045, 0.032, 0.052], { tag: 'shoe', bone: `foot${k}`, k: 0.012 }, B(`foot${k}`)),
+      spBox(L(`foot${k}`, 0, -0.047, 0.047), [0.038, 0.01, 0.112], 0.009, { tag: 'sole', bone: `foot${k}`, k: 0.006 }, B(`foot${k}`)));
+  }
+  // --- la tête (plus fine) : visage, oreilles, cheveux
+  const hairCut = (x, y, z) => {
+    const p = [x - H(0, 0, 0)[0], y - H(0, 0, 0)[1], z - H(0, 0, 0)[2]];
+    let hl = 0.035 + 0.112 * w3SpEase((p[2] + 0.05) / 0.12);  // nuque → frange sur le front
+    if (Math.abs(p[0]) > 0.06 && p[2] > -0.035 && p[2] < 0.06) hl = Math.max(hl, 0.112 + 0.02 * w3SpEase((p[2] - 0.02) / 0.04));  // au-dessus des oreilles
+    return hl - p[1];
+  };
+  hairCut.k = 0.006;
+  // cheveux : quelques grosses mèches lisses, frange en bataille
+  const hairDisp = (x, y, z) => 0.012 * (spNoise3(x * 22, y * 14, z * 9) - 0.5);
+  const hair = spEll(H(0, 0.122, -0.004), [0.091, 0.112, 0.107], { tag: 'hair', bone: 'head', k: 0.004, disp: hairDisp, amp: 0.006 });
+  hair.cut = hairCut;
+  const head = [
+    spCone(L('chest', 0, 0.17, -0.004), H(0, 0.04, -0.006), 0.05, 0.049, { tag: 'skin', bone: 'neck', k: 0.02 }),
+    spEll(H(0, 0.115, -0.006), [0.079, 0.1, 0.095], { tag: 'skin', bone: 'head', k: 0.03 }),
+    spEll(H(0, 0.068, 0.03), [0.064, 0.064, 0.068], { tag: 'skin', bone: 'head', k: 0.045 }),
+    spEll(H(0, 0.028, 0.04), [0.042, 0.026, 0.042], { tag: 'skin', bone: 'head', k: 0.035 }),
+    spEll(H(0, 0.082, 0.098), [0.0105, 0.016, 0.012], { tag: 'skin', bone: 'head', k: 0.018 }),  // petit nez arrondi
+    ...[-1, 1].map((s) => spEll(H(0.08 * s, 0.094, -0.004), [0.012, 0.024, 0.017], { tag: 'skin', bone: 'head', k: 0.008 })),
+    hair,
+    ...[[-0.05, 0.02], [-0.022, -0.012], [0.008, 0.016], [0.038, -0.01], [0.062, 0.012]].map(([x, dx]) => spCone(H(x * 0.7, 0.195, 0.05), H(x + dx, 0.142 + Math.abs(dx) * 0.4, 0.093 - Math.abs(x) * 0.3), 0.021, 0.008, { tag: 'hair', bone: 'head', k: 0.012 })),
+  ];
+  // --- les mains (plus fines)
+  const hands = [];
+  for (const [s, k] of [[1, 'L'], [-1, 'R']]) {
+    const hb = B(`hand${k}`), P = (x, y, z) => L(`hand${k}`, x, y, z), o = { tag: 'skin', bone: `hand${k}` };
+    hands.push(spCone(P(0, 0.05, 0), P(0, -0.02, 0), 0.024, 0.027, { ...o, k: 0.01 }),
+      spBox(P(0, -0.062, 0.002), [0.007, 0.038, 0.031], 0.0135, { ...o, k: 0.014 }, hb));
+    hands.push(spBox(P(-s * 0.006, -0.118, 0.002), [0.006, 0.026, 0.03], 0.0115, { ...o, k: 0.012 }, spBasis(rig.L(`hand${k}`, -s * 0.5, -1, 0).map((v, i) => v - rig.L(`hand${k}`)[i]), [hb[2][0], hb[2][1], hb[2][2]])));
+    hands.push(spCone(P(-s * 0.004, -0.04, 0.028), P(-s * 0.016, -0.09, 0.043), 0.012, 0.01, { ...o, k: 0.012 }));
+  }
+  // --- couleurs
+  const C = Object.fromEntries(Object.entries(W3SP_YOUNG_COL).map(([k, v]) => [k, new T.Color(v)]));
+  const tmp = new T.Color();
+  const h0 = H(0, 0, 0);
+  const paint = (c, p, x, y, z) => {
+    const tag = p?.tag || 'skin';
+    if (tag === 'top') {  // pull noir, camouflage gris en grandes taches douces
+      const n = spFbm(x * 5 + 3.1, y * 4, z * 5, 2);
+      c.copy(C.top).lerp(C.camo, w3SpEase((n - 0.53) / 0.05) * 0.55);
+    } else if (tag === 'brow') c.copy(C.hair);
+    else if (tag === 'mouth') c.copy(C.lips).multiplyScalar(0.55);
+    else if (C[tag]) c.copy(C[tag]);
+    else c.setRGB(0.6, 0.6, 0.6);
+  };
+  const cls = (p) => ({ skin: 0, lips: 0, hair: 1, brow: 1, mouth: 0, top: 2, pants: 2, sock: 2, shoe: 3, sole: 3 }[p?.tag] ?? 0);
+  // chaîne en argent : posée sur le pull (points ramenés sur la surface du corps), dans le repère de la poitrine
+  const fb = spField(body), c0 = L('chest'), chain = [];
+  for (let i = 0, N = 76; i < N; i++) {
+    const a = (i / N) * Math.PI * 2, fr = Math.max(0, Math.cos(a));
+    const p = [c0[0] + 0.08 * Math.sin(a), c0[1] + 0.226 - 0.088 * fr * fr, c0[2] + 0.01 + 0.09 * Math.cos(a)];
+    for (let it = 0; it < 6; it++) {
+      const d = fb(...p), e = 0.002;
+      const g = [fb(p[0] + e, p[1], p[2]) - fb(p[0] - e, p[1], p[2]), fb(p[0], p[1] + e, p[2]) - fb(p[0], p[1] - e, p[2]), fb(p[0], p[1], p[2] + e) - fb(p[0], p[1], p[2] - e)];
+      const l = Math.hypot(...g) || 1;
+      for (let j = 0; j < 3; j++) p[j] -= (g[j] / l) * (d - 0.0045);
+    }
+    chain.push([p[0] - c0[0], p[1] - c0[1], p[2] - c0[2]]);
+  }
+  return {
+    chain,
+    body: w3SpSkinGeo(T, w3SpSculpt(T, body, 0.0095, paint, cls, 0.025, true), rig.segs),
+    head: w3SpSkinGeo(T, w3SpSculpt(T, head, 0.0036, paint, cls, 0.012, true), rig.segs),
+    hands: w3SpSkinGeo(T, w3SpSculpt(T, hands, 0.0034, paint, cls, 0.008, true), rig.segs),
+  };
+}
+function w3SpYoung(T) {
+  const rig = w3SpBindRig(T);
+  let geo = W3SP_CACHE.get('young');
+  if (!geo) { geo = w3SpYoungGeo(T, rig); W3SP_CACHE.set('young', geo); }
+  const mats = [new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.52, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new T.Color(0xffd0b8) }),
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 }),
+    new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.97, sheen: 0.8, sheenRoughness: 0.9, sheenColor: new T.Color(0x6a6c72) }),
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 })];
+  const skel = new T.Skeleton(W3SP_BONES.map((b) => rig.J[b]));
+  for (const g of [geo.body, geo.head, geo.hands]) {
+    const sm = new T.SkinnedMesh(g, mats);
+    sm.frustumCulled = false; sm.castShadow = true; sm.receiveShadow = true;
+    rig.root.add(sm);
+    sm.bind(skel, new T.Matrix4());
+  }
+  // yeux (marron), puce à l'oreille, chaîne en argent sur le pull
+  const H = (x, y, z) => new T.Vector3(...rig.L('head', x, y, z)).sub(rig.J.head.getWorldPosition(new T.Vector3()));
+  const eyeM = new T.MeshStandardMaterial({ color: 0x1a110b, roughness: 0.15, metalness: 0 });
+  const browM = new T.MeshStandardMaterial({ color: W3SP_YOUNG_COL.hair, roughness: 0.8 });
+  for (const sx of [-1, 1]) {
+    const e = new T.Mesh(new T.SphereGeometry(0.0085, 16, 12), eyeM);
+    e.position.copy(H(0.03 * sx, 0.104, 0.091));
+    e.scale.set(0.82, 1.15, 0.55);
+    rig.J.head.add(e);
+    // sourcil : un trait épais et doux
+    const br = new T.Mesh(new T.CapsuleGeometry(0.0043, 0.026, 4, 10), browM);
+    br.position.copy(H(0.031 * sx, 0.1235, 0.0915)); br.rotation.set(0, -0.32 * sx, Math.PI / 2 + 0.08 * sx);
+    rig.J.head.add(br);
+  }
+  const mouth = new T.Mesh(new T.CapsuleGeometry(0.0019, 0.017, 4, 8), new T.MeshStandardMaterial({ color: 0x7a4136, roughness: 0.6 }));
+  mouth.position.copy(H(0, 0.0465, 0.0995)); mouth.rotation.z = Math.PI / 2; mouth.scale.set(1, 1, 0.6);
+  rig.J.head.add(mouth);
+  const metal = new T.MeshStandardMaterial({ color: 0xd8d8dc, metalness: 1, roughness: 0.22 });
+  const link = new T.TorusGeometry(0.0052, 0.0014, 5, 10);
+  link.scale(1, 1.35, 1);
+  const P = geo.chain.map((v) => new T.Vector3(...v)), N = P.length;
+  const chain = new T.InstancedMesh(link, metal, N);
+  const M = new T.Matrix4(), q = new T.Quaternion(), tw = new T.Quaternion(), Y = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1);
+  for (let i = 0; i < N; i++) {
+    q.setFromUnitVectors(Y, P[(i + 1) % N].clone().sub(P[(i + N - 1) % N]).normalize());
+    q.multiply(tw.setFromAxisAngle(Y, i % 2 ? Math.PI / 2 : 0));
+    chain.setMatrixAt(i, M.compose(P[i], q, one));
+  }
+  chain.castShadow = true;
+  rig.J.chest.add(chain);
+  w3SpPose(rig, { y: 0 });
+  return rig;
+}
+// menottes aux poignets, aux chevilles, au cou et à la taille
+function w3SpCuffs(T, rig) {
+  const iron = new T.MeshStandardMaterial({ color: 0x4a4b50, metalness: 0.92, roughness: 0.32 });
+  const ring = (r, tb) => new T.TorusGeometry(r, tb, 8, 18);
+  const m = (...a) => w3SpMesh(T, ...a);
+  for (const k of ['L', 'R']) {
+    m(ring(0.06, 0.016), iron, rig.J[`fore${k}`], 0, -0.22, 0, 1, 1, 1, Math.PI / 2);
+    m(ring(0.076, 0.018), iron, rig.J[`shin${k}`], 0, -0.375, 0, 1, 1, 1, Math.PI / 2);
+  }
+  m(ring(0.072, 0.019), iron, rig.J.neck, 0, 0.03, 0, 1, 1, 1, Math.PI / 2);
+  m(ring(0.195, 0.022), iron, rig.J.hips, 0, 0.05, 0, 1, 0.8, 1, Math.PI / 2);
+}
+// le squelette (style simple, lisse) : chaque os est sculpté d'un seul tenant (crâne aux grandes orbites,
+// côtes arrondies, bassin, os des membres aux bouts arrondis), couleur au choix
+function w3SpSkelParts(T) {
+  const V = (x, y, z) => [x, y, z];
+  const paint = (c, p, x, y, z) => { c.setRGB(0.93, 0.9, 0.84).multiplyScalar(0.9 + 0.14 * spNoise3(x * 30, y * 30, z * 30)); };
+  const part = (prims, h) => w3SpSculpt(T, prims, h, paint, null, h * 4);
+  const out = {};
+  // crâne
+  out.head = part([
+    spEll(V(0, 0.12, -0.01), [0.075, 0.09, 0.088], { k: 0.03 }),
+    spEll(V(0, 0.07, 0.035), [0.058, 0.055, 0.058], { k: 0.03 }),
+    spEll(V(0, 0.036, 0.05), [0.042, 0.02, 0.04], { k: 0.02 }),
+    spEll(V(0, 0.014, 0.048), [0.04, 0.017, 0.04], { k: 0.012 }),
+    spEll(V(0, 0.006, 0.072), [0.02, 0.014, 0.014], { k: 0.014 }),
+    ...[-1, 1].map((s) => spEll(V(0.03 * s, 0.088, 0.082), [0.021, 0.023, 0.022], { sub: true, k: 0.008 })),
+    spEll(V(0, 0.058, 0.093), [0.009, 0.014, 0.014], { sub: true, k: 0.006 }),
+    spCone(V(-0.032, 0.026, 0.09), V(0.032, 0.026, 0.09), 0.0032, 0.0032, { sub: true, k: 0.003 }),
+  ], 0.003);
+  // cage thoracique
+  const rib = [spChain([0, 0.06, 0.12, 0.18, 0.25].map((y) => V(0, y, -0.05)), [0.019, 0.02, 0.02, 0.02, 0.018], { k: 0.01 })].flat();
+  for (let i = 0; i < 7; i++) rib.push(spEll(V(0, 0.02 + i * 0.035, -0.052), [0.022, 0.012, 0.02], { k: 0.006 }));
+  for (let i = 0; i < 6; i++) {
+    const y0 = 0.215 - i * 0.034, a = 0.1 + 0.05 * Math.sin((Math.PI * (i + 1.4)) / 7), b = 0.08, end = i < 4 ? 0.94 : 0.8;
+    for (const s of [-1, 1]) {
+      const pts = [], rad = [];
+      for (let q = 0; q <= 6; q++) { const u = (q / 6) * end; pts.push(V(s * a * Math.sin(Math.PI * u), y0 - 0.075 * u * u + 0.012 * Math.sin(Math.PI * u), 0.015 - b * Math.cos(Math.PI * u))); rad.push(0.0085); }
+      rib.push(...spChain(pts, rad, { k: 0.008, kc: 0.006 }));
+    }
+  }
+  rib.push(spEll(V(0, 0.13, 0.092), [0.017, 0.07, 0.011], { k: 0.012 }));
+  for (const s of [-1, 1]) rib.push(...spChain([V(0.02 * s, 0.215, 0.088), V(0.09 * s, 0.226, 0.068), V(0.17 * s, 0.218, 0)], [0.009, 0.0085, 0.009], { k: 0.01 }));
+  out.chest = part(rib, 0.004);
+  // colonne (bas du dos) et cou
+  const verts = (n, h, z, r) => [spCone(V(0, 0, z), V(0, h, z), r * 0.55, r * 0.55, { k: 0.01 }), ...Array.from({ length: n }, (_, i) => spEll(V(0, ((i + 0.5) * h) / n, z), [r, r * 0.62, r * 0.9], { k: 0.006 }))];
+  out.spine = part(verts(5, 0.27, -0.035, 0.026), 0.004);
+  out.neck = part(verts(3, 0.08, -0.01, 0.019), 0.0035);
+  // bassin
+  const pel = [spCone(V(0, 0.07, -0.055), V(0, -0.04, -0.05), 0.03, 0.012, { k: 0.02 })];
+  for (const s of [-1, 1]) {
+    pel.push(spEll(V(0.075 * s, 0.035, -0.005), [0.058, 0.055, 0.016], { k: 0.025 }, spBasis([0, 1, 0], [0.55 * s, 0, 1])),
+      spEll(V(0.095 * s, -0.035, 0.005), [0.028, 0.026, 0.028], { k: 0.02 }),
+      ...spChain([V(0.09 * s, -0.045, 0.01), V(0.05 * s, -0.078, 0.05), V(0, -0.078, 0.06)], [0.012, 0.011, 0.012], { k: 0.012 }),
+      spCone(V(0.08 * s, -0.045, -0.01), V(0.065 * s, -0.1, -0.02), 0.013, 0.014, { k: 0.012 }));
+  }
+  out.hips = part(pel, 0.004);
+  for (const [s, k] of [[1, 'L'], [-1, 'R']]) {
+    out[`arm${k}`] = part([spEll(V(0, -0.005, -0.005), [0.024, 0.024, 0.024]), spCone(V(0, -0.02, 0), V(0, -0.27, 0), 0.0115, 0.0105, { k: 0.015 }), spEll(V(0, -0.285, 0), [0.024, 0.013, 0.015], { k: 0.012 })], 0.003);
+    out[`fore${k}`] = part([spEll(V(0, 0.004, -0.012), [0.013, 0.014, 0.013]), ...[-1, 1].flatMap((q) => [spCone(V(0.011 * q, 0, -0.004), V(0.011 * q, -0.252, 0), 0.0092, 0.0072, { k: 0.012 }), spEll(V(0.011 * q, -0.255, 0), [0.012, 0.01, 0.012], { k: 0.01 })])], 0.003);
+    const hd = [spEll(V(0, -0.024, 0), [0.012, 0.018, 0.022], { k: 0.01 })];
+    [-0.018, -0.006, 0.006, 0.018].forEach((z, i) => { const len = [0.11, 0.122, 0.118, 0.1][i]; hd.push(...spChain([V(0, -0.04, z * 0.7), V(-s * 0.004, -0.04 - len * 0.5, z), V(-s * 0.012, -0.04 - len * 0.8, z), V(-s * 0.02, -0.04 - len, z)], [0.006, 0.0052, 0.0048, 0.0042], { k: 0.008, kc: 0.004 })); });
+    hd.push(...spChain([V(0, -0.03, 0.02), V(-s * 0.01, -0.065, 0.038), V(-s * 0.016, -0.095, 0.042)], [0.0065, 0.0058, 0.005], { k: 0.008 }));
+    out[`hand${k}`] = part(hd, 0.0026);
+    out[`leg${k}`] = part([spEll(V(0, 0, 0), [0.024, 0.024, 0.024]), spCone(V(0, 0, 0), V(0.03 * s, -0.045, 0), 0.016, 0.016, { k: 0.012 }), spEll(V(0.045 * s, -0.035, 0), [0.02, 0.024, 0.02], { k: 0.012 }),
+      spCone(V(0.03 * s, -0.05, 0), V(0, -0.42, 0.008), 0.014, 0.0125, { k: 0.02 }), spEll(V(0, -0.437, 0.002), [0.04, 0.02, 0.03], { k: 0.018 })], 0.0035);
+    out[`shin${k}`] = part([spEll(V(0, -0.012, 0), [0.037, 0.014, 0.028]), spCone(V(0, -0.02, 0), V(0, -0.43, 0), 0.015, 0.011, { k: 0.018 }), spEll(V(0, -0.44, 0), [0.022, 0.012, 0.02], { k: 0.01 }),
+      spCone(V(0.028 * s, -0.03, -0.008), V(0.022 * s, -0.445, -0.004), 0.0068, 0.006, { k: 0.008 }), spEll(V(0.022 * s, -0.448, -0.004), [0.009, 0.012, 0.009], { k: 0.006 })], 0.0035);
+    const ft = [spEll(V(0, -0.02, 0), [0.018, 0.015, 0.02]), spEll(V(0, -0.04, -0.035), [0.02, 0.022, 0.03], { k: 0.015 }), spEll(V(0, -0.032, 0.03), [0.028, 0.016, 0.03], { k: 0.015 })];
+    [-0.024, -0.012, 0, 0.012, 0.024].forEach((x) => ft.push(...spChain([V(x * 0.8, -0.035, 0.045), V(x * 1.15, -0.052, 0.112), V(x * 1.22, -0.056, 0.148)], [0.0058, 0.0052, 0.0046], { k: 0.008, kc: 0.004 })));
+    out[`foot${k}`] = part(ft, 0.003);
+  }
+  return out;
+}
 function w3SpSkeleton(T, color, glow) {
+  let parts = W3SP_CACHE.get('skel');
+  if (!parts) { parts = w3SpSkelParts(T); W3SP_CACHE.set('skel', parts); }
   const bone = new T.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, vertexColors: true });
   const eye = new T.MeshBasicMaterial({ color });
-  const geo = (parts) => w3Merge(T, parts);
-  const B = 0xffffff, D = 0x8a8a8a, K = 0x050505;
-  const limb = (len, r) => geo([[w3At(new T.CylinderGeometry(r * 0.8, r, len, 8), 0, -len / 2, 0), B], [w3At(new T.SphereGeometry(r * 1.7, 8, 6), 0, -0.01, 0), B], [w3At(new T.SphereGeometry(r * 1.55, 8, 6), 0, -len + 0.01, 0), B]]);
   const rig = w3SpRig(T, (J) => {
-    const m = (g, p, x = 0, y = 0, z = 0) => w3SpMesh(T, g, bone, p, x, y, z);
-    // crâne
-    const sk = [];
-    sk.push([w3At(new T.SphereGeometry(0.1, 20, 14), 0, 0.12, -0.01, 0, 0, 0, 0.95, 1.05, 1.12), (x, y, z) => [0.95, 0.94, 0.9].map((c) => c * (0.8 + 0.2 * w3C01((y - 0.05) * 8)))]);
-    sk.push([w3At(new T.BoxGeometry(0.12, 0.06, 0.1, 2, 1, 2), 0, 0.045, 0.035), B]);
-    for (const s of [-1, 1]) sk.push([w3At(new T.SphereGeometry(0.032, 10, 8), 0.04 * s, 0.11, 0.085, 0, 0, 0, 1, 0.9, 0.7), K]);
-    sk.push([w3At(new T.ConeGeometry(0.016, 0.03, 3), 0, 0.075, 0.1, Math.PI, 0, 0), K]);
-    for (let k = 0; k < 8; k++) sk.push([w3At(new T.BoxGeometry(0.011, 0.02, 0.01), -0.035 + k * 0.01, 0.06, 0.098), B]);
-    sk.push([w3At(new T.BoxGeometry(0.1, 0.025, 0.08), 0, 0.02, 0.04), D]);
-    m(geo(sk), J.head);
-    if (glow > 0.02) for (const s of [-1, 1]) { const e = new T.Mesh(new T.SphereGeometry(0.0065, 8, 6), eye); e.position.set(0.04 * s, 0.105, 0.116); e.userData.eye = true; J.head.add(e); }
-    // colonne et cou
-    const vert = (n, h, r) => geo(Array.from({ length: n }, (_, k) => [w3At(new T.CylinderGeometry(r, r * 1.1, (h / n) * 0.6, 8), 0, (k + 0.5) * (h / n), -0.03), k % 2 ? D : B]));
-    m(vert(5, 0.27, 0.028), J.spine); m(vert(4, 0.25, 0.03), J.chest); m(vert(3, 0.08, 0.022), J.neck);
-    // côtes
-    const ribs = [];
-    for (let k = 0; k < 6; k++) {
-      const y = 0.18 - k * 0.032, w = 0.13 - Math.abs(k - 1.5) * 0.008;
-      const g = new T.TorusGeometry(1, 0.075, 5, 16, Math.PI * 0.82);
-      g.rotateZ(Math.PI / 2 - Math.PI * 0.41); g.rotateX(Math.PI / 2 + 0.25);
-      g.scale(w, 0.14, 0.1);
-      g.translate(0, y, 0.005);
-      ribs.push([g, B]);
-    }
-    ribs.push([w3At(new T.BoxGeometry(0.03, 0.17, 0.02), 0, 0.1, 0.1), B]);
-    ribs.push([w3At(new T.CylinderGeometry(0.02, 0.02, 0.34, 6), 0, 0.22, -0.01, 0, 0, Math.PI / 2), B]);  // clavicules
-    m(geo(ribs), J.chest);
-    // bassin
-    const pel = new T.TorusGeometry(0.11, 0.035, 6, 14);
-    pel.rotateX(Math.PI / 2 - 0.3); pel.scale(1.2, 1, 0.8);
-    m(geo([[pel, B], [w3At(new T.SphereGeometry(0.04, 8, 6), 0, 0.02, -0.07), D]]), J.hips);
-    for (const k of ['L', 'R']) {
-      m(limb(0.3, 0.022), J[`arm${k}`]); m(limb(0.26, 0.018), J[`fore${k}`]);
-      m(geo([[w3At(new T.BoxGeometry(0.06, 0.05, 0.02), 0, -0.03, 0), B], ...[0, 1, 2, 3].map((f) => [w3At(new T.CylinderGeometry(0.006, 0.007, 0.07, 4), -0.022 + f * 0.015, -0.09, 0), B])]), J[`hand${k}`]);
-      m(limb(0.45, 0.028), J[`leg${k}`]); m(limb(0.44, 0.024), J[`shin${k}`]);
-      m(geo([[w3At(new T.BoxGeometry(0.075, 0.04, 0.2), 0, -0.035, 0.05), B], [w3At(new T.SphereGeometry(0.03, 6, 5), 0, -0.035, -0.04), D]]), J[`foot${k}`]);
-    }
+    for (const [name, g] of Object.entries(parts)) w3SpMesh(T, g, bone, J[name], 0, 0, 0);
+    if (glow > 0.02) for (const s of [-1, 1]) { const e = new T.Mesh(new T.SphereGeometry(0.0075, 10, 8), eye); e.position.set(0.03 * s, 0.087, 0.074); e.userData.eye = true; J.head.add(e); }
   });
   rig.bone = bone; rig.eye = eye;
   return rig;
@@ -17906,7 +18374,8 @@ function w3SpChaines(S, cfg, dur) {
   const rim = new T.DirectionalLight(0x8fb4ff, 0.9);
   rim.position.set(6, 5, 8); sc.add(rim);
   // l'homme
-  const man = w3SpMan(T);
+  const man = w3SpYoung(T);
+  w3SpCuffs(T, man);
   sc.add(man.root);
   w3SpPose(man, W3SP_KNEEL);
   man.root.updateMatrixWorld(true);
@@ -18625,8 +19094,17 @@ function w3SpSquelette(S, cfg, dur) {
   sc.add(ground);
   // les tas d'os : crânes, os longs, côtes
   const deadMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
-  const skullG = w3Merge(T, [[w3At(new T.SphereGeometry(0.1, 12, 9), 0, 0.09, 0, 0, 0, 0, 0.95, 1, 1.12), 0xd8cfb8], ...[-1, 1].map((s) => [w3At(new T.SphereGeometry(0.03, 6, 5), 0.04 * s, 0.09, 0.085), 0x0a0908]), [w3At(new T.BoxGeometry(0.11, 0.05, 0.09), 0, 0.03, 0.04), 0xc8bfa8]]);
-  const boneG = w3Merge(T, [[w3At(new T.CylinderGeometry(0.018, 0.02, 0.42, 6), 0, 0, 0, 0, 0, Math.PI / 2), 0xd0c6ae], [w3At(new T.SphereGeometry(0.035, 6, 5), 0.21, 0, 0), 0xd8cfb8], [w3At(new T.SphereGeometry(0.035, 6, 5), -0.21, 0, 0), 0xd8cfb8]]);
+  let pile = W3SP_CACHE.get('pile');
+  if (!pile) {  // crâne et os sculptés, en plus simple (il y en a des centaines)
+    const paint = (c, p, x, y, z) => { c.setRGB(0.86, 0.82, 0.73).multiplyScalar(0.88 + 0.16 * spNoise3(x * 25, y * 25, z * 25)); };
+    pile = {
+      skull: w3SpSculpt(T, [spEll([0, 0.12, -0.01], [0.075, 0.09, 0.088], { k: 0.03 }), spEll([0, 0.06, 0.035], [0.058, 0.06, 0.058], { k: 0.03 }), spEll([0, 0.022, 0.05], [0.042, 0.024, 0.04], { k: 0.02 }),
+        ...[-1, 1].map((s) => spEll([0.03 * s, 0.088, 0.082], [0.022, 0.024, 0.024], { sub: true, k: 0.01 })), spEll([0, 0.055, 0.093], [0.01, 0.015, 0.016], { sub: true, k: 0.008 })], 0.0065, paint, null, 0.025),
+      bone: w3SpSculpt(T, [spCone([-0.18, 0, 0], [0.18, 0, 0], 0.017, 0.017), ...[-1, 1].flatMap((s) => [spEll([0.2 * s, 0, 0.018], [0.03, 0.026, 0.026], { k: 0.02 }), spEll([0.2 * s, 0, -0.018], [0.03, 0.026, 0.026], { k: 0.02 })])], 0.0065, paint, null, 0.02),
+    };
+    W3SP_CACHE.set('pile', pile);
+  }
+  const skullG = pile.skull, boneG = pile.bone;
   const ribG = (() => { const g = new T.TorusGeometry(0.16, 0.012, 4, 10, Math.PI * 0.9); return w3Merge(T, [[g, 0xcfc5ad]]); })();
   const items = [[], [], []];
   const len = zA - zB;
