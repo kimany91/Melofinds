@@ -158,6 +158,7 @@ function showView(name) {
   if (name === 'pc') { listenPc(); renderPcView(); askPcLib(); }
   if (name === 'phone') phoneRefresh();
   if (name === 'promo') renderPromo();
+  document.body.classList.toggle('pr-on', name === 'promo');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 $$('.nav-item').forEach((t) => t.addEventListener('click', () => showView(t.dataset.view)));
@@ -6075,7 +6076,12 @@ function renderPromoEngine() {
       : 'Puissant : Whisper sur la carte graphique de ton téléphone, bien plus rapide. 600 Mo téléchargés une seule fois.') : null);
   if (eng === 'phone' && !asr.gpu && !asr.gpuProbe) asrGpuProbe().then((g) => { if (!g.ok && promo.asrModel === 'puissant') promo.asrModel = 'precis'; if (document.body.contains(el)) renderPromoEngine(); });
 }
-const prFill = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
+let prTabsQ = false;
+const prFill = (el, ...k) => {
+  el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
+  // une étape redessinée : les coches des onglets suivent (une seule fois par tour)
+  if (!prTabsQ && el.closest?.('.pr-panels')) { prTabsQ = true; queueMicrotask(() => { prTabsQ = false; promoTabsSync(); }); }
+};
 const pcBridge = () => (typeof window.mfPc === 'object' && window.mfPc ? window.mfPc : null);
 const prUrl = (token) => pcBridge()?.url(token) || '';
 const fmtSec = (t) => { t = Math.max(0, Number(t) || 0); return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}.${Math.floor((t % 1) * 10)}`; };
@@ -7075,26 +7081,36 @@ function renderPromo() {
     prCall('hello').then((r) => { promo.hello = r; if (!promo.accounts) promo.accounts = (r.accounts || []).slice(); renderPromoAll(); }).catch(prErr);
   }
   root.dataset.built = '1';
-  prFill(root, 
-    h('div', { class: 'pr-cols' },
-      h('div', { class: 'pr-steps' },
-        h('div', { class: 'pr-card pr-preset-card', id: 'prPreset' }),
-        h('div', { class: 'pr-card', id: 'prEngine' }),
-        h('div', { class: 'pr-card', id: 'prSound' }), h('div', { class: 'pr-card', id: 'prLyrics' }),
-        h('div', { class: 'pr-card', id: 'prVisual' }), h('div', { class: 'pr-card', id: 'prStyle' }),
-        h('div', { class: 'pr-card', id: 'prExport' }), h('div', { class: 'pr-card', id: 'prDesc' })),
-      h('div', { class: 'pr-side' },
-        h('div', { class: 'pr-phone', id: 'prPhone' },
-          h('video', { id: 'prBg', muted: true, loop: true, playsinline: true, preload: 'auto' }),
-          h('canvas', { id: 'prGen', width: PR_GEN_W, height: PR_GEN_H, hidden: true }),
-          h('canvas', { id: 'prW3d', width: W3_PW, height: W3_PH, hidden: true }),
-          h('canvas', { class: 'pr-subcv', id: 'prSub', 'aria-hidden': 'true' }),
-          h('div', { class: 'pr-empty', id: 'prEmpty' }, 'Aperçu')),
-        h('audio', { id: 'prAudio', preload: 'auto' }),
-        h('div', { class: 'pr-ctl' },
-          h('button', { type: 'button', class: 'primary', id: 'prPlay', onclick: () => promoPlay() }, icon('play'), 'Aperçu'),
-          h('span', { class: 'hint', id: 'prTime' }, '')),
-        h('div', { class: 'pr-job', id: 'prJob', hidden: true }))));
+  const panel = (k, ...cards) => h('div', { class: 'pr-panel', id: `prPanel-${k}`, role: 'tabpanel', 'aria-labelledby': `prTab-${k}`, hidden: promoTab() !== k }, cards);
+  prFill(root,
+    h('div', { class: 'pr-studio' },
+      h('div', { class: 'pr-head' },
+        h('div', { class: 'pr-title' }, h('h2', {}, 'Promo'), h('span', { class: 'pr-sub' }, 'Vidéo TikTok / Reels de ton son')),
+        h('div', { class: 'pr-preset-wrap', id: 'prPreset' })),
+      h('div', { class: 'pr-cols' },
+        h('div', { class: 'pr-stage' },
+          h('div', { class: 'pr-phone', id: 'prPhone' },
+            h('video', { id: 'prBg', muted: true, loop: true, playsinline: true, preload: 'auto' }),
+            h('canvas', { id: 'prGen', width: PR_GEN_W, height: PR_GEN_H, hidden: true }),
+            h('canvas', { id: 'prW3d', width: W3_PW, height: W3_PH, hidden: true }),
+            h('canvas', { class: 'pr-subcv', id: 'prSub', 'aria-hidden': 'true' }),
+            h('div', { class: 'pr-empty', id: 'prEmpty' }, h('span', {}, 'Aperçu'), h('small', {}, 'Choisis ton son pour commencer'))),
+          h('audio', { id: 'prAudio', preload: 'auto' }),
+          h('div', { class: 'pr-ctl' },
+            h('button', { type: 'button', class: 'pr-playbtn', id: 'prPlay', 'aria-label': 'Lire l’aperçu', onclick: () => promoPlay() }, icon('play')),
+            h('div', { class: 'pr-ctl-t' }, h('b', {}, 'Aperçu'), h('span', { class: 'pr-time', id: 'prTime' }, ''))),
+          h('div', { class: 'pr-job', id: 'prJob', hidden: true })),
+        h('div', { class: 'pr-editor' },
+          h('div', { class: 'pr-tabs', role: 'tablist', id: 'prTabs' }, PR_TABS.map(([k, lab, ic], i) => h('button', {
+            type: 'button', role: 'tab', class: 'pr-tab', id: `prTab-${k}`, 'data-tab': k, 'aria-controls': `prPanel-${k}`, onclick: () => promoTabGo(k) },
+            h('span', { class: 'pr-tab-ic' }, icon(ic), h('i', { class: 'pr-tab-ok' }, icon('check'))), h('span', { class: 'pr-tab-l' }, h('small', {}, String(i + 1)), lab)))),
+          h('div', { class: 'pr-panels' },
+            panel('son', h('div', { class: 'pr-card', id: 'prSound' }), h('div', { class: 'pr-card pr-card-soft', id: 'prEngine' })),
+            panel('paroles', h('div', { class: 'pr-card', id: 'prLyrics' })),
+            panel('visuel', h('div', { class: 'pr-card', id: 'prVisual' })),
+            panel('style', h('div', { class: 'pr-card', id: 'prStyle' })),
+            panel('video', h('div', { class: 'pr-card', id: 'prExport' }), h('div', { class: 'pr-card', id: 'prDesc' }))),
+          h('div', { class: 'pr-nav', id: 'prNav' })))));
   $('#prBg').muted = true;
   $('#prBg').addEventListener('timeupdate', promoBgLoop);
   $('#prAudio').addEventListener('pause', () => { $('#prBg').pause(); const was = promo.listen; promo.listen = null; syncPromoPlay(); if (was) promo.lastT = 0; promoTrimDraw(); });
@@ -7106,6 +7122,41 @@ function renderPromo() {
   } else { promo.projects = []; promo.visuals = []; }
 }
 function renderPromoAll() { renderPromoPreset(); renderPromoEngine(); renderPromoSound(); renderPromoLyrics(); renderPromoVisual(); renderPromoStyle(); renderPromoExport(); renderPromoDesc(); renderPromoPreview(); }
+// Studio : une étape à la fois (onglets), l'aperçu toujours visible
+const PR_TABS = [['son', 'Son', 'music'], ['paroles', 'Paroles', 'type'], ['visuel', 'Visuel', 'image'], ['style', 'Style', 'palette'], ['video', 'Vidéo', 'film']];
+const promoTab = () => { const t = local.get('promoTab', 'son'); return PR_TABS.some(([k]) => k === t) ? t : 'son'; };
+function promoStepDone(k) {
+  if (k === 'son') return Boolean(promo.audio);
+  if (k === 'paroles') return promo.lines.some((l) => String(l.t || '').trim());
+  if (k === 'visuel') return Boolean(promo.bg || promo.gen || promo.w3d);
+  if (k === 'style') return false;
+  return Boolean(promo.result);
+}
+function promoTabGo(k) {
+  local.set('promoTab', k);
+  promoTabsSync();
+  const ed = $('#promoRoot .pr-editor');
+  if (ed && ed.getBoundingClientRect().top < 0) ed.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  $(`#prTab-${k}`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+}
+function promoTabsSync() {
+  const cur = promoTab();
+  $$('#prTabs .pr-tab').forEach((b) => {
+    const k = b.dataset.tab;
+    b.classList.toggle('on', k === cur);
+    b.classList.toggle('done', promoStepDone(k));
+    b.setAttribute('aria-selected', String(k === cur));
+  });
+  PR_TABS.forEach(([k]) => { const p = $(`#prPanel-${k}`); if (p) p.hidden = k !== cur; });
+  const nav = $('#prNav');
+  if (!nav) return;
+  const i = PR_TABS.findIndex(([k]) => k === cur);
+  const prev = PR_TABS[i - 1];
+  const next = PR_TABS[i + 1];
+  prFill(nav,
+    prev ? h('button', { type: 'button', class: 'ghost pr-nav-b', onclick: () => promoTabGo(prev[0]) }, h('span', { class: 'pr-nav-arrow' }, '←'), prev[1]) : h('span'),
+    next ? h('button', { type: 'button', class: `${promoStepDone(cur) ? 'primary' : 'ghost'} pr-nav-b`, onclick: () => promoTabGo(next[0]) }, `Suivant : ${next[1]}`, h('span', { class: 'pr-nav-arrow' }, '→')) : null);
+}
 
 function renderPromoJob() {
   const el = $('#prJob');
@@ -7301,12 +7352,12 @@ function renderPromoPreset() {
       h('button', { type: 'button', class: 'ghost', onclick: () => { prePre.ui = null; renderPromoPreset(); } }, 'Annuler'));
   };
   const head = h('div', { class: 'pr-row pr-preset-head' },
-    h('span', { class: 'pr-preset-k' }, 'Preset'),
-    h('b', { class: cur ? '' : 'hint' }, cur ? cur.name : 'aucun (nouveau)'));
+    icon('folder'), h('span', { class: 'pr-preset-k' }, 'Preset'),
+    h('b', { class: cur ? '' : 'hint' }, cur ? cur.name : 'Nouveau projet'));
   const btns = h('div', { class: 'pr-row' },
-    h('button', { type: 'button', class: `ghost${ui === 'list' ? ' active' : ''}`, onclick: () => { prePre.ui = ui === 'list' ? null : 'list'; prePre.items = null; renderPromoPreset(); } }, 'Ouvrir…'),
-    h('button', { type: 'button', class: 'primary', disabled: prePre.busy, onclick: () => { if (cur) promoPresetSave(false); else { prePre.ui = 'new'; renderPromoPreset(); } } }, 'Enregistrer'),
-    h('button', { type: 'button', class: 'ghost', disabled: prePre.busy, onclick: () => { prePre.ui = 'new'; renderPromoPreset(); } }, 'Enregistrer sous…'),
+    h('button', { type: 'button', class: `ghost sm${ui === 'list' ? ' active' : ''}`, onclick: () => { prePre.ui = ui === 'list' ? null : 'list'; prePre.items = null; renderPromoPreset(); } }, 'Ouvrir…'),
+    h('button', { type: 'button', class: 'ghost sm', disabled: prePre.busy, onclick: () => { if (cur) promoPresetSave(false); else { prePre.ui = 'new'; renderPromoPreset(); } } }, 'Enregistrer'),
+    h('button', { type: 'button', class: 'ghost sm', disabled: prePre.busy, onclick: () => { prePre.ui = 'new'; renderPromoPreset(); } }, 'Enregistrer sous…'),
     cur ? h('button', { type: 'button', class: 'link', onclick: () => { prePre.cur = null; prePre.ui = null; renderPromoPreset(); } }, 'Nouveau') : null);
   let body = null;
   if (ui === 'new') {
@@ -7349,7 +7400,7 @@ function renderPromoPreset() {
       }));
     }
   }
-  prFill(el, head, btns, body);
+  prFill(el, h('div', { class: 'pr-preset-bar' }, head, btns), body ? h('div', { class: 'pr-preset-pop' }, body) : null);
 }
 function promoLinesKey(a) { return `${a?.title || a?.name || ''}|${a?.blob?.size || a?.size || ''}|${a?.token || ''}`; }
 function promoLinesKeep() {
@@ -7956,6 +8007,7 @@ function promoGenDraw(force) {
 }
 
 // ----- 4. Le style
+let promoFontCat = null;  // famille de polices affichée (par défaut : celle de la police choisie)
 function renderPromoStyle() {
   const el = $('#prStyle');
   if (!el) return;
@@ -7965,26 +8017,31 @@ function renderPromoStyle() {
     promo.kin = promoKinClean({ ...promo.kin, ...o }); local.set('promoKin', promo.kin);
     if (o.layout || o.adapt) { const a = $('#prAudio'); if (play !== false && a && a.paused && promo.audio && promo.lines.length && promoGiant()) promoPlay(promo.lines[Math.max(0, promo.cur)].s); }
   };
+  const curSt = PROMO_STYLES[promo.style] || {};
+  const fcat = PROMO_CATS.includes(promoFontCat) ? promoFontCat : (curSt.cat || PROMO_CATS[0]);
+  const sec = (title, ...k) => h('section', { class: 'pr-sec' }, h('h4', {}, title), k);
   prFill(el,
-    h('h3', {}, h('span', { class: 'pr-n' }, '4'), 'Le style'),
-    h('p', { class: 'pr-lbl' }, 'Police'),
-    h('div', { class: 'pr-fonts' }, PROMO_CATS.map((cat) => h('div', { class: 'pr-fcat' },
-      h('span', { class: 'pr-fcat-n' }, cat),
-      h('div', { class: 'pr-fchips' }, Object.entries(PROMO_STYLES).filter(([, v]) => v.cat === cat).map(([k, v]) => h('button', {
-        type: 'button', class: `pr-font${promo.style === k ? ' on' : ''}`, style: `font-family:"${v.font}";font-weight:${v.weight}`, title: v.font,
-        onclick: () => { promo.style = k; local.set('promoStyle', k); changed(); } }, v.label)))))),
-    h('p', { class: 'pr-lbl' }, 'Mise en page'),
-    seg(KIN_LAYOUTS, promo.kin.layout, (k) => setKin({ layout: k })),
-    h('div', { class: 'pr-kin' },
-      h('div', {}, h('p', { class: 'pr-lbl' }, 'Couleur du texte'), seg({ blanc: 'Blanc', noir: 'Noir' }, promo.kin.ink, (k) => setKin({ ink: k }))),
+    sec('Police',
+      h('div', { class: 'pr-fcats', role: 'tablist' }, PROMO_CATS.map((cat) => h('button', {
+        type: 'button', role: 'tab', 'aria-selected': String(cat === fcat), class: `pr-fcat-b${cat === fcat ? ' on' : ''}${cat === curSt.cat ? ' has' : ''}`,
+        onclick: () => { promoFontCat = cat; renderPromoStyle(); } }, cat))),
+      h('div', { class: 'pr-fgrid' }, Object.entries(PROMO_STYLES).filter(([, v]) => v.cat === fcat).map(([k, v]) => h('button', {
+        type: 'button', class: `pr-font${promo.style === k ? ' on' : ''}`, title: v.font, 'aria-pressed': String(promo.style === k),
+        onclick: () => { promo.style = k; local.set('promoStyle', k); changed(); } },
+        h('span', { class: 'pr-font-s', style: `font-family:"${v.font}";font-weight:${v.weight};--fl:${Math.max(6, [...v.label].length)}` }, promoCase(v, v.label)))))),
+    sec('Mise en page',
+      seg(KIN_LAYOUTS, promo.kin.layout, (k) => setKin({ layout: k })),
+      promoGiant() ? h('label', { class: 'pr-adapt' },
+        h('input', { type: 'checkbox', checked: promo.kin.adapt, onchange: (e) => { setKin({ adapt: e.target.checked }); changed(); } }),
+        h('span', {}, h('b', {}, 'Suit le son'), ' — le texte pulse sur chaque kick ; les plus gros coups le décalent net, et le mot qui tombe dessus prend la couleur secondaire')) : null),
+    sec('Couleurs', h('div', { class: 'pr-kin' },
+      h('div', {}, h('p', { class: 'pr-lbl' }, 'Texte'), seg({ blanc: 'Blanc', noir: 'Noir' }, promo.kin.ink, (k) => setKin({ ink: k }))),
       h('div', {}, h('p', { class: 'pr-lbl' }, 'Couleur secondaire'),
         h('div', { class: 'pr-swatches' }, Object.entries(KIN_ACCENTS).map(([k, c]) => h('button', {
           type: 'button', class: `pr-sw${promo.kin.accent === k ? ' on' : ''}${c ? '' : ' none'}`, title: k === 'aucune' ? 'Aucune' : k,
           'aria-label': k === 'aucune' ? 'Aucune couleur secondaire' : `Couleur ${k}`, style: c ? `background:rgb(${c.join(',')})` : '',
-          onclick: () => { setKin({ accent: k }); changed(); } }))))),
-    promoGiant() ? h('label', { class: 'pr-adapt' },
-      h('input', { type: 'checkbox', checked: promo.kin.adapt, onchange: (e) => { setKin({ adapt: e.target.checked }); changed(); } }),
-      h('span', {}, h('b', {}, 'Suit le son'), ' — le texte pulse sur chaque kick ; les plus gros coups le décalent net, et le mot qui tombe dessus prend la couleur secondaire')) : null,
+          onclick: () => { setKin({ accent: k }); changed(); } })))))),
+    sec('Effets',
     promoGiant() ? null : h('p', { class: 'pr-lbl' }, 'Animation des paroles'),
     promoGiant() ? null : h('div', { class: 'seg pr-fx' }, Object.entries(PROMO_FX).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${promo.fx === k ? ' active' : ''}`,
       onclick: () => {
@@ -7992,18 +8049,19 @@ function renderPromoStyle() {
         const a = $('#prAudio');  // montre l'animation tout de suite
         if (a && a.paused && promo.audio && promo.lines.length) promoPlay(promo.lines[Math.max(0, promo.cur)].s);
       } }, lab))),
-    h('p', { class: 'pr-lbl' }, 'Déformation du texte'),
+    h('p', { class: 'pr-lbl' }, 'Déformation du texte (glitch, pics…)'),
     h('div', { class: 'seg pr-fx' }, Object.entries(PROMO_WARPS).map(([k, lab]) => h('button', { type: 'button', class: `seg-btn${promo.warp === k ? ' active' : ''}`,
       title: PROMO_WARP_HINT[k] || '',
       onclick: () => {
         promo.warp = k; local.set('promoWarp', k); changed();
         const a = $('#prAudio');  // montre la déformation tout de suite
         if (a && a.paused && promo.audio && promo.lines.length) promoPlay(promo.lines[Math.max(0, promo.cur)].s);
-      } }, lab))),
-    h('div', { class: 'pr-row' }, seg({ haut: 'Haut', centre: 'Milieu', bas: 'Bas' }, promo.pos, (k) => { promo.pos = k; local.set('promoPos', k); })),
-    h('label', { class: 'pr-scale' }, 'Taille', h('input', { type: 'range', min: 0.7, max: 1.4, step: 0.05, value: promo.scale, oninput: (e) => {
-      promo.scale = Number(e.target.value); local.set('promoScale', promo.scale); promo.result = null; renderPromoPreview();
-    } })));
+      } }, lab)))),
+    sec('Place et taille',
+      h('div', { class: 'pr-row' }, seg({ haut: 'Haut', centre: 'Milieu', bas: 'Bas' }, promo.pos, (k) => { promo.pos = k; local.set('promoPos', k); })),
+      h('label', { class: 'pr-scale' }, 'Taille', h('input', { type: 'range', min: 0.7, max: 1.4, step: 0.05, value: promo.scale, oninput: (e) => {
+        promo.scale = Number(e.target.value); local.set('promoScale', promo.scale); promo.result = null; renderPromoPreview();
+      } }))));
 }
 
 // ----- Aperçu (même rendu que la vidéo : 1080x1920 réduit)
@@ -8012,6 +8070,10 @@ function renderPromoPreview() {
   if (!bg) return;
   promoBgSource(bg);
   $('#prEmpty').hidden = Boolean(promo.bg || promo.gen || promo.w3d);
+  const es = $('#prEmpty small');
+  if (es) es.textContent = !promo.audio ? 'Choisis ton son pour commencer' : 'Choisis un visuel (étape 3)';
+  $('#prEmpty').classList.toggle('quiet', promo.lines.some((l) => String(l.t || '').trim()));  // les paroles passent devant
+  promoTabsSync();
   promoGenDraw(true);
   promoW3dDraw(true);
   const st = promoStyleOf(promo.style);
@@ -8103,7 +8165,9 @@ function syncPromoPlay() {
   const a = $('#prAudio');
   const b = $('#prPlay');
   if (!a || !b) return;
-  b.replaceChildren(icon(a.paused ? 'play' : 'pause'), a.paused ? 'Aperçu' : 'Pause');
+  b.replaceChildren(icon(a.paused ? 'play' : 'pause'));
+  b.setAttribute('aria-label', a.paused ? 'Lire l’aperçu' : 'Pause');
+  b.classList.toggle('on', !a.paused);
   if (!a.paused) { cancelAnimationFrame(promo.raf); promoTick(); } else promo.lastT = Math.max(0, a.currentTime - promo.start);
 }
 function promoPlay(from) {

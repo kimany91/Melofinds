@@ -94,13 +94,15 @@ function lineErr(ls) {
 async function run(model) {
   const r = {};
   await page.goto(`http://127.0.0.1:8080/index.html?run=${model}#promo`);  // vraie nouvelle page à chaque essai
-  await page.waitForSelector('#prEngine');
+  await page.waitForSelector('#prTab-son');
+  await page.click('#prTab-son');  // studio en onglets : une étape à la fois
   await page.click(`#prEngine .seg-btn:has-text("${{ precis: 'Précis', leger: 'Léger', puissant: 'Puissant' }[model]}")`, { timeout: 10000 }).catch(() => { r.bouton_absent = true; });
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#prSound .pr-row button')]);
   await fc.setFiles(join(D, 'son.wav'));
   await page.waitForFunction(() => /au total/.test(document.querySelector('#prSound')?.textContent || ''), null, { timeout: 30000 });
   await page.click('#prSound .seg-btn:has-text("30 s")');  // tout le passage (la voix dure moins)
   // 1) paroles écrites automatiquement
+  await page.click('#prTab-paroles');
   let t0 = Date.now();
   r.toast = await job(() => page.click('#prGo'), 900000);
   r.auto_s = Math.round((Date.now() - t0) / 1000);
@@ -124,12 +126,14 @@ async function run(model) {
 async function hard() {
   const r = {};
   await page.goto('http://127.0.0.1:8080/index.html?run=difficile#promo');
-  await page.waitForSelector('#prEngine');
+  await page.waitForSelector('#prTab-son');
+  await page.click('#prTab-son');  // studio en onglets : une étape à la fois
   await page.click('#prEngine .seg-btn:has-text("Précis")').catch(() => {});
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#prSound .pr-row button')]);
   await fc.setFiles(join(D, 'son-difficile.wav'));
   await page.waitForFunction(() => /au total/.test(document.querySelector('#prSound')?.textContent || ''), null, { timeout: 30000 });
   await page.click('#prSound .seg-btn:has-text("45 s")');
+  await page.click('#prTab-paroles');
   await page.fill('#prText', '');
   r.toast = await job(() => page.click('#prGo'), 900000);
   r.lignes = await lines();
@@ -142,9 +146,11 @@ try {
   res.difficile = await hard();
   res.precis = await run('precis');  // le réglage par défaut
   // vidéo créée sur le téléphone (visuel de ce téléphone)
+  await page.click('#prTab-visuel');
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#prVisual .pr-row button.ghost')]);
   await fc.setFiles(join(D, 'visuel.mp4'));
   await page.waitForSelector('#prVisual .pr-vcard.on', { timeout: 30000 });
+  await page.click('#prTab-video');
   res.toast_video = await job(() => page.click('#prExport button.primary'), 180000);
   await page.waitForSelector('#prExport .pr-result video', { timeout: 30000 });
   const data = await page.$eval('#prExport .pr-result video', async (v) => {

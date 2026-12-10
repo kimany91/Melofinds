@@ -23,14 +23,17 @@ page.on('console', (m) => { if (m.type() === 'error' && !/fonts|favicon/.test(m.
 const gray = (file, t) => execFileSync('ffmpeg', ['-loglevel', 'error', '-i', file, '-ss', String(t), '-frames:v', '1', '-vf', 'scale=18:32,format=gray', '-f', 'rawvideo', '-']);
 try {
   await page.goto('http://127.0.0.1:8080/index.html#promo');
-  await page.waitForSelector('#prEngine');
+  await page.waitForSelector('#prTab-son');
+  await page.click('#prTab-son');  // studio en onglets : une étape à la fois
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#prSound .pr-row button')]);
   await fc.setFiles(join(D, 'son.wav'));
   await page.waitForFunction(() => /au total/.test(document.querySelector('#prSound')?.textContent || ''), null, { timeout: 30000 });
   await page.click('#prSound .pr-dur-btn:has-text("10 s")');
+  await page.click('#prTab-paroles');
   await page.click('text=+ Ajouter une ligne');
   await page.locator('#prLyrics .pr-txt').last().fill('Monde 3D');
   let t0 = Date.now();
+  await page.click('#prTab-visuel');
   await page.click('text=Ouvrir le studio 3D');
   await page.waitForSelector('#w3Load[hidden]', { state: 'attached', timeout: 120000 });
   res.chargement_s = Math.round((Date.now() - t0) / 1000);
@@ -55,6 +58,7 @@ try {
   await page.click('text=Utiliser ce monde');
   res.choisi = await page.textContent('.pr-w3 .chip');
   t0 = Date.now();
+  await page.click('#prTab-video');
   await page.click('#prExport button.primary');
   await page.waitForSelector('#prExport .pr-result video', { timeout: 1500000 });  // rendu logiciel (sans GPU) sur les machines GitHub : lent (sol calculé au pixel : ~8–11 min)
   res.video_s = Math.round((Date.now() - t0) / 1000);
