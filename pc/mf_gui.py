@@ -636,6 +636,19 @@ def run_embedtest(root, show, panel, out):
             res["bridge_again"] = json.loads(r3) if isinstance(r3, str) else r3
         except Exception as e:
             res["bridge_again"] = {"ok": False, "e": str(e)[:200]}
+        show("promo")  # la page Promo du logiciel : le studio Promo du site, rangé là
+        root.after(6000, promo_check)
+
+    def promo_check():
+        try:
+            r4 = panel._eval("JSON.stringify({view: !!document.querySelector('#view-promo.active'), "
+                             "studio: !!document.querySelector('#promoRoot .pr-studio'), iw: innerWidth, ih: innerHeight})")
+            res["promo"] = json.loads(r4) if isinstance(r4, str) else r4
+            if E.WINDOWS:
+                import ctypes
+                res["promo"]["parent"] = ctypes.windll.user32.GetParent(panel.hwnd) == root._pw_host.winfo_id()
+        except Exception as e:
+            res["promo"] = {"e": str(e)[:200]}
         finish()
 
     def finish():
@@ -872,7 +885,7 @@ def manager_window(selftest=False, embedtest=None):
 
     def paint(key, hover=False):
         row, bar, g, t, badge = nav_items[key]
-        on = current["page"] == key or (key == "promo" and current["page"] == "promo3d")
+        on = current["page"] == key or (key == "promo" and current["page"] in ("promo3d", "promotk"))
         bg = PANEL2 if on else (PANEL if hover else BG2)
         fade([row, g, t, badge], bg, 110 if hover else 200)
         t.configure(fg=FG if (on or hover) else MUTED)
@@ -1003,6 +1016,7 @@ def manager_window(selftest=False, embedtest=None):
 
     on_show = {}
     studio = {"on": False, "leave": None}  # studio 3D affiché dans Promo (fenêtre du site rangée là)
+    pweb = {"on": False, "leave": None, "placed": False}  # Promo : le studio Promo du site (fenêtre du site rangée là)
 
     slide = {"job": None}
 
@@ -1010,12 +1024,14 @@ def manager_window(selftest=False, embedtest=None):
         same = current["page"] == key
         if key != "promo3d" and studio["on"] and studio["leave"]:
             studio["leave"]()  # la fenêtre du site retourne dans la page Rechercher
+        if key != "promo" and pweb["on"] and pweb["leave"]:
+            pweb["leave"]()
         current["page"] = key
         for k, (f, _, _) in pages.items():
             if k != key:
                 f.place_forget()
         f, t, s = pages[key]
-        if key in ("search", "promo3d"):
+        if key in ("search", "promo3d", "promo"):
             head.pack_forget()
         elif not head.winfo_ismapped():
             head.pack(fill="x", before=body)
@@ -1024,13 +1040,13 @@ def manager_window(selftest=False, embedtest=None):
         page_icon.configure(image=ico(NAV_ICONS.get(key, "circle-dot"), 24, "accent"))
         for k in nav_items:
             paint(k)
-        if key in nav_items or key == "promo3d":
-            move_indicator("promo" if key == "promo3d" else key)
+        if key in nav_items or key in ("promo3d", "promotk"):
+            move_indicator("promo" if key in ("promo3d", "promotk") else key)
         # la page arrive en glissant (léger, 180 ms)
         if slide["job"]:
             root.after_cancel(slide["job"])
             slide["job"] = None
-        t0, start = time.time(), (0 if same or key in ("search", "promo3d") else 28)
+        t0, start = time.time(), (0 if same or key in ("search", "promo3d", "promo") else 28)
 
         def step():
             k = min(1.0, (time.time() - t0) / 0.18)
@@ -1132,7 +1148,7 @@ def manager_window(selftest=False, embedtest=None):
                 web_show_msg(st, panel.detail)
         root.after(300, web_poll)
 
-    web_host.bind("<Configure>", lambda e: None if studio["on"] else panel.resize(e.width, e.height))
+    web_host.bind("<Configure>", lambda e: None if (studio["on"] or pweb["on"]) else panel.resize(e.width, e.height))
     def open_view(view):
         panel.service.want_view = view  # page encore en chargement : le site la demande en arrivant
         web_start()
@@ -1150,7 +1166,7 @@ def manager_window(selftest=False, embedtest=None):
     s3_msg = tk.Frame(s3_host, bg=BG)
     label(s3_msg, "Ouverture du studio 3D…", 15, bold=True).pack()
     tk.Label(s3_msg, text="Il s'ouvre ici, dans Promo, sur ton son.", bg=BG, fg=MUTED, font=(FONT, 10)).pack(pady=(6, 12))
-    Btn(s3_msg, "Retour à la Promo", lambda: show("promo")).pack()
+    Btn(s3_msg, "Retour à la Promo", lambda: show("promotk")).pack()
     s3_msg.place(relx=0.5, rely=0.42, anchor="center")
     s3_host.bind("<Configure>", lambda e: panel.resize(e.width, e.height) if studio["on"] else None)
 
@@ -1181,7 +1197,7 @@ def manager_window(selftest=False, embedtest=None):
 
     def studio_back():  # depuis le studio (bouton « Retour », ou monde filmé)
         if current["page"] == "promo3d":
-            show("promo")
+            show("promotk")
         else:
             studio_leave()
 
@@ -1189,7 +1205,7 @@ def manager_window(selftest=False, embedtest=None):
         if studio["on"] and panel.state == "error":
             studio_leave()
             if current["page"] == "promo3d":
-                show("promo")
+                show("promotk")
             toast("Le studio 3D n'a pas pu s'ouvrir : " + (panel.detail or "réessaie"))
         root.after(500, studio_poll)
     studio_poll()
@@ -1205,6 +1221,84 @@ def manager_window(selftest=False, embedtest=None):
         colors={"BG": BG, "PANEL": PANEL, "PANEL2": PANEL2, "PANEL3": PANEL3, "FG": FG, "MUTED": MUTED, "FAINT": FAINT,
                 "ACCENT": ACCENT, "LINE": LINE, "FONT": FONT, "MONO": MONO})
     PG.build(pg_ctx)
+    # l'ancienne page Promo (Tk) reste en secours : sans Windows, ou si le site ne s'ouvre pas ici
+    pages["promotk"] = pages.pop("promo")
+    on_show["promotk"] = on_show.pop("promo")
+
+    # ================= Promo : le studio Promo du site (même interface que le site et l'appli),
+    # rangé dans le logiciel. Tout passe par le pont : tes projets FL, tes fichiers, les paroles
+    # (Whisper du PC) et la vidéo, créée par le PC et rangée dans ton dossier Promo.
+    pw_outer = tk.Frame(body, bg=BG)
+    pages["promo"] = (pw_outer, "Promo", "")
+    pw_host = tk.Frame(pw_outer, bg=BG, highlightthickness=0)
+    pw_host.pack(fill="both", expand=True)
+    pw_msg = tk.Frame(pw_host, bg=BG)
+    tk.Label(pw_msg, image=ico("sparkles", 24, "accent"), bg=BG).pack(pady=(0, 12))
+    pw_title = label(pw_msg, "Ouverture du studio Promo…", 15, bold=True)
+    pw_title.pack()
+    pw_sub = tk.Label(pw_msg, text="", bg=BG, fg=MUTED, font=(FONT, 10), wraplength=520, justify="center")
+    pw_sub.pack(pady=(6, 14))
+    pw_btns = tk.Frame(pw_msg, bg=BG)
+    pw_btns.pack()
+    pw_host.bind("<Configure>", lambda e: panel.resize(e.width, e.height) if pweb["on"] else None)
+    pw_seen = {"v": None}
+
+    def pw_show_msg(state, detail=""):
+        if (state, detail) == pw_seen["v"]:
+            return
+        pw_seen["v"] = (state, detail)
+        for c in pw_btns.winfo_children():
+            c.destroy()
+        if state == "ready":
+            pw_msg.place_forget()
+            return
+        if state == "error":
+            pw_title.configure(text="Le studio Promo n'a pas pu s'ouvrir ici")
+            pw_sub.configure(text=(f"Raison : {detail}. " if detail else "") + "Tu peux réessayer, ou utiliser l'ancienne page Promo.")
+            Btn(pw_btns, "Réessayer", lambda: (pw_seen.update(v=None), promo_web_open()), kind="primary").pack(side="left", padx=4)
+        else:
+            pw_title.configure(text="Ouverture du studio Promo…")
+            pw_sub.configure(text="La même Promo que sur le site et l'appli, avec la puissance de ton PC.")
+        Btn(pw_btns, "Ancienne page Promo", lambda: show("promotk")).pack(side="left", padx=4)
+        pw_msg.place(relx=0.5, rely=0.42, anchor="center")
+        pw_msg.lift()
+
+    def pw_leave():
+        pweb["on"] = pweb["placed"] = False
+        if panel.alive():
+            panel.move_to(web_host.winfo_id(), body_size())
+    pweb["leave"] = pw_leave
+
+    def pw_place():  # la fenêtre du site arrive dans la page Promo, sur la vue Promo du site
+        if panel.alive():
+            panel.move_to(pw_host.winfo_id(), body_size())
+            pweb["placed"] = True
+            panel.open_view("promo")
+            root.after(200, panel.focus)
+
+    def promo_web_open():
+        if not E.WINDOWS:
+            root.after(0, lambda: show("promotk"))
+            return
+        pweb["on"], pweb["placed"] = True, False
+        panel.service.want_view = "promo"  # page encore en chargement : le site l'ouvre en arrivant
+        if panel.alive():
+            pw_place()
+        else:
+            web_start(host=pw_host)
+
+    def pw_poll():
+        if pweb["on"]:
+            st_ = panel.state
+            if st_ == "ready" and not pweb["placed"]:
+                pw_place()  # chargée pendant que la Promo était affichée (ou navigateur relancé)
+            elif st_ == "idle":  # navigateur fermé : relancé ici
+                web_start(host=pw_host)
+            pw_show_msg("ready" if (st_ == "ready" and panel.alive()) else "error" if st_ == "error" else "loading", panel.detail if st_ == "error" else "")
+        root.after(300, pw_poll)
+    pw_poll()
+    on_show["promo"] = promo_web_open
+    root._pw_host = pw_host  # (test : la fenêtre du site doit se ranger dans la page Promo)
 
     def in_tk(fn):  # appelé par le fil du pont : exécuté dans le fil de Tk
         ui_q.put((fn, {}, threading.Event()))
@@ -2911,7 +3005,7 @@ def manager_window(selftest=False, embedtest=None):
         root.mainloop()
         return
     if selftest:
-        for k in ("home", "prods", "flmake", "devices", "settings", "promo"):
+        for k in ("home", "prods", "flmake", "devices", "settings", "promotk"):
             show(k)
             root.update()
         root.destroy()

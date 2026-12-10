@@ -121,6 +121,7 @@ jobs:
           if (-not $r.bridge.ok -or $r.bridge.bytes -ne 5004 -or -not $r.bridge.promo) { Write-Error "Pont Promo (site ↔ logiciel) raté"; exit 1 }
           if (-not $r.bridge_again.ok) { Write-Error "Lien page ↔ logiciel pas revenu après une coupure + rechargement"; exit 1 }
           if ($r.state -ne 'ready' -or -not $r.parent_ok -or -not $r.fit) { Write-Error "Le site ne s'est pas rangé dans la page Rechercher"; exit 1 }
+          if (-not $r.promo.view -or -not $r.promo.studio -or -not $r.promo.parent) { Write-Error "Le studio Promo du site ne s'est pas ouvert dans la page Promo"; exit 1 }
 
       - name: Promo (paroles avec Whisper + vidéo 1080x1920)
         shell: pwsh
