@@ -229,6 +229,8 @@ export const W3D_SPECIALS = {
     hint: 'Une prison immense sur des dizaines d’étages : la caméra file entre les barreaux, les grilles, les poutres et les chaînes qui pendent du plafond.' },
   squelette: { label: 'Le squelette', sw: ['#26221f', '#7fd36a'], grade: 'cine',
     hint: 'Un squelette (couleur au choix) marche sur des tas d’os dans une terre morte ; derrière lui l’herbe, les fleurs et les arbres repoussent. Plans de cinéma : travelling, plongée, contre-plongée, il lève la main et la vie jaillit autour de lui.' },
+  naufrage: { label: 'Le naufrage', sw: ['#0b1f2c', '#5fd0e0'], grade: 'cine',
+    hint: 'Un voilier sur la mer. Une vague géante arrive, la tempête éclate, un éclair casse le mât ; il s’échoue sur des rochers et se brise. Des queues de sirène sortent de l’eau autour de l’épave, puis la caméra plonge dans un tourbillon où passent des silhouettes de sirènes. Jamais elle ne traverse un objet.' },
 };
 export const W3D_SKEL_COLORS = { '#ece4cf': 'Os', '#1c1c21': 'Noir', '#d8a93b': 'Or', '#3dff7e': 'Vert', '#ff3347': 'Rouge', '#3aa9ff': 'Bleu', '#b06bff': 'Violet', '#ffffff': 'Blanc' };
 export function w3dSkel(k) {
@@ -1140,6 +1142,13 @@ export function w3dRoute(w, dur) {
       return lerp(Math.min(low, y), y, smooth(0, kE, k));
     });
   }
+  // pas de marche d'escalier : devant un toit, une tour ou une crête, on commence à monter avant (pente
+  // limitée dans les deux sens), sinon la caméra sautait de plusieurs mètres en une image
+  {
+    const sl = 0.42 * step;
+    for (let k = 1; k < ys.length; k++) ys[k] = Math.max(ys[k], ys[k - 1] - sl);
+    for (let k = ys.length - 2; k >= 0; k--) ys[k] = Math.max(ys[k], ys[k + 1] - sl);
+  }
   const kAt = (u) => {  // u ∈ [0,1] → indice fractionnaire du chemin
     const target = u * tot;
     let lo = 0, hi = lastK;
@@ -1202,7 +1211,31 @@ export function w3dRoute(w, dur) {
     roll = lerp(roll, clamp(-sample(cs, k) * 30 * S.bank / sc, -0.2, 0.2), fI ? 0.06 : 1);
     out.set([x, y, z, x + lx * D, y + ly * D, z + lz * D, roll], fI * 7);
   }
+  // jamais dans le sol : le plancher (relief et eau tout autour de l'objectif, falaises comprises) + une
+  // marge ; on monte en douceur AVANT l'obstacle (enveloppe en cône : au plus W3D_RISE m par image)
+  const minC = st === 'promenade' ? 1.1 : 1.6 * sc;
+  const fl = new Float32Array(frames);
+  for (let fI = 0; fI < frames; fI++) fl[fI] = w3dCamFloor(w, out[fI * 7], out[fI * 7 + 2]) + minC;
+  const env = Float32Array.from(fl);
+  for (let fI = 1; fI < frames; fI++) env[fI] = Math.max(env[fI], env[fI - 1] - W3D_RISE);
+  for (let fI = frames - 2; fI >= 0; fI--) env[fI] = Math.max(env[fI], env[fI + 1] - W3D_RISE);
+  const lift = new Float32Array(frames);
+  for (let fI = 0; fI < frames; fI++) lift[fI] = Math.max(0, env[fI] - out[fI * 7 + 1]);
+  for (let pass = 0; pass < 3; pass++) {  // pas d'à-coup : la montée elle-même est lissée (sans jamais redescendre sous le plancher)
+    const sm = Float32Array.from(lift);
+    for (let fI = 1; fI < frames - 1; fI++) sm[fI] = Math.max(lift[fI], (lift[fI - 1] + lift[fI] * 2 + lift[fI + 1]) / 4);
+    lift.set(sm);
+  }
+  for (let fI = 0; fI < frames; fI++) { out[fI * 7 + 1] += lift[fI]; out[fI * 7 + 4] += lift[fI]; }
   return { frames, dur, data: out, path: even.slice(0, lastK + 1).map((p) => [p.x, p.z]), style: st, shape, objects: objs };
+}
+// le plancher de la caméra en (x, z) : le point le plus haut du relief (ou de l'eau) dans un rayon r autour
+// d'elle, pour que l'image ne coupe jamais une pente ou une falaise toute proche
+export const W3D_RISE = 0.2;
+export function w3dCamFloor(w, x, z, r = 1.6) {
+  let g = Math.max(w.water, w3dHeight(w, x, z));
+  for (const rr of [r * 0.5, r]) for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; g = Math.max(g, w3dHeight(w, x + Math.cos(a) * rr, z + Math.sin(a) * rr)); }
+  return g;
 }
 export function w3dCam(route, t) {
   const f = clamp(t * W3D_FPS, 0, route.frames - 1);

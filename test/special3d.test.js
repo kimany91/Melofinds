@@ -121,3 +121,85 @@ test('étalonnage greenglitch : vert et noir, grain, lignes, petit glitch tout l
   assert.equal(w3dGradePreset('naturel').green, 0);
   assert.ok(W3D_GRADES.greenglitch.label);
 });
+
+// ---------- garde-fous : la caméra ne passe jamais sous le sol, ni dans le bateau ou les rochers du naufrage
+import { w3dSpecialFloor, w3dSpecialKeep, w3dSeaH, w3dShipAt, w3dSkelGround, W3D_SEA_BED } from '../src/core/special3d.js';
+import { w3dWorld, w3dRoute, w3dCam, w3dCamFloor, w3dTheme, W3D_CAMS } from '../src/core/world3d.js';
+
+for (const name of NAMES) {
+  test(`scène ${name} : la caméra ne passe jamais sous le sol`, () => {
+    for (const cs of [1, 2]) for (const dur of [6, 20, 45]) {
+      const pl = w3dSpecialPlan(name, dur, 7, cs);
+      for (let t = 0; t <= dur; t += 1 / 30) {
+        const c = w3dSpecialCam(pl, t);
+        const f = w3dSpecialFloor(pl, c.x, c.z, t);
+        assert.ok(c.y >= f - 1e-6, `${name} ${dur} s cam ${cs} : ${c.y.toFixed(2)} sous le plancher ${f.toFixed(2)} à ${t.toFixed(2)} s`);
+        if (name === 'squelette') assert.ok(c.y > w3dSkelGround(pl, c.x, c.z) + 0.2);
+      }
+    }
+  });
+}
+
+test('naufrage : la vague géante, la tempête, le choc, les sirènes et le tourbillon arrivent dans l’ordre', () => {
+  const dur = 30, pl = w3dSpecialPlan('naufrage', dur, 2, 1);
+  assert.ok(pl.tW < pl.tL && pl.tL < pl.tC && pl.tC < pl.tB && pl.tT[0] > pl.tC && pl.tV < pl.tX && pl.tX < dur);
+  // la vague géante soulève le bateau
+  const y0 = w3dShipAt(pl, pl.tW - 3).y, yW = Math.max(...[-0.4, -0.2, 0, 0.2, 0.4].map((d) => w3dShipAt(pl, pl.tW + d).y));
+  assert.ok(yW > y0 + 3.5, `soulevé de ${(yW - y0).toFixed(1)} m`);
+  // plus de vagues pendant la tempête
+  const amp = (t) => { let m = 0; for (let x = -40; x <= 40; x += 2) m = Math.max(m, Math.abs(w3dSeaH(pl, x, 300, t))); return m; };
+  assert.ok(amp(0.5 * dur) > amp(0.02 * dur) * 2.5);
+  // il avance puis s'arrête sur le gros rocher, et se casse
+  const a = w3dShipAt(pl, 0), b = w3dShipAt(pl, pl.tC), c = w3dShipAt(pl, dur);
+  assert.ok(b.z < a.z - 50 && Math.abs(c.z - b.z) < 1.6 && c.broken && !b.broken);
+  const main = pl.rocks.find((r) => r.main);
+  assert.ok(Math.hypot(main.x - b.x, main.z - (b.z - 8)) < main.r + 0.5, 'la proue touche le rocher');
+  assert.ok(pl.tails.length >= 6 && pl.mermaids.length >= 6 && pl.bolts.some((o) => o.mast));
+  // le tourbillon se creuse
+  assert.ok(w3dSeaH(pl, pl.vortex.x, pl.vortex.z, dur) < -4);
+});
+
+test('naufrage : la caméra ne traverse ni le bateau, ni les rochers, ni la mer (sauf la plongée)', () => {
+  for (const dur of [6, 12, 20, 60]) for (const cs of [1, 2, 3]) {
+    const pl = w3dSpecialPlan('naufrage', dur, cs * 5, cs);
+    let under = false;
+    for (let t = 0; t <= dur; t += 1 / 30) {
+      const c = w3dSpecialCam(pl, t), sh = w3dShipAt(pl, t);
+      const H = w3dSeaH(pl, c.x, c.z, t);
+      if (t < pl.tX) assert.ok(c.y > H, `sous la mer avant la plongée à ${t.toFixed(2)} s (${dur} s)`);
+      else { assert.ok(c.y < H, `ressort de l'eau à ${t.toFixed(2)} s`); under = true; assert.ok(c.y > W3D_SEA_BED); }
+      // le bateau : coque + mâts dans une boîte de 2.3 × 8 m (+ cassure)
+      const inShip = Math.abs(c.x - sh.x) < 2.6 && Math.abs(c.z - sh.z - (sh.broken ? 0.8 : 0)) < (sh.broken ? 10.5 : 8.6) && c.y < sh.y + 15.5 && c.y > sh.y - 5;
+      assert.ok(!inShip, `dans le bateau à ${t.toFixed(2)} s (${dur} s)`);
+      for (const r of pl.rocks) if (c.y < r.h + 1) assert.ok(Math.hypot(c.x - r.x, c.z - r.z) > r.r + 0.6, `dans un rocher à ${t.toFixed(2)} s`);
+      // les sirènes sous l'eau : jamais dans la caméra
+      if (t > pl.tX) for (const m of pl.mermaids) assert.ok(Math.abs(Math.hypot(c.x - pl.vortex.x, c.z - pl.vortex.z) - m.r) > 1.5 || Math.abs(c.y - m.y) > 2.5);
+    }
+    assert.ok(under, 'la caméra finit sous l’eau');
+  }
+});
+
+test('naufrage : w3dSpecialKeep sort un point du bateau et des rochers', () => {
+  const pl = w3dSpecialPlan('naufrage', 20, 1, 1);
+  const sh = w3dShipAt(pl, 3);
+  const p = w3dSpecialKeep(pl, 3, { x: sh.x + 0.5, y: sh.y + 3, z: sh.z });
+  assert.ok(Math.abs(p.x - sh.x) > 3.4);
+  const r = pl.rocks[0], q = w3dSpecialKeep(pl, pl.tX - 1, { x: r.x + 0.2, y: 1.5, z: r.z });
+  assert.ok(Math.hypot(q.x - r.x, q.z - r.z) >= r.r + 1.09);
+  const u = w3dSpecialKeep(pl, pl.tX + 1, { x: pl.vortex.x, y: 5, z: pl.vortex.z });
+  assert.ok(u.y < w3dSeaH(pl, pl.vortex.x, pl.vortex.z, pl.tX + 1));
+});
+
+test('monde 3D : la caméra ne passe jamais dans le relief (pentes, falaises), quel que soit le style', () => {
+  for (const th of ['canyon', 'montagnes', 'volcan', 'lac', 'ciel']) for (const st of Object.keys(W3D_CAMS)) for (const h of [0.3, 1]) {
+    const cfg = w3dTheme(th, 7); cfg.camera = { ...cfg.camera, style: st, height: h };
+    const w = w3dWorld(cfg), r = w3dRoute(w, 20);
+    let prev = null;
+    for (let t = 0; t <= 20; t += 1 / 30) {
+      const c = w3dCam(r, t);
+      assert.ok(c.y > w3dCamFloor(w, c.x, c.z, 1.5) + 0.9, `${th} ${st} : ${(c.y - w3dCamFloor(w, c.x, c.z, 1.5)).toFixed(2)} m à ${t.toFixed(2)} s`);
+      if (prev) assert.ok(Math.abs(c.y - prev.y) < 1.2, `${th} ${st} : à-coup vertical à ${t.toFixed(2)} s`);
+      prev = c;
+    }
+  }
+});

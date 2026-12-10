@@ -1489,6 +1489,7 @@ void main(){
     const sh = cfg.camera.shake * kick;
     const n = (k) => Math.sin(t * 61.7 + k) * 0.5 + Math.sin(t * 37.3 + k * 2.1) * 0.5;
     cam.position.set(c.x + n(1) * sh * 0.6, c.y + n(2) * sh * 0.5, c.z + n(3) * sh * 0.6);
+    cam.position.y = Math.max(cam.position.y, w3dCamFloor(this.world, cam.position.x, cam.position.z, 1) + 0.8);  // la secousse ne l'enfonce jamais dans le sol
     cam.up.set(Math.sin(c.roll), Math.cos(c.roll), 0);
     cam.lookAt(c.lx, c.ly, c.lz);
     cam.fov = cfg.camera.fov - kick * cfg.camera.shake * 4;
@@ -1525,6 +1526,7 @@ void main(){
     const sh = cfg.camera.shake * kick * 0.25 + (fx.shake || 0);
     const n = (k) => Math.sin(t * 61.7 + k) * 0.5 + Math.sin(t * 37.3 + k * 2.1) * 0.5;
     cam.position.set(c.x + n(1) * sh * 0.5, c.y + n(2) * sh * 0.4, c.z + n(3) * sh * 0.5);
+    w3dSpecialKeep(sp.plan, t, cam.position);  // la secousse ne la fait passer ni sous le sol ni dans un objet
     cam.lookAt(c.lx + n(4) * sh * 0.3, c.ly + n(5) * sh * 0.3, c.lz);
     cam.rotateZ(c.roll);
     cam.fov = c.fov - kick * cfg.camera.shake * 3;
@@ -1615,7 +1617,7 @@ function promoW3dBox() {
   const on = Boolean(promo.w3d);
   return h('div', { class: `pr-gen pr-w3${on ? ' on' : ''}` },
     h('b', {}, 'Monde 3D : un vrai clip filmé dans un monde que tu crées'),
-    h('p', { class: 'hint' }, 'Des thèmes tout faits (plage, l’amour, au-dessus des nuages, forêt enchantée, city la nuit, volcan, hiver…), des scènes spéciales de clip (l’enchaîné, explosion de fleurs, prison géante, le squelette) ou ton monde à toi. La caméra calcule son itinéraire et filme un plan-séquence qui suit ton son. Étalonnage complet.'),
+    h('p', { class: 'hint' }, 'Des thèmes tout faits (plage, l’amour, au-dessus des nuages, forêt enchantée, city la nuit, volcan, hiver…), des scènes spéciales de clip (l’enchaîné, explosion de fleurs, prison géante, le squelette, le naufrage) ou ton monde à toi. La caméra calcule son itinéraire et filme un plan-séquence qui suit ton son. Étalonnage complet.'),
     h('div', { class: 'pr-row' },
       h('button', { type: 'button', class: on ? 'ghost' : 'primary', onclick: () => w3Open() }, icon('spark'), on ? 'Modifier le monde 3D' : 'Ouvrir le studio 3D'),
       on ? h('span', { class: 'chip on' }, promo.w3d.special ? `${W3D_SPECIALS[promo.w3d.special].label} · ${W3D_GRADES[promo.w3d.grade.preset].label}`
@@ -1977,7 +1979,7 @@ function w3Tab() {
     ...w3TabAdv(w3.sub),
   ];
 }
-// l'onglet des scènes spéciales : 4 vraies scènes de clip, la couleur du squelette
+// l'onglet des scènes spéciales : 5 vraies scènes de clip, la couleur du squelette
 function w3SpecialPick(k) {
   const c = w3.cfg, S = W3D_SPECIALS[k];
   w3.cfg = w3dClean({ ...c, special: k, grade: c.special === k ? c.grade : w3dGradePreset(S.grade) });

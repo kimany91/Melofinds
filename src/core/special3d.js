@@ -1,7 +1,8 @@
 // Scènes spéciales du studio 3D : de vraies scènes de clip écrites plan par plan. Ici, tout ce qui se
 // calcule sans 3D : les instants (chaque chaîne qui casse, l'explosion, la chute…), les plans caméra
 // (images clés lissées, déjà en mouvement à la seconde 0, jamais figés), les trajets et les obstacles de
-// la prison (la caméra passe entre sans rien traverser), la marche du squelette et la vie qui repousse.
+// la prison (la caméra passe entre sans rien traverser), la marche du squelette et la vie qui repousse,
+// la mer du naufrage (vagues, vague géante, tourbillon). La caméra ne passe jamais sous le sol ni dans un objet.
 // Tout est déterministe : même réglage = même film. Le rendu est dans artifact/special3d.js.
 import { w3dRng } from './world3d.js';
 
@@ -286,6 +287,246 @@ export function w3dSkelLife(pl, x, z) {
   return best;
 }
 
+// ---------- 5. Le naufrage : un voilier sur la mer, une vague géante, la tempête et les éclairs, il s'échoue sur
+// des rochers et se casse, des queues de sirène autour, puis la caméra plonge dans un tourbillon sous l'eau.
+// La mer est une fonction (même formule ici et dans le shader) : le bateau flotte dessus et la caméra ne la
+// traverse qu'une fois, exprès, en plongeant dans le tourbillon.
+export const W3D_SHIP = { L: 16, B: 4.6, deck: 2.1, mast: [[0, 14.5, 1.2], [0, 11.5, -4.6]], v: 5.6 };
+export const W3D_SEA_BED = -34;
+const spE = (x) => { x = spClamp(x, 0, 1); return x * x * (3 - 2 * x); };
+function spStorm(pl, t) { const u = t / pl.dur; return spE((u - 0.1) / 0.2) * (1 - 0.8 * spE((u - 0.66) / 0.14)); }
+export function w3dSeaAmp(pl, t) { return 0.22 + 0.95 * spStorm(pl, t); }
+// la vague géante : sa crête (z), sa hauteur à l'instant t
+export function w3dGiant(pl, t) { const g = pl.giant; return { z: g.z + g.c * (t - g.t), h: g.h * spE((t - g.t + 6) / 3) * (1 - spE((t - g.t - 4) / 3)), x: g.x }; }
+export function w3dVortexD(pl, t) { const v = pl.vortex; return v.D * spE((t - v.t) / v.g); }
+// hauteur de la mer en (x, z) à l'instant t
+export function w3dSeaH(pl, x, z, t) {
+  const A = w3dSeaAmp(pl, t);
+  let h = 0;
+  for (const w of pl.waves) h += w.a * Math.sin(w.k * (w.dx * x + w.dz * z) - w.w * t + w.ph);
+  h *= A;
+  const g = w3dGiant(pl, t);
+  if (g.h > 1e-4) { const d = z - g.z; h += g.h * Math.exp(-((d / (d > 0 ? 5 : 13)) ** 2)) * Math.exp(-(((x - g.x) / 70) ** 2)); }
+  const D = w3dVortexD(pl, t);
+  if (D > 1e-4) { const v = pl.vortex; h -= D * Math.exp(-((x - v.x) ** 2 + (z - v.z) ** 2) / (v.r * v.r)); }
+  return h;
+}
+// le même calcul en GLSL (les vagues sont écrites en dur dans le shader)
+export function w3dSeaGLSL(pl) {
+  const f = (v) => (Number.isInteger(v) ? v.toFixed(1) : String(+v.toFixed(6)));
+  const terms = pl.waves.map((w) => `${f(w.a)} * sin(${f(w.k)} * (${f(w.dx)} * p.x + ${f(w.dz)} * p.y) - ${f(w.w)} * t + ${f(w.ph)})`).join(' + ');
+  return `uniform float uSeaA; uniform vec3 uGiant; uniform vec4 uVort;
+float w3seaH(vec2 p, float t){
+  float h = (${terms}) * uSeaA;
+  float d = p.y - uGiant.x; float s = d > 0.0 ? 5.0 : 13.0;
+  h += uGiant.y * exp(-(d / s) * (d / s)) * exp(-pow((p.x - uGiant.z) / 70.0, 2.0));
+  vec2 q = p - uVort.xy; h -= uVort.z * exp(-dot(q, q) / (uVort.w * uVort.w));
+  return h;
+}`;
+}
+// le bateau : où il est (le centre), son cap et comment il tangue ; après le choc il est coincé sur le rocher
+function spShipXZ(pl, t) {
+  const tt = Math.min(t, pl.tC);
+  const x = 1.2 * Math.sin(0.21 * tt + pl.ph) - 1.2 * Math.sin(pl.ph);
+  const z = -W3D_SHIP.v * tt - (t > pl.tC ? 1.4 * (1 - Math.exp(-(t - pl.tC) * 3)) : 0);
+  return [x, z];
+}
+// le point d'appui des plans caméra : le bateau jusqu'au choc, puis l'endroit du naufrage
+export function w3dShipAnchor(pl, t) { const tt = Math.min(t, pl.tC); return [1.2 * Math.sin(0.21 * tt + pl.ph) - 1.2 * Math.sin(pl.ph), -W3D_SHIP.v * tt]; }
+export function w3dShipAt(pl, t) {
+  const S = W3D_SHIP, [x, z] = spShipXZ(pl, t);
+  const tf = Math.min(t, pl.tC + 0.05);
+  const hB = w3dSeaH(pl, x, z - S.L * 0.42, tf), hS = w3dSeaH(pl, x, z + S.L * 0.42, tf);
+  const hP = w3dSeaH(pl, x - S.B * 0.5, z, tf), hR = w3dSeaH(pl, x + S.B * 0.5, z, tf), hC = w3dSeaH(pl, x, z, tf);
+  const st = spStorm(pl, tf);
+  let y = (hB + hS + hC * 2) / 4 - 0.25;
+  let pitch = spClamp(Math.atan2(hB - hS, S.L * 0.84), -0.5, 0.5);  // > 0 : la proue se lève
+  let roll = spClamp(Math.atan2(hP - hR, S.B) * 0.7 + st * 0.12 * Math.sin(t * 1.3 + pl.ph), -0.45, 0.45);
+  const yaw = st * 0.08 * Math.sin(t * 0.37 + pl.ph * 2);
+  // le choc : la proue monte sur le rocher, puis la coque se casse en deux (tB)
+  let bow = null, stern = null;
+  if (t > pl.tC) {
+    const s = t - pl.tC, k = spE(s / 0.7);
+    pitch = spLerp(pitch, 0.2, k); roll = spLerp(roll, 0.12, k); y = spLerp(y, y + 0.9, k);
+    const b = spE((t - pl.tB) / 1.6), sink = spE((t - pl.tB) / 5);
+    bow = { dy: 0.4 * b, pitch: 0.16 * b, roll: 0.1 * b, dz: -0.3 * b };
+    stern = { dy: -2.4 * sink - 0.3 * b, pitch: -0.36 * b, roll: -0.3 * b, dz: 1.6 * b };
+  }
+  return { x, y, z, yaw, pitch, roll, bow, stern, broken: t > pl.tB };
+}
+// rochers : colonnes (x, z, rayon, hauteur au-dessus de l'eau)
+function spNaufrage(dur, seed, camSeed) {
+  const rnd = w3dRng(seed * 29 + 11), rc = w3dRng(camSeed * 13 + 5);
+  const s = camSeed % 2 === 0 ? -1 : 1;
+  const pl = { name: 'naufrage', dur, seed, s, ph: rnd() * 6.28, hand: 0.03 };
+  pl.waves = [[0.55, 38, 0.15], [0.32, 21, -0.4], [0.2, 11, 0.7], [0.12, 6.5, -1.1]].map(([a, L, ang]) => {
+    const k = (Math.PI * 2) / L, an = ang + (rnd() - 0.5) * 0.2;
+    return { a, k, w: Math.sqrt(9.81 * k), dx: Math.sin(an), dz: Math.cos(an), ph: rnd() * 6.28 };
+  });
+  pl.tW = 0.2 * dur; pl.tL = 0.44 * dur; pl.tC = 0.56 * dur; pl.tB = pl.tC + 0.45; pl.tT = [0.62 * dur, 0.8 * dur]; pl.tV = 0.72 * dur; pl.tD = 0.82 * dur;
+  const [gx, gz] = w3dShipAnchor(pl, pl.tW);
+  pl.giant = { t: pl.tW, z: gz, x: gx, c: 9, h: 6.2 };
+  const [ax, az] = w3dShipAnchor(pl, pl.tC);
+  pl.wreck = [ax, az];
+  pl.vortex = { x: ax + s * 17, z: az - 26, r: 7, D: 5, t: pl.tV, g: Math.min(2.5, 0.1 * dur) };
+  const V = pl.vortex;
+  // plans caméra, relatifs au point d'appui ; y absolu
+  const keys = [];
+  // les plans autour du bateau sont écrits à l'échelle 1 puis élargis (image verticale : on recule pour voir tout le voilier)
+  const k = (u, p, l, roll, fov, kk = 1) => { const e = u < 0.78 ? pl.wide : 1, ey = u < 0.78 ? 1 + (pl.wide - 1) * 0.3 : 1;
+    keys.push({ t: u * dur, p: [p[0] * s * e, p[1] * ey, p[2] * e], l: [l[0] * s, l[1], l[2]], roll: roll * s, fov, k: kk }); };
+  const vx = (V.x - ax) * s, vz = V.z - az;
+  const short = dur < 14;
+  pl.wide = short ? 1.25 : 1.45;
+  if (short) {  // extrait court : moins de plans, la caméra reste du même côté (jamais de traversée du bateau)
+    k(-0.05, [10, 3.6, 4], [0, 3, -6], 0.02, 52);
+    k(0, [9.5, 3.4, 1], [0, 3.5, -4], 0.03, 50);
+    k(0.15, [9, 6, 10], [0, 5, -20], 0.04, 50);
+    k(0.25, [6, 11, 15], [0, 7, -8], -0.05, 56);
+    k(0.4, [12, 7, 2], [0, 6, 0], 0.05, 50);
+    k(0.47, [11, 8, -4], [0, 11, 1], -0.06, 50);
+    k(0.555, [13, 4.2, -8], [0, 2.5, -9], 0.05, 46);
+    k(0.65, [17, 8, 4], [0, 2, -5], -0.03, 52);
+    k(0.73, [20, 3.5, -2], [0, 1, -6], 0.04, 48);
+  } else {
+    k(-0.05, [19, 6.6, 9], [0, 5, -5], 0.02, 56);         // le voilier en entier au coucher du soleil
+    k(0, [18, 6.2, 4], [0, 5, -4], 0.03, 55);
+    k(0.07, [7, 2.9, -14], [0, 4.5, 0], -0.02, 46);       // la proue fend l'eau vers nous
+    k(0.12, [8, 6, 5], [0, 5, -20], 0.04, 50);            // on file le long de la coque
+    k(0.17, [3.5, 8.5, 17.5], [0, 6, -25], 0.02, 54);     // par-dessus la poupe : la vague se dresse devant
+    k(0.21, [6, 11.5, 13], [0, 7, -8], -0.05, 56);        // le bateau grimpe la vague
+    k(0.25, [-1, 10.5, 19], [0, 6, 0], 0.03, 54);
+    k(0.3, [-12, 6.5, 4], [0, 4.5, 0], 0.06, 50);         // la tempête se lève
+    k(0.35, [-9.5, 3.8, -9], [0, 8, 2], 0.08, 44);        // contre-plongée sur les voiles dans l'orage
+    k(0.4, [-14, 9, -18], [0, 6, 0], 0.02, 52);           // trois-quarts face : il traverse les vagues
+    k(0.44, [-10.5, 8, -6], [0, 11, 1], -0.06, 50);       // l'éclair frappe le grand mât
+    k(0.48, [-3, 10, -18.5], [0, 5, 0], 0.03, 52);        // on passe devant la proue
+    k(0.52, [9, 7, -6], [0, 3, -14], 0.04, 50);           // on découvre les rochers
+    k(0.555, [13, 4.2, -8], [0, 2.5, -9], 0.05, 46);      // il fonce dessus
+    k(0.6, [17, 9.5, 5], [0, 2, -5], -0.03, 52);          // le choc, la coque se casse
+    k(0.66, [10, 4.5, 16], [0, 1.5, -3], 0.05, 50);       // l'épave, des queues de sirène autour
+    k(0.72, [20, 3.5, 0], [0, 0.8, -6], -0.04, 48);
+  }
+  // le tourbillon se creuse : on s'en approche puis on plonge dedans
+  k(0.795, [vx + 8, 8.5, vz + 13], [vx, -2, vz], 0.02, 54);
+  k(0.84, short ? [vx + 3.6, 1.6, vz + 5.8] : [vx + 4, 3, vz + 6.5], [vx, -6, vz], 0.08, 58, short ? 0.6 : 1);
+  const turns = short ? 1.2 : 2.3, a0 = Math.atan2(6.5, 4), deep = short ? -18 : -25;
+  for (let i = 1; i <= 10; i++) {
+    const q = i / 10, u = 0.84 + q * 0.22;
+    const a = a0 + q * turns * Math.PI * 2, r = spLerp(4.4, 1.2, q), y = spLerp(1.0, deep, Math.pow(q, 0.85));
+    const al = a + 0.9, rl = r * 1.1;
+    k(u, [vx + Math.cos(a) * r, y, vz + Math.sin(a) * r], [vx + Math.cos(al) * rl, y - 3.5, vz + Math.sin(al) * rl], 0.3, 62 + q * 6, 1);
+  }
+  pl.keys = spKeys(keys);
+  // le moment où la caméra passe sous l'eau
+  pl.tX = Infinity;
+  for (let t = pl.tD - 0.5; t < dur + 1; t += 0.01) { const c = spNfRaw(pl, t); if (c.y < w3dSeaH(pl, c.x, c.z, t) - 0.05) { pl.tX = t; break; } }
+  // les rochers : le gros sous la proue, puis d'autres autour (jamais sur le passage du bateau ni de la caméra)
+  const camPts = [];
+  for (let t = -0.5; t <= dur + 0.5; t += 0.1) { const c = spNfRaw(pl, t); camPts.push(c); }
+  pl.rocks = [{ x: ax + 0.3, z: az - 11.3, r: 3.6, h: 2.6, main: true }];
+  const shipD = (x, z) => { let m = Infinity; for (let t = -1; t <= pl.tC + 2; t += 0.25) { const [sx, sz] = spShipXZ(pl, t); const dz = Math.max(0, Math.abs(z - sz) - W3D_SHIP.L / 2); m = Math.min(m, Math.hypot(x - sx, dz)); } return m; };
+  const camOk = (o) => camPts.every((c) => c.y > o.h + 3 || Math.hypot(c.x - o.x, c.z - o.z) > o.r + 4.5);
+  // et jamais un grand rocher entre la caméra et le bateau (on doit le voir s'écraser)
+  const segD = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1, u = spClamp(((px - ax) * dx + (pz - az) * dz) / L, 0, 1); return Math.hypot(px - ax - dx * u, pz - az - dz * u); };
+  const viewOk = (o) => camPts.every((c, i) => { const t = -0.5 + i * 0.1; if (t > pl.tD || o.h < 1.2) return true; const [sx, sz] = spShipXZ(pl, t); return segD(o.x, o.z, c.x, c.z, sx, sz) > o.r + 1.5 || Math.hypot(o.x - sx, o.z - sz) < o.r + 9; });
+  for (let n = 0; n < 160 && pl.rocks.length < 16; n++) {
+    const a = rnd() * 6.28, d = 8 + rnd() * 34;
+    const o = { x: ax + Math.cos(a) * d, z: az - 11 + Math.sin(a) * d, r: 1.2 + rnd() * 3.3, h: rnd() < 0.3 ? 4 + rnd() * 5 : 0.4 + rnd() * 2.6 };
+    if (shipD(o.x, o.z) < o.r + 4.5) continue;
+    if (Math.hypot(o.x - V.x, o.z - V.z) < o.r * 1.3 + 18) continue;
+    if (pl.rocks.some((p) => Math.hypot(p.x - o.x, p.z - o.z) < p.r + o.r + 1)) continue;
+    if (!camOk(o) || !viewOk(o)) continue;
+    pl.rocks.push(o);
+  }
+  // queues de sirène autour de l'épave
+  pl.tails = [];
+  for (let n = 0; n < 200 && pl.tails.length < 11; n++) {
+    const t = spLerp(pl.tT[0], pl.tT[1], rnd()), a = rnd() * 6.28, d = 7 + rnd() * 17;
+    const o = { t, x: ax + Math.cos(a) * d, z: az - 6 + Math.sin(a) * d, head: rnd() * 6.28, len: 1.7 + rnd() * 0.6, sc: 0.9 + rnd() * 0.3 };
+    if (pl.rocks.some((p) => Math.hypot(p.x - o.x, p.z - o.z) < p.r + 2.6)) continue;
+    if (shipD(o.x, o.z) < 5.5 || Math.hypot(o.x - V.x, o.z - V.z) < 10) continue;
+    if (pl.tails.some((p) => Math.abs(p.t - t) < 0.5 && Math.hypot(p.x - o.x, p.z - o.z) < 6)) continue;
+    let ok = true;
+    for (let tt = t - 0.2; tt < t + o.len + 0.2; tt += 0.1) { const c = spNfRaw(pl, tt); if (Math.hypot(c.x - o.x, c.y - 1, c.z - o.z) < 5) { ok = false; break; } }
+    if (ok) pl.tails.push(o);
+  }
+  pl.tails.sort((a, b) => a.t - b.t);
+  // silhouettes de sirènes sous l'eau : elles tournent autour du tourbillon
+  pl.mermaids = Array.from({ length: 11 }, (_, i) => ({ r: 6 + rnd() * 6, y: -4 - rnd() * 21, w: (0.45 + rnd() * 0.35) * (i % 3 === 2 ? -1 : 1), ph: rnd() * 6.28, bob: rnd() * 6.28, sc: 0.95 + rnd() * 0.4 }));
+  // éclairs : beaucoup pendant la tempête, et celui qui casse le mât
+  pl.bolts = [];
+  for (let t = 0.26 * dur + rnd(); t < 0.68 * dur; t += 1.1 + rnd() * 1.5) {
+    if (Math.abs(t - pl.tL) < 0.6) continue;
+    const a = rnd() * 6.28, d = 45 + rnd() * 90, [sx, sz] = spShipXZ(pl, t);
+    pl.bolts.push({ t, x: sx + Math.cos(a) * d, z: sz + Math.sin(a) * d - 30, sd: Math.floor(rnd() * 4) });
+  }
+  pl.bolts.push({ t: pl.tL, mast: true, sd: 0 });
+  pl.bolts.sort((a, b) => a.t - b.t);
+  return pl;
+}
+// la caméra brute (images clés + point d'appui), avant les garde-fous
+function spNfRaw(pl, t) {
+  const v = spHerm(pl.keys, t), [ax, az] = w3dShipAnchor(pl, t);
+  return { x: v[0] + ax, y: v[1], z: v[2] + az, lx: v[3] + ax, ly: v[4], lz: v[5] + az, roll: v[6], fov: spClamp(v[7], 20, 90) };
+}
+
+// le sol du squelette (même formule que le terrain dessiné) : la caméra reste toujours au-dessus
+const spVN3 = (x, y, z, sd = 0) => {
+  const hh = (i, j, k) => { const n = Math.sin(i * 127.1 + j * 311.7 + k * 74.7 + sd * 19.19) * 43758.5453; return n - Math.floor(n); };
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), f = (q) => q * q * (3 - 2 * q);
+  const fx = f(x - xi), fy = f(y - yi), fz = f(z - zi);
+  return spLerp(spLerp(spLerp(hh(xi, yi, zi), hh(xi + 1, yi, zi), fx), spLerp(hh(xi, yi + 1, zi), hh(xi + 1, yi + 1, zi), fx), fy),
+    spLerp(spLerp(hh(xi, yi, zi + 1), hh(xi + 1, yi, zi + 1), fx), spLerp(hh(xi, yi + 1, zi + 1), hh(xi + 1, yi + 1, zi + 1), fx), fy), fz);
+};
+export function w3dSkelGround(pl, x, z) {
+  const d = Math.abs(x - w3dSkelPathX(pl, z)), far = spE((d - 2) / 8);
+  return (spVN3(x * 0.08, 0, z * 0.08, 4) - 0.5) * 3.2 * far + far * Math.max(0, d - 25) * 0.08;
+}
+
+// ---------- garde-fous de la caméra : jamais sous le sol (ou sous la mer avant la plongée), jamais dans un objet
+// le plus bas où elle peut être en (x, z) à l'instant t
+export function w3dSpecialFloor(pl, x, z, t) {
+  if (pl.name === 'fleurs') return 0.32;
+  if (pl.name === 'prison') return 1.2;
+  if (pl.name === 'chaines') return w3dChainDrop(pl, t) === 0 && Math.hypot(x, z) < 7.9 ? 0.2 : -Infinity;
+  if (pl.name === 'squelette') {
+    let g = w3dSkelGround(pl, x, z);
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; g = Math.max(g, w3dSkelGround(pl, x + Math.cos(a) * 0.9, z + Math.sin(a) * 0.9)); }
+    return g + 0.24;
+  }
+  if (pl.name === 'naufrage') {
+    if (t >= pl.tX) return W3D_SEA_BED + 2;
+    const m = spClamp((pl.tX - t) / 0.5, 0, 1);  // juste avant la plongée, la marge s'efface (on entre dans l'eau sans à-coup)
+    let g = -Infinity;
+    for (const dt of [-0.2, 0, 0.2]) for (const [dx, dz] of [[0, 0], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]]) g = Math.max(g, w3dSeaH(pl, x + dx * m, z + dz * m, t + dt * m));
+    return g + 0.9 * m;
+  }
+  return -Infinity;
+}
+// pousse le point p {x, y, z} hors du sol et des objets (renvoie p)
+export function w3dSpecialKeep(pl, t, p) {
+  p.y = Math.max(p.y, w3dSpecialFloor(pl, p.x, p.z, t));
+  if (pl.name !== 'naufrage') return p;
+  if (t >= pl.tX) p.y = Math.min(p.y, w3dSeaH(pl, p.x, p.z, t) - 0.7 * spClamp((t - pl.tX) / 0.5, 0.08, 1));  // une fois sous l'eau, on y reste
+  // le bateau (coque, mâts, voiles) : une boîte autour de lui
+  const sh = w3dShipAt(pl, t), bx = 3.6, bz = sh.broken ? 12 : 9.8, top = sh.y + 16.5;
+  const cy = Math.cos(sh.yaw), sy = Math.sin(sh.yaw);
+  const dx = p.x - sh.x, dz = p.z - sh.z - (sh.broken ? 1 : 0);
+  const lx = dx * cy - dz * sy, lz = dx * sy + dz * cy;
+  if (Math.abs(lx) < bx && Math.abs(lz) < bz && p.y < top && p.y > sh.y - 6) {
+    const nx = (lx >= 0 ? 1 : -1) * bx, gx = nx - lx;
+    p.x += gx * cy; p.z -= gx * sy;
+  }
+  for (const r of pl.rocks) {
+    if (p.y > r.h + 1.6) continue;
+    const ddx = p.x - r.x, ddz = p.z - r.z, d = Math.hypot(ddx, ddz), m = r.r + 1.1;
+    if (d < m) { const k = m / Math.max(d, 1e-3); p.x = r.x + (d > 1e-3 ? ddx * k : m); p.z = r.z + (d > 1e-3 ? ddz * k : 0); }
+  }
+  return p;
+}
+const spSoftMax = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + (h * h * k) / 4; };
+
 // ---------- entrée commune
 export function w3dSpecialPlan(name, dur, seed = 1, camSeed = 1, opt = {}) {
   dur = Math.max(1, Number(dur) || 20);
@@ -293,12 +534,14 @@ export function w3dSpecialPlan(name, dur, seed = 1, camSeed = 1, opt = {}) {
   if (name === 'chaines') return spChaines(dur, seed, camSeed, opt);
   if (name === 'fleurs') return spFleurs(dur, seed, camSeed);
   if (name === 'prison') return spPrison(dur, seed, camSeed);
+  if (name === 'naufrage') return spNaufrage(dur, seed, camSeed);
   return spSquelette(dur, seed, camSeed);
 }
 // la caméra à l'instant t : {x,y,z, lx,ly,lz, roll, fov}
 export function w3dSpecialCam(plan, t) {
   let c;
   if (plan.name === 'prison') c = spPrisonCam(plan, t);
+  else if (plan.name === 'naufrage') c = spNfRaw(plan, t);
   else {
     const v = spHerm(plan.keys, t);
     c = { x: v[0], y: v[1], z: v[2], lx: v[3], ly: v[4], lz: v[5], roll: v[6], fov: spClamp(v[7], 20, 90) };
@@ -314,5 +557,11 @@ export function w3dSpecialCam(plan, t) {
   }
   const h = spHand(t, plan.hand || 0, plan.seed || 1);
   c.x += h[0]; c.y += h[1]; c.z += h[2];
+  // garde-fous : le plancher en douceur (pas de cassure), puis les objets ; le regard suit le même décalage
+  const x0 = c.x, y0 = c.y, z0 = c.z;
+  const f = w3dSpecialFloor(plan, c.x, c.z, t);
+  if (f > -Infinity) c.y = spSoftMax(c.y, f, 0.6);
+  w3dSpecialKeep(plan, t, c);
+  c.lx += c.x - x0; c.ly += c.y - y0; c.lz += c.z - z0;
   return c;
 }

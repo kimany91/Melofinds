@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-10T20:21:30.096Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-10T21:13:01.889Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1506,7 +1506,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 10/12/2026 à 21:21</p>
+    <p class="build-stamp">Version du 10/12/2026 à 22:13</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -5802,6 +5802,8 @@ const W3D_SPECIALS = {
     hint: 'Une prison immense sur des dizaines d’étages : la caméra file entre les barreaux, les grilles, les poutres et les chaînes qui pendent du plafond.' },
   squelette: { label: 'Le squelette', sw: ['#26221f', '#7fd36a'], grade: 'cine',
     hint: 'Un squelette (couleur au choix) marche sur des tas d’os dans une terre morte ; derrière lui l’herbe, les fleurs et les arbres repoussent. Plans de cinéma : travelling, plongée, contre-plongée, il lève la main et la vie jaillit autour de lui.' },
+  naufrage: { label: 'Le naufrage', sw: ['#0b1f2c', '#5fd0e0'], grade: 'cine',
+    hint: 'Un voilier sur la mer. Une vague géante arrive, la tempête éclate, un éclair casse le mât ; il s’échoue sur des rochers et se brise. Des queues de sirène sortent de l’eau autour de l’épave, puis la caméra plonge dans un tourbillon où passent des silhouettes de sirènes. Jamais elle ne traverse un objet.' },
 };
 const W3D_SKEL_COLORS = { '#ece4cf': 'Os', '#1c1c21': 'Noir', '#d8a93b': 'Or', '#3dff7e': 'Vert', '#ff3347': 'Rouge', '#3aa9ff': 'Bleu', '#b06bff': 'Violet', '#ffffff': 'Blanc' };
 function w3dSkel(k) {
@@ -6713,6 +6715,13 @@ function w3dRoute(w, dur) {
       return lerp(Math.min(low, y), y, smooth(0, kE, k));
     });
   }
+  // pas de marche d'escalier : devant un toit, une tour ou une crête, on commence à monter avant (pente
+  // limitée dans les deux sens), sinon la caméra sautait de plusieurs mètres en une image
+  {
+    const sl = 0.42 * step;
+    for (let k = 1; k < ys.length; k++) ys[k] = Math.max(ys[k], ys[k - 1] - sl);
+    for (let k = ys.length - 2; k >= 0; k--) ys[k] = Math.max(ys[k], ys[k + 1] - sl);
+  }
   const kAt = (u) => {  // u ∈ [0,1] → indice fractionnaire du chemin
     const target = u * tot;
     let lo = 0, hi = lastK;
@@ -6775,7 +6784,31 @@ function w3dRoute(w, dur) {
     roll = lerp(roll, clamp(-sample(cs, k) * 30 * S.bank / sc, -0.2, 0.2), fI ? 0.06 : 1);
     out.set([x, y, z, x + lx * D, y + ly * D, z + lz * D, roll], fI * 7);
   }
+  // jamais dans le sol : le plancher (relief et eau tout autour de l'objectif, falaises comprises) + une
+  // marge ; on monte en douceur AVANT l'obstacle (enveloppe en cône : au plus W3D_RISE m par image)
+  const minC = st === 'promenade' ? 1.1 : 1.6 * sc;
+  const fl = new Float32Array(frames);
+  for (let fI = 0; fI < frames; fI++) fl[fI] = w3dCamFloor(w, out[fI * 7], out[fI * 7 + 2]) + minC;
+  const env = Float32Array.from(fl);
+  for (let fI = 1; fI < frames; fI++) env[fI] = Math.max(env[fI], env[fI - 1] - W3D_RISE);
+  for (let fI = frames - 2; fI >= 0; fI--) env[fI] = Math.max(env[fI], env[fI + 1] - W3D_RISE);
+  const lift = new Float32Array(frames);
+  for (let fI = 0; fI < frames; fI++) lift[fI] = Math.max(0, env[fI] - out[fI * 7 + 1]);
+  for (let pass = 0; pass < 3; pass++) {  // pas d'à-coup : la montée elle-même est lissée (sans jamais redescendre sous le plancher)
+    const sm = Float32Array.from(lift);
+    for (let fI = 1; fI < frames - 1; fI++) sm[fI] = Math.max(lift[fI], (lift[fI - 1] + lift[fI] * 2 + lift[fI + 1]) / 4);
+    lift.set(sm);
+  }
+  for (let fI = 0; fI < frames; fI++) { out[fI * 7 + 1] += lift[fI]; out[fI * 7 + 4] += lift[fI]; }
   return { frames, dur, data: out, path: even.slice(0, lastK + 1).map((p) => [p.x, p.z]), style: st, shape, objects: objs };
+}
+// le plancher de la caméra en (x, z) : le point le plus haut du relief (ou de l'eau) dans un rayon r autour
+// d'elle, pour que l'image ne coupe jamais une pente ou une falaise toute proche
+const W3D_RISE = 0.2;
+function w3dCamFloor(w, x, z, r = 1.6) {
+  let g = Math.max(w.water, w3dHeight(w, x, z));
+  for (const rr of [r * 0.5, r]) for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; g = Math.max(g, w3dHeight(w, x + Math.cos(a) * rr, z + Math.sin(a) * rr)); }
+  return g;
 }
 function w3dCam(route, t) {
   const f = clamp(t * W3D_FPS, 0, route.frames - 1);
@@ -6790,7 +6823,8 @@ function w3dCam(route, t) {
 // Scènes spéciales du studio 3D : de vraies scènes de clip écrites plan par plan. Ici, tout ce qui se
 // calcule sans 3D : les instants (chaque chaîne qui casse, l'explosion, la chute…), les plans caméra
 // (images clés lissées, déjà en mouvement à la seconde 0, jamais figés), les trajets et les obstacles de
-// la prison (la caméra passe entre sans rien traverser), la marche du squelette et la vie qui repousse.
+// la prison (la caméra passe entre sans rien traverser), la marche du squelette et la vie qui repousse,
+// la mer du naufrage (vagues, vague géante, tourbillon). La caméra ne passe jamais sous le sol ni dans un objet.
 // Tout est déterministe : même réglage = même film. Le rendu est dans artifact/special3d.js.
 
 const spClamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -7074,6 +7108,246 @@ function w3dSkelLife(pl, x, z) {
   return best;
 }
 
+// ---------- 5. Le naufrage : un voilier sur la mer, une vague géante, la tempête et les éclairs, il s'échoue sur
+// des rochers et se casse, des queues de sirène autour, puis la caméra plonge dans un tourbillon sous l'eau.
+// La mer est une fonction (même formule ici et dans le shader) : le bateau flotte dessus et la caméra ne la
+// traverse qu'une fois, exprès, en plongeant dans le tourbillon.
+const W3D_SHIP = { L: 16, B: 4.6, deck: 2.1, mast: [[0, 14.5, 1.2], [0, 11.5, -4.6]], v: 5.6 };
+const W3D_SEA_BED = -34;
+const spE = (x) => { x = spClamp(x, 0, 1); return x * x * (3 - 2 * x); };
+function spStorm(pl, t) { const u = t / pl.dur; return spE((u - 0.1) / 0.2) * (1 - 0.8 * spE((u - 0.66) / 0.14)); }
+function w3dSeaAmp(pl, t) { return 0.22 + 0.95 * spStorm(pl, t); }
+// la vague géante : sa crête (z), sa hauteur à l'instant t
+function w3dGiant(pl, t) { const g = pl.giant; return { z: g.z + g.c * (t - g.t), h: g.h * spE((t - g.t + 6) / 3) * (1 - spE((t - g.t - 4) / 3)), x: g.x }; }
+function w3dVortexD(pl, t) { const v = pl.vortex; return v.D * spE((t - v.t) / v.g); }
+// hauteur de la mer en (x, z) à l'instant t
+function w3dSeaH(pl, x, z, t) {
+  const A = w3dSeaAmp(pl, t);
+  let h = 0;
+  for (const w of pl.waves) h += w.a * Math.sin(w.k * (w.dx * x + w.dz * z) - w.w * t + w.ph);
+  h *= A;
+  const g = w3dGiant(pl, t);
+  if (g.h > 1e-4) { const d = z - g.z; h += g.h * Math.exp(-((d / (d > 0 ? 5 : 13)) ** 2)) * Math.exp(-(((x - g.x) / 70) ** 2)); }
+  const D = w3dVortexD(pl, t);
+  if (D > 1e-4) { const v = pl.vortex; h -= D * Math.exp(-((x - v.x) ** 2 + (z - v.z) ** 2) / (v.r * v.r)); }
+  return h;
+}
+// le même calcul en GLSL (les vagues sont écrites en dur dans le shader)
+function w3dSeaGLSL(pl) {
+  const f = (v) => (Number.isInteger(v) ? v.toFixed(1) : String(+v.toFixed(6)));
+  const terms = pl.waves.map((w) => `${f(w.a)} * sin(${f(w.k)} * (${f(w.dx)} * p.x + ${f(w.dz)} * p.y) - ${f(w.w)} * t + ${f(w.ph)})`).join(' + ');
+  return `uniform float uSeaA; uniform vec3 uGiant; uniform vec4 uVort;
+float w3seaH(vec2 p, float t){
+  float h = (${terms}) * uSeaA;
+  float d = p.y - uGiant.x; float s = d > 0.0 ? 5.0 : 13.0;
+  h += uGiant.y * exp(-(d / s) * (d / s)) * exp(-pow((p.x - uGiant.z) / 70.0, 2.0));
+  vec2 q = p - uVort.xy; h -= uVort.z * exp(-dot(q, q) / (uVort.w * uVort.w));
+  return h;
+}`;
+}
+// le bateau : où il est (le centre), son cap et comment il tangue ; après le choc il est coincé sur le rocher
+function spShipXZ(pl, t) {
+  const tt = Math.min(t, pl.tC);
+  const x = 1.2 * Math.sin(0.21 * tt + pl.ph) - 1.2 * Math.sin(pl.ph);
+  const z = -W3D_SHIP.v * tt - (t > pl.tC ? 1.4 * (1 - Math.exp(-(t - pl.tC) * 3)) : 0);
+  return [x, z];
+}
+// le point d'appui des plans caméra : le bateau jusqu'au choc, puis l'endroit du naufrage
+function w3dShipAnchor(pl, t) { const tt = Math.min(t, pl.tC); return [1.2 * Math.sin(0.21 * tt + pl.ph) - 1.2 * Math.sin(pl.ph), -W3D_SHIP.v * tt]; }
+function w3dShipAt(pl, t) {
+  const S = W3D_SHIP, [x, z] = spShipXZ(pl, t);
+  const tf = Math.min(t, pl.tC + 0.05);
+  const hB = w3dSeaH(pl, x, z - S.L * 0.42, tf), hS = w3dSeaH(pl, x, z + S.L * 0.42, tf);
+  const hP = w3dSeaH(pl, x - S.B * 0.5, z, tf), hR = w3dSeaH(pl, x + S.B * 0.5, z, tf), hC = w3dSeaH(pl, x, z, tf);
+  const st = spStorm(pl, tf);
+  let y = (hB + hS + hC * 2) / 4 - 0.25;
+  let pitch = spClamp(Math.atan2(hB - hS, S.L * 0.84), -0.5, 0.5);  // > 0 : la proue se lève
+  let roll = spClamp(Math.atan2(hP - hR, S.B) * 0.7 + st * 0.12 * Math.sin(t * 1.3 + pl.ph), -0.45, 0.45);
+  const yaw = st * 0.08 * Math.sin(t * 0.37 + pl.ph * 2);
+  // le choc : la proue monte sur le rocher, puis la coque se casse en deux (tB)
+  let bow = null, stern = null;
+  if (t > pl.tC) {
+    const s = t - pl.tC, k = spE(s / 0.7);
+    pitch = spLerp(pitch, 0.2, k); roll = spLerp(roll, 0.12, k); y = spLerp(y, y + 0.9, k);
+    const b = spE((t - pl.tB) / 1.6), sink = spE((t - pl.tB) / 5);
+    bow = { dy: 0.4 * b, pitch: 0.16 * b, roll: 0.1 * b, dz: -0.3 * b };
+    stern = { dy: -2.4 * sink - 0.3 * b, pitch: -0.36 * b, roll: -0.3 * b, dz: 1.6 * b };
+  }
+  return { x, y, z, yaw, pitch, roll, bow, stern, broken: t > pl.tB };
+}
+// rochers : colonnes (x, z, rayon, hauteur au-dessus de l'eau)
+function spNaufrage(dur, seed, camSeed) {
+  const rnd = w3dRng(seed * 29 + 11), rc = w3dRng(camSeed * 13 + 5);
+  const s = camSeed % 2 === 0 ? -1 : 1;
+  const pl = { name: 'naufrage', dur, seed, s, ph: rnd() * 6.28, hand: 0.03 };
+  pl.waves = [[0.55, 38, 0.15], [0.32, 21, -0.4], [0.2, 11, 0.7], [0.12, 6.5, -1.1]].map(([a, L, ang]) => {
+    const k = (Math.PI * 2) / L, an = ang + (rnd() - 0.5) * 0.2;
+    return { a, k, w: Math.sqrt(9.81 * k), dx: Math.sin(an), dz: Math.cos(an), ph: rnd() * 6.28 };
+  });
+  pl.tW = 0.2 * dur; pl.tL = 0.44 * dur; pl.tC = 0.56 * dur; pl.tB = pl.tC + 0.45; pl.tT = [0.62 * dur, 0.8 * dur]; pl.tV = 0.72 * dur; pl.tD = 0.82 * dur;
+  const [gx, gz] = w3dShipAnchor(pl, pl.tW);
+  pl.giant = { t: pl.tW, z: gz, x: gx, c: 9, h: 6.2 };
+  const [ax, az] = w3dShipAnchor(pl, pl.tC);
+  pl.wreck = [ax, az];
+  pl.vortex = { x: ax + s * 17, z: az - 26, r: 7, D: 5, t: pl.tV, g: Math.min(2.5, 0.1 * dur) };
+  const V = pl.vortex;
+  // plans caméra, relatifs au point d'appui ; y absolu
+  const keys = [];
+  // les plans autour du bateau sont écrits à l'échelle 1 puis élargis (image verticale : on recule pour voir tout le voilier)
+  const k = (u, p, l, roll, fov, kk = 1) => { const e = u < 0.78 ? pl.wide : 1, ey = u < 0.78 ? 1 + (pl.wide - 1) * 0.3 : 1;
+    keys.push({ t: u * dur, p: [p[0] * s * e, p[1] * ey, p[2] * e], l: [l[0] * s, l[1], l[2]], roll: roll * s, fov, k: kk }); };
+  const vx = (V.x - ax) * s, vz = V.z - az;
+  const short = dur < 14;
+  pl.wide = short ? 1.25 : 1.45;
+  if (short) {  // extrait court : moins de plans, la caméra reste du même côté (jamais de traversée du bateau)
+    k(-0.05, [10, 3.6, 4], [0, 3, -6], 0.02, 52);
+    k(0, [9.5, 3.4, 1], [0, 3.5, -4], 0.03, 50);
+    k(0.15, [9, 6, 10], [0, 5, -20], 0.04, 50);
+    k(0.25, [6, 11, 15], [0, 7, -8], -0.05, 56);
+    k(0.4, [12, 7, 2], [0, 6, 0], 0.05, 50);
+    k(0.47, [11, 8, -4], [0, 11, 1], -0.06, 50);
+    k(0.555, [13, 4.2, -8], [0, 2.5, -9], 0.05, 46);
+    k(0.65, [17, 8, 4], [0, 2, -5], -0.03, 52);
+    k(0.73, [20, 3.5, -2], [0, 1, -6], 0.04, 48);
+  } else {
+    k(-0.05, [19, 6.6, 9], [0, 5, -5], 0.02, 56);         // le voilier en entier au coucher du soleil
+    k(0, [18, 6.2, 4], [0, 5, -4], 0.03, 55);
+    k(0.07, [7, 2.9, -14], [0, 4.5, 0], -0.02, 46);       // la proue fend l'eau vers nous
+    k(0.12, [8, 6, 5], [0, 5, -20], 0.04, 50);            // on file le long de la coque
+    k(0.17, [3.5, 8.5, 17.5], [0, 6, -25], 0.02, 54);     // par-dessus la poupe : la vague se dresse devant
+    k(0.21, [6, 11.5, 13], [0, 7, -8], -0.05, 56);        // le bateau grimpe la vague
+    k(0.25, [-1, 10.5, 19], [0, 6, 0], 0.03, 54);
+    k(0.3, [-12, 6.5, 4], [0, 4.5, 0], 0.06, 50);         // la tempête se lève
+    k(0.35, [-9.5, 3.8, -9], [0, 8, 2], 0.08, 44);        // contre-plongée sur les voiles dans l'orage
+    k(0.4, [-14, 9, -18], [0, 6, 0], 0.02, 52);           // trois-quarts face : il traverse les vagues
+    k(0.44, [-10.5, 8, -6], [0, 11, 1], -0.06, 50);       // l'éclair frappe le grand mât
+    k(0.48, [-3, 10, -18.5], [0, 5, 0], 0.03, 52);        // on passe devant la proue
+    k(0.52, [9, 7, -6], [0, 3, -14], 0.04, 50);           // on découvre les rochers
+    k(0.555, [13, 4.2, -8], [0, 2.5, -9], 0.05, 46);      // il fonce dessus
+    k(0.6, [17, 9.5, 5], [0, 2, -5], -0.03, 52);          // le choc, la coque se casse
+    k(0.66, [10, 4.5, 16], [0, 1.5, -3], 0.05, 50);       // l'épave, des queues de sirène autour
+    k(0.72, [20, 3.5, 0], [0, 0.8, -6], -0.04, 48);
+  }
+  // le tourbillon se creuse : on s'en approche puis on plonge dedans
+  k(0.795, [vx + 8, 8.5, vz + 13], [vx, -2, vz], 0.02, 54);
+  k(0.84, short ? [vx + 3.6, 1.6, vz + 5.8] : [vx + 4, 3, vz + 6.5], [vx, -6, vz], 0.08, 58, short ? 0.6 : 1);
+  const turns = short ? 1.2 : 2.3, a0 = Math.atan2(6.5, 4), deep = short ? -18 : -25;
+  for (let i = 1; i <= 10; i++) {
+    const q = i / 10, u = 0.84 + q * 0.22;
+    const a = a0 + q * turns * Math.PI * 2, r = spLerp(4.4, 1.2, q), y = spLerp(1.0, deep, Math.pow(q, 0.85));
+    const al = a + 0.9, rl = r * 1.1;
+    k(u, [vx + Math.cos(a) * r, y, vz + Math.sin(a) * r], [vx + Math.cos(al) * rl, y - 3.5, vz + Math.sin(al) * rl], 0.3, 62 + q * 6, 1);
+  }
+  pl.keys = spKeys(keys);
+  // le moment où la caméra passe sous l'eau
+  pl.tX = Infinity;
+  for (let t = pl.tD - 0.5; t < dur + 1; t += 0.01) { const c = spNfRaw(pl, t); if (c.y < w3dSeaH(pl, c.x, c.z, t) - 0.05) { pl.tX = t; break; } }
+  // les rochers : le gros sous la proue, puis d'autres autour (jamais sur le passage du bateau ni de la caméra)
+  const camPts = [];
+  for (let t = -0.5; t <= dur + 0.5; t += 0.1) { const c = spNfRaw(pl, t); camPts.push(c); }
+  pl.rocks = [{ x: ax + 0.3, z: az - 11.3, r: 3.6, h: 2.6, main: true }];
+  const shipD = (x, z) => { let m = Infinity; for (let t = -1; t <= pl.tC + 2; t += 0.25) { const [sx, sz] = spShipXZ(pl, t); const dz = Math.max(0, Math.abs(z - sz) - W3D_SHIP.L / 2); m = Math.min(m, Math.hypot(x - sx, dz)); } return m; };
+  const camOk = (o) => camPts.every((c) => c.y > o.h + 3 || Math.hypot(c.x - o.x, c.z - o.z) > o.r + 4.5);
+  // et jamais un grand rocher entre la caméra et le bateau (on doit le voir s'écraser)
+  const segD = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1, u = spClamp(((px - ax) * dx + (pz - az) * dz) / L, 0, 1); return Math.hypot(px - ax - dx * u, pz - az - dz * u); };
+  const viewOk = (o) => camPts.every((c, i) => { const t = -0.5 + i * 0.1; if (t > pl.tD || o.h < 1.2) return true; const [sx, sz] = spShipXZ(pl, t); return segD(o.x, o.z, c.x, c.z, sx, sz) > o.r + 1.5 || Math.hypot(o.x - sx, o.z - sz) < o.r + 9; });
+  for (let n = 0; n < 160 && pl.rocks.length < 16; n++) {
+    const a = rnd() * 6.28, d = 8 + rnd() * 34;
+    const o = { x: ax + Math.cos(a) * d, z: az - 11 + Math.sin(a) * d, r: 1.2 + rnd() * 3.3, h: rnd() < 0.3 ? 4 + rnd() * 5 : 0.4 + rnd() * 2.6 };
+    if (shipD(o.x, o.z) < o.r + 4.5) continue;
+    if (Math.hypot(o.x - V.x, o.z - V.z) < o.r * 1.3 + 18) continue;
+    if (pl.rocks.some((p) => Math.hypot(p.x - o.x, p.z - o.z) < p.r + o.r + 1)) continue;
+    if (!camOk(o) || !viewOk(o)) continue;
+    pl.rocks.push(o);
+  }
+  // queues de sirène autour de l'épave
+  pl.tails = [];
+  for (let n = 0; n < 200 && pl.tails.length < 11; n++) {
+    const t = spLerp(pl.tT[0], pl.tT[1], rnd()), a = rnd() * 6.28, d = 7 + rnd() * 17;
+    const o = { t, x: ax + Math.cos(a) * d, z: az - 6 + Math.sin(a) * d, head: rnd() * 6.28, len: 1.7 + rnd() * 0.6, sc: 0.9 + rnd() * 0.3 };
+    if (pl.rocks.some((p) => Math.hypot(p.x - o.x, p.z - o.z) < p.r + 2.6)) continue;
+    if (shipD(o.x, o.z) < 5.5 || Math.hypot(o.x - V.x, o.z - V.z) < 10) continue;
+    if (pl.tails.some((p) => Math.abs(p.t - t) < 0.5 && Math.hypot(p.x - o.x, p.z - o.z) < 6)) continue;
+    let ok = true;
+    for (let tt = t - 0.2; tt < t + o.len + 0.2; tt += 0.1) { const c = spNfRaw(pl, tt); if (Math.hypot(c.x - o.x, c.y - 1, c.z - o.z) < 5) { ok = false; break; } }
+    if (ok) pl.tails.push(o);
+  }
+  pl.tails.sort((a, b) => a.t - b.t);
+  // silhouettes de sirènes sous l'eau : elles tournent autour du tourbillon
+  pl.mermaids = Array.from({ length: 11 }, (_, i) => ({ r: 6 + rnd() * 6, y: -4 - rnd() * 21, w: (0.45 + rnd() * 0.35) * (i % 3 === 2 ? -1 : 1), ph: rnd() * 6.28, bob: rnd() * 6.28, sc: 0.95 + rnd() * 0.4 }));
+  // éclairs : beaucoup pendant la tempête, et celui qui casse le mât
+  pl.bolts = [];
+  for (let t = 0.26 * dur + rnd(); t < 0.68 * dur; t += 1.1 + rnd() * 1.5) {
+    if (Math.abs(t - pl.tL) < 0.6) continue;
+    const a = rnd() * 6.28, d = 45 + rnd() * 90, [sx, sz] = spShipXZ(pl, t);
+    pl.bolts.push({ t, x: sx + Math.cos(a) * d, z: sz + Math.sin(a) * d - 30, sd: Math.floor(rnd() * 4) });
+  }
+  pl.bolts.push({ t: pl.tL, mast: true, sd: 0 });
+  pl.bolts.sort((a, b) => a.t - b.t);
+  return pl;
+}
+// la caméra brute (images clés + point d'appui), avant les garde-fous
+function spNfRaw(pl, t) {
+  const v = spHerm(pl.keys, t), [ax, az] = w3dShipAnchor(pl, t);
+  return { x: v[0] + ax, y: v[1], z: v[2] + az, lx: v[3] + ax, ly: v[4], lz: v[5] + az, roll: v[6], fov: spClamp(v[7], 20, 90) };
+}
+
+// le sol du squelette (même formule que le terrain dessiné) : la caméra reste toujours au-dessus
+const spVN3 = (x, y, z, sd = 0) => {
+  const hh = (i, j, k) => { const n = Math.sin(i * 127.1 + j * 311.7 + k * 74.7 + sd * 19.19) * 43758.5453; return n - Math.floor(n); };
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), f = (q) => q * q * (3 - 2 * q);
+  const fx = f(x - xi), fy = f(y - yi), fz = f(z - zi);
+  return spLerp(spLerp(spLerp(hh(xi, yi, zi), hh(xi + 1, yi, zi), fx), spLerp(hh(xi, yi + 1, zi), hh(xi + 1, yi + 1, zi), fx), fy),
+    spLerp(spLerp(hh(xi, yi, zi + 1), hh(xi + 1, yi, zi + 1), fx), spLerp(hh(xi, yi + 1, zi + 1), hh(xi + 1, yi + 1, zi + 1), fx), fy), fz);
+};
+function w3dSkelGround(pl, x, z) {
+  const d = Math.abs(x - w3dSkelPathX(pl, z)), far = spE((d - 2) / 8);
+  return (spVN3(x * 0.08, 0, z * 0.08, 4) - 0.5) * 3.2 * far + far * Math.max(0, d - 25) * 0.08;
+}
+
+// ---------- garde-fous de la caméra : jamais sous le sol (ou sous la mer avant la plongée), jamais dans un objet
+// le plus bas où elle peut être en (x, z) à l'instant t
+function w3dSpecialFloor(pl, x, z, t) {
+  if (pl.name === 'fleurs') return 0.32;
+  if (pl.name === 'prison') return 1.2;
+  if (pl.name === 'chaines') return w3dChainDrop(pl, t) === 0 && Math.hypot(x, z) < 7.9 ? 0.2 : -Infinity;
+  if (pl.name === 'squelette') {
+    let g = w3dSkelGround(pl, x, z);
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; g = Math.max(g, w3dSkelGround(pl, x + Math.cos(a) * 0.9, z + Math.sin(a) * 0.9)); }
+    return g + 0.24;
+  }
+  if (pl.name === 'naufrage') {
+    if (t >= pl.tX) return W3D_SEA_BED + 2;
+    const m = spClamp((pl.tX - t) / 0.5, 0, 1);  // juste avant la plongée, la marge s'efface (on entre dans l'eau sans à-coup)
+    let g = -Infinity;
+    for (const dt of [-0.2, 0, 0.2]) for (const [dx, dz] of [[0, 0], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]]) g = Math.max(g, w3dSeaH(pl, x + dx * m, z + dz * m, t + dt * m));
+    return g + 0.9 * m;
+  }
+  return -Infinity;
+}
+// pousse le point p {x, y, z} hors du sol et des objets (renvoie p)
+function w3dSpecialKeep(pl, t, p) {
+  p.y = Math.max(p.y, w3dSpecialFloor(pl, p.x, p.z, t));
+  if (pl.name !== 'naufrage') return p;
+  if (t >= pl.tX) p.y = Math.min(p.y, w3dSeaH(pl, p.x, p.z, t) - 0.7 * spClamp((t - pl.tX) / 0.5, 0.08, 1));  // une fois sous l'eau, on y reste
+  // le bateau (coque, mâts, voiles) : une boîte autour de lui
+  const sh = w3dShipAt(pl, t), bx = 3.6, bz = sh.broken ? 12 : 9.8, top = sh.y + 16.5;
+  const cy = Math.cos(sh.yaw), sy = Math.sin(sh.yaw);
+  const dx = p.x - sh.x, dz = p.z - sh.z - (sh.broken ? 1 : 0);
+  const lx = dx * cy - dz * sy, lz = dx * sy + dz * cy;
+  if (Math.abs(lx) < bx && Math.abs(lz) < bz && p.y < top && p.y > sh.y - 6) {
+    const nx = (lx >= 0 ? 1 : -1) * bx, gx = nx - lx;
+    p.x += gx * cy; p.z -= gx * sy;
+  }
+  for (const r of pl.rocks) {
+    if (p.y > r.h + 1.6) continue;
+    const ddx = p.x - r.x, ddz = p.z - r.z, d = Math.hypot(ddx, ddz), m = r.r + 1.1;
+    if (d < m) { const k = m / Math.max(d, 1e-3); p.x = r.x + (d > 1e-3 ? ddx * k : m); p.z = r.z + (d > 1e-3 ? ddz * k : 0); }
+  }
+  return p;
+}
+const spSoftMax = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + (h * h * k) / 4; };
+
 // ---------- entrée commune
 function w3dSpecialPlan(name, dur, seed = 1, camSeed = 1, opt = {}) {
   dur = Math.max(1, Number(dur) || 20);
@@ -7081,12 +7355,14 @@ function w3dSpecialPlan(name, dur, seed = 1, camSeed = 1, opt = {}) {
   if (name === 'chaines') return spChaines(dur, seed, camSeed, opt);
   if (name === 'fleurs') return spFleurs(dur, seed, camSeed);
   if (name === 'prison') return spPrison(dur, seed, camSeed);
+  if (name === 'naufrage') return spNaufrage(dur, seed, camSeed);
   return spSquelette(dur, seed, camSeed);
 }
 // la caméra à l'instant t : {x,y,z, lx,ly,lz, roll, fov}
 function w3dSpecialCam(plan, t) {
   let c;
   if (plan.name === 'prison') c = spPrisonCam(plan, t);
+  else if (plan.name === 'naufrage') c = spNfRaw(plan, t);
   else {
     const v = spHerm(plan.keys, t);
     c = { x: v[0], y: v[1], z: v[2], lx: v[3], ly: v[4], lz: v[5], roll: v[6], fov: spClamp(v[7], 20, 90) };
@@ -7102,6 +7378,12 @@ function w3dSpecialCam(plan, t) {
   }
   const h = spHand(t, plan.hand || 0, plan.seed || 1);
   c.x += h[0]; c.y += h[1]; c.z += h[2];
+  // garde-fous : le plancher en douceur (pas de cassure), puis les objets ; le regard suit le même décalage
+  const x0 = c.x, y0 = c.y, z0 = c.z;
+  const f = w3dSpecialFloor(plan, c.x, c.z, t);
+  if (f > -Infinity) c.y = spSoftMax(c.y, f, 0.6);
+  w3dSpecialKeep(plan, t, c);
+  c.lx += c.x - x0; c.ly += c.y - y0; c.lz += c.z - z0;
   return c;
 }
 
@@ -17320,6 +17602,7 @@ void main(){
     const sh = cfg.camera.shake * kick;
     const n = (k) => Math.sin(t * 61.7 + k) * 0.5 + Math.sin(t * 37.3 + k * 2.1) * 0.5;
     cam.position.set(c.x + n(1) * sh * 0.6, c.y + n(2) * sh * 0.5, c.z + n(3) * sh * 0.6);
+    cam.position.y = Math.max(cam.position.y, w3dCamFloor(this.world, cam.position.x, cam.position.z, 1) + 0.8);  // la secousse ne l'enfonce jamais dans le sol
     cam.up.set(Math.sin(c.roll), Math.cos(c.roll), 0);
     cam.lookAt(c.lx, c.ly, c.lz);
     cam.fov = cfg.camera.fov - kick * cfg.camera.shake * 4;
@@ -17356,6 +17639,7 @@ void main(){
     const sh = cfg.camera.shake * kick * 0.25 + (fx.shake || 0);
     const n = (k) => Math.sin(t * 61.7 + k) * 0.5 + Math.sin(t * 37.3 + k * 2.1) * 0.5;
     cam.position.set(c.x + n(1) * sh * 0.5, c.y + n(2) * sh * 0.4, c.z + n(3) * sh * 0.5);
+    w3dSpecialKeep(sp.plan, t, cam.position);  // la secousse ne la fait passer ni sous le sol ni dans un objet
     cam.lookAt(c.lx + n(4) * sh * 0.3, c.ly + n(5) * sh * 0.3, c.lz);
     cam.rotateZ(c.roll);
     cam.fov = c.fov - kick * cfg.camera.shake * 3;
@@ -17446,7 +17730,7 @@ function promoW3dBox() {
   const on = Boolean(promo.w3d);
   return h('div', { class: `pr-gen pr-w3${on ? ' on' : ''}` },
     h('b', {}, 'Monde 3D : un vrai clip filmé dans un monde que tu crées'),
-    h('p', { class: 'hint' }, 'Des thèmes tout faits (plage, l’amour, au-dessus des nuages, forêt enchantée, city la nuit, volcan, hiver…), des scènes spéciales de clip (l’enchaîné, explosion de fleurs, prison géante, le squelette) ou ton monde à toi. La caméra calcule son itinéraire et filme un plan-séquence qui suit ton son. Étalonnage complet.'),
+    h('p', { class: 'hint' }, 'Des thèmes tout faits (plage, l’amour, au-dessus des nuages, forêt enchantée, city la nuit, volcan, hiver…), des scènes spéciales de clip (l’enchaîné, explosion de fleurs, prison géante, le squelette, le naufrage) ou ton monde à toi. La caméra calcule son itinéraire et filme un plan-séquence qui suit ton son. Étalonnage complet.'),
     h('div', { class: 'pr-row' },
       h('button', { type: 'button', class: on ? 'ghost' : 'primary', onclick: () => w3Open() }, icon('spark'), on ? 'Modifier le monde 3D' : 'Ouvrir le studio 3D'),
       on ? h('span', { class: 'chip on' }, promo.w3d.special ? `${W3D_SPECIALS[promo.w3d.special].label} · ${W3D_GRADES[promo.w3d.grade.preset].label}`
@@ -17808,7 +18092,7 @@ function w3Tab() {
     ...w3TabAdv(w3.sub),
   ];
 }
-// l'onglet des scènes spéciales : 4 vraies scènes de clip, la couleur du squelette
+// l'onglet des scènes spéciales : 5 vraies scènes de clip, la couleur du squelette
 function w3SpecialPick(k) {
   const c = w3.cfg, S = W3D_SPECIALS[k];
   w3.cfg = w3dClean({ ...c, special: k, grade: c.special === k ? c.grade : w3dGradePreset(S.grade) });
@@ -17982,7 +18266,7 @@ void main(){ vec2 p = vUv - 0.5; float d = length(p) * 2.0;
   return m;
 }
 // étincelles / braises / poussière de vie : particules qui ne dépendent que du temps (aP0 + v·s + gravité)
-function w3SpSparks(T, list, add = true) {
+function w3SpSparks(T, list, add = true, soft = false) {
   const n = list.length, P = new Float32Array(n * 3), V = new Float32Array(n * 3), TB = new Float32Array(n), LF = new Float32Array(n), SZ = new Float32Array(n), C = new Float32Array(n * 3), G = new Float32Array(n);
   const c = new T.Color();
   list.forEach((o, i) => { P.set(o.p, i * 3); V.set(o.v, i * 3); TB[i] = o.t; LF[i] = o.life; SZ[i] = o.size; G[i] = o.g ?? 9.8; c.set(o.c); C.set([c.r * (o.k || 1), c.g * (o.k || 1), c.b * (o.k || 1)], i * 3); });
@@ -17995,8 +18279,9 @@ void main(){ float s = uT - aTb; vC = aCol; vA = 0.0;
   if (s < 0.0 || s > aLife) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
   float dr = 1.6; vec3 p = position + aV * (1.0 - exp(-dr * s)) / dr; p.y -= 0.5 * aG * s * s * 0.35;
   vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
-  float k = 1.0 - s / aLife; vA = k * k; gl_PointSize = clamp(uScale * aSize / max(0.05, -mv.z), 1.5, 64.0); }`,
-    fragmentShader: `varying vec3 vC; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; gl_FragColor = vec4(vC * vA * (1.0 - d * d), ${add ? '1.0' : 'vA * (1.0 - d * d)'}); }` });
+  float k = 1.0 - s / aLife; vA = k * k${soft ? ' * smoothstep(0.8, 4.0, -mv.z) * min(1.0, s * 6.0)' : ''}; gl_PointSize = clamp(uScale * aSize / max(0.05, -mv.z), 1.5, ${soft ? '90.0' : '64.0'}); }`,
+    fragmentShader: soft ? 'varying vec3 vC; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; float a = vA * 0.2 * exp(-d * d * 2.5); gl_FragColor = vec4(vC, a); }'
+      : `varying vec3 vC; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; gl_FragColor = vec4(vC * vA * (1.0 - d * d), ${add ? '1.0' : 'vA * (1.0 - d * d)'}); }` });
   const pts = new T.Points(g, mat);
   pts.frustumCulled = false;
   return pts;
@@ -19085,7 +19370,7 @@ function w3SpSquelette(S, cfg, dur) {
   const gw = 140, gl = zA - zB;
   const ggeo = new T.PlaneGeometry(gw, gl, 140, Math.min(800, Math.ceil(gl / 1.2)));
   ggeo.rotateX(-Math.PI / 2);
-  const hgt = (x, z) => { const xc = w3dSkelPathX(plan, z); const far = w3SpEase((Math.abs(x - xc) - 2) / 8); return (w3N3(x * 0.08, 0, z * 0.08, 4) - 0.5) * 3.2 * far + far * Math.max(0, Math.abs(x - xc) - 25) * 0.08; };
+  const hgt = (x, z) => w3dSkelGround(plan, x, z);  // même sol que celui que la caméra évite
   const gp = ggeo.attributes.position;
   for (let i = 0; i < gp.count; i++) { const x = gp.getX(i), z = gp.getZ(i) + (zA + zB) / 2; gp.setY(i, hgt(x, z)); }
   ggeo.computeVertexNormals();
@@ -19240,11 +19525,529 @@ function w3SpSquelette(S, cfg, dur) {
   };
 }
 
+// ================= 5. Le naufrage
+// bruit stable même loin de l'origine (le hachage sin() habituel fait des pavés à grande distance)
+const W3SP_NV = `float w3nh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float w3nv(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(w3nh(i), w3nh(i + vec2(1.0, 0.0)), f.x), mix(w3nh(i + vec2(0.0, 1.0)), w3nh(i + vec2(1.0, 1.0)), f.x), f.y); }`;
+// coque en deux moitiés (cassure dentelée au milieu) : sections le long de z, profil de la proue à la poupe
+const W3SP_SHIP_COL = { hull: 0x3b2616, low: 0x3a1a12, band: 0x9a7a3a, deck: 0x6b4a2c, sail: 0xe6dac0, mast: 0x4a3020, rope: 0x2a1e14 };
+function w3SpHullW(z) { const B = W3D_SHIP.B / 2; return z < -2 ? B * Math.max(0.03, 1 - ((-2 - z) / 6.05) ** 1.8) : z > 4 ? B * (1 - 0.25 * ((z - 4) / 4) ** 2) : B; }
+function w3SpDeckY(z) { return 2.0 + 0.6 * (z / 8) ** 2 + (z > 5 ? (0.6 * (z - 5)) / 3 : 0); }
+function w3SpKeelY(z) { return -1.6 * (1 - (z / 8.6) ** 4); }
+function w3SpBreakZ(v) { return 0.25 * Math.sin(v * 7.3 + 1) + 0.18 * Math.sin(v * 13.1); }
+function w3SpHullGeo(T, half) {
+  const NR = 22, NS = 30, pos = [], col = [], idx = [], c = new T.Color();
+  const ring = (z, v) => { const th = Math.abs(v) * Math.PI / 2, w = w3SpHullW(z), yd = w3SpDeckY(z) + 0.55, yk = w3SpKeelY(z); return [Math.sign(v) * w * Math.cos(th) ** 0.45, yd + (yk - yd) * (1 - Math.cos(th)), z]; };
+  for (let i = 0; i <= NS; i++) for (let j = 0; j <= NR; j++) {
+    const v = -1 + (2 * j) / NR, zb = w3SpBreakZ(v), s = i / NS;
+    const z = half < 0 ? -8 + (zb + 8) * s : zb + (8 - zb) * s;
+    const p = ring(z, v);
+    pos.push(...p);
+    const y = p[1];
+    if (y < 0.35) c.set(W3SP_SHIP_COL.low); else if (y > 1.25 && y < 1.5) c.set(W3SP_SHIP_COL.band); else c.set(W3SP_SHIP_COL.hull);
+    c.multiplyScalar(0.8 + 0.3 * spNoise3(z * 0.5, Math.floor(y * 4) * 3.1, 0) + (Math.abs((y * 4) % 1) < 0.08 ? -0.25 : 0));
+    col.push(c.r, c.g, c.b);
+  }
+  for (let i = 0; i < NS; i++) for (let j = 0; j < NR; j++) { const a = i * (NR + 1) + j, b = a + NR + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  if (half > 0) {  // le tableau arrière (poupe plate)
+    const c0 = pos.length / 3; const z = 8;
+    pos.push(0, w3SpDeckY(z), z); col.push(0.2, 0.13, 0.08);
+    const base = NS * (NR + 1);
+    for (let j = 0; j < NR; j++) idx.push(c0, base + j, base + j + 1);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+function w3SpDeckGeo(T, half) {
+  const NX = 8, NS = 24, pos = [], col = [], idx = [], c = new T.Color();
+  for (let i = 0; i <= NS; i++) for (let j = 0; j <= NX; j++) {
+    const v = -1 + (2 * j) / NX, zb = w3SpBreakZ(v), s = i / NS;
+    const z = half < 0 ? -7.7 + (zb + 7.7) * s : zb + (7.9 - zb) * s;
+    const w = w3SpHullW(z) * 0.97;
+    pos.push(v * w, w3SpDeckY(z), z);
+    c.set(W3SP_SHIP_COL.deck).multiplyScalar(0.75 + 0.35 * spNoise3(Math.floor(v * w * 3.3) * 5.1, z * 0.3, 1));
+    col.push(c.r, c.g, c.b);
+  }
+  for (let i = 0; i < NS; i++) for (let j = 0; j < NX; j++) { const a = i * (NX + 1) + j, b = a + NX + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+// un cylindre entre deux points
+function w3SpRod(T, a, b, r, mat) {
+  const A = new T.Vector3(...a), B = new T.Vector3(...b), d = B.clone().sub(A), L = d.length();
+  const m = new T.Mesh(new T.CylinderGeometry(r, r, L, 6, 1), mat);
+  m.position.copy(A).addScaledVector(d, 0.5);
+  m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize());
+  return m;
+}
+// voile carrée gonflée par le vent (vers -z), qui claque dans la tempête (uniform uFl)
+function w3SpSailGeo(T, w, h) {
+  const g = new T.PlaneGeometry(w, h, 12, 8), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const u = p.getX(i) / (w / 2), v = p.getY(i) / (h / 2); p.setZ(i, -0.9 * (1 - u * u) * (1 - 0.6 * v * v) - 0.25 * (1 - u * u)); }
+  g.computeVertexNormals();
+  return g;
+}
+function w3SpSailMat(T, U, fl) {
+  const m = new T.MeshStandardMaterial({ color: W3SP_SHIP_COL.sail, roughness: 0.92, side: T.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = U.uT; sh.uniforms.uFl = fl;
+    sh.vertexShader = `uniform float uT; uniform float uFl;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+      transformed.z += uFl * (sin(position.x * 1.7 + uT * 7.0) * 0.5 + sin(position.y * 2.3 - uT * 9.0) * 0.35) * 0.18;`);
+  };
+  return m;
+}
+function w3SpShip(T, U) {
+  const C = W3SP_SHIP_COL;
+  const wood = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: T.DoubleSide });
+  const mastM = new T.MeshStandardMaterial({ color: C.mast, roughness: 0.8 });
+  const ropeM = new T.MeshStandardMaterial({ color: C.rope, roughness: 0.9 });
+  const fl = { value: 0 };
+  const sailM = w3SpSailMat(T, U, fl);
+  const root = new T.Group(), bow = new T.Group(), stern = new T.Group();
+  root.add(bow, stern);
+  for (const [g, s] of [[bow, -1], [stern, 1]]) {
+    const hull = new T.Mesh(w3SpHullGeo(T, s), wood); hull.castShadow = true; hull.receiveShadow = true;
+    const deck = new T.Mesh(w3SpDeckGeo(T, s), wood); deck.receiveShadow = true;
+    g.add(hull, deck);
+  }
+  // la cabine de la poupe, fenêtres allumées, la lanterne
+  const cab = new T.Mesh(new T.BoxGeometry(3.2, 1.4, 2.2), new T.MeshStandardMaterial({ color: 0x4b3220, roughness: 0.8 }));
+  cab.position.set(0, w3SpDeckY(6.4) + 0.7, 6.4); cab.castShadow = true; stern.add(cab);
+  const winM = new T.MeshStandardMaterial({ color: 0x2a1a08, emissive: 0xffa040, emissiveIntensity: 1.6 });
+  for (const x of [-0.9, 0, 0.9]) { const wdw = new T.Mesh(new T.BoxGeometry(0.42, 0.34, 0.05), winM); wdw.position.set(x, w3SpDeckY(6.4) + 0.75, 5.28); stern.add(wdw); }
+  for (const x of [-0.7, 0.7]) { const wdw = new T.Mesh(new T.BoxGeometry(0.4, 0.4, 0.05), winM); wdw.position.set(x, 1.3, 8.03); stern.add(wdw); }
+  const lampM = new T.MeshStandardMaterial({ color: 0x331a00, emissive: 0xffb050, emissiveIntensity: 3 });
+  const lamp = new T.Mesh(new T.SphereGeometry(0.18, 10, 8), lampM); lamp.position.set(0, w3SpDeckY(8) + 1.4, 7.9); stern.add(lamp);
+  stern.add(w3SpRod(T, [0, w3SpDeckY(8) + 0.4, 7.9], [0, w3SpDeckY(8) + 1.25, 7.9], 0.04, mastM));
+  const lampL = new T.PointLight(0xffa850, 5, 22, 1.6); lampL.position.copy(lamp.position); stern.add(lampL);
+  // le beaupré et les mâts
+  bow.add(w3SpRod(T, [0, 2.7, -7.4], [0, 3.8, -11.2], 0.14, mastM));
+  const [mm, fm] = W3D_SHIP.mast;
+  const brk = 8.5;
+  stern.add(w3SpRod(T, [0, 1.8, mm[2]], [0, brk + 0.05, mm[2]], 0.24, mastM));
+  const top = new T.Group(); top.position.set(0, brk, mm[2]); stern.add(top);
+  top.add(w3SpRod(T, [0, 0, 0], [0, mm[1] - brk, 0], 0.18, mastM));
+  bow.add(w3SpRod(T, [0, 1.8, fm[2]], [0, fm[1], fm[2]], 0.22, mastM));
+  const yard = (g, y, w, z = 0) => g.add(w3SpRod(T, [-w / 2, y, z], [w / 2, y, z], 0.08, mastM));
+  const sail = (g, y0, y1, w, z = 0) => { const s = new T.Mesh(w3SpSailGeo(T, w, y0 - y1), sailM); s.position.set(0, (y0 + y1) / 2, z - 0.15); s.castShadow = true; g.add(s); };
+  yard(stern, 7.8, 7.6, mm[2]); sail(stern, 7.6, 3.3, 7, mm[2]);
+  yard(top, 12.6 - brk, 5.6); sail(top, 12.4 - brk, 8.9 - brk, 5.2);
+  yard(bow, 6.8, 6.8, fm[2]); sail(bow, 6.6, 3.1, 6.3, fm[2]);
+  yard(bow, 10.3, 5, fm[2]); sail(bow, 10.1, 7.1, 4.6, fm[2]);
+  // le foc (triangle) et les haubans
+  const jg = new T.BufferGeometry(); jg.setAttribute('position', new T.Float32BufferAttribute([0, 3.9, -11, 0, fm[1] - 0.6, fm[2] - 0.2, 0, 3.4, fm[2] - 0.6], 3)); jg.computeVertexNormals();
+  const jib = new T.Mesh(jg, sailM); bow.add(jib);
+  for (const s of [-1, 1]) for (const dz of [-0.9, 0.9]) {
+    bow.add(w3SpRod(T, [0, fm[1] - 0.3, fm[2]], [s * w3SpHullW(fm[2] + dz) * 0.98, w3SpDeckY(fm[2] + dz) + 0.55, fm[2] + dz], 0.025, ropeM));
+    stern.add(w3SpRod(T, [0, brk, mm[2]], [s * w3SpHullW(mm[2] + dz) * 0.98, w3SpDeckY(mm[2] + dz) + 0.55, mm[2] + dz], 0.025, ropeM));
+  }
+  bow.add(w3SpRod(T, [0, fm[1], fm[2]], [0, 3.8, -11.2], 0.025, ropeM));
+  // le pavillon
+  const flagG = new T.PlaneGeometry(1.2, 0.7, 6, 2); flagG.translate(0.6, 0, 0);
+  const flag = new T.Mesh(flagG, w3SpSailMat(T, U, { value: 1.2 })); flag.material.color.set(0x8a1a1a); flag.position.set(0, mm[1] - brk - 0.2, 0); flag.rotation.y = Math.PI / 2; top.add(flag);
+  return { root, bow, stern, top, fl, lampL, lampM, winM };
+}
+// rocher : un bloc anguleux qui sort de l'eau, et sa base qui descend jusqu'au fond
+function w3SpRockGeo(T, r, h, sd) {
+  const g = new T.IcosahedronGeometry(1, 3), p = g.attributes.position, v = new T.Vector3();
+  const top = h + 0.2, bot = -3.5;
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = spFbm(v.x * 1.4 + sd, v.y * 1.4, v.z * 1.4 - sd, 3);
+    const k = 0.62 + 0.8 * n + 0.22 * spNoise3(v.x * 5 + sd, v.y * 9, v.z * 5) + 0.1 * (spNoise3(v.x * 2.3, v.y * 14, v.z * 2.3) > 0.55 ? 1 : 0);
+    v.multiplyScalar(k);
+    p.setXYZ(i, v.x * r, ((v.y + 1) / 2) * (top - bot) + bot, v.z * r);
+  }
+  const base = new T.CylinderGeometry(r * 0.95, r * 1.3, 31, 12, 6);
+  const bp = base.attributes.position;
+  for (let i = 0; i < bp.count; i++) { v.fromBufferAttribute(bp, i); const k = 0.8 + 0.45 * spNoise3(v.x * 0.6 + sd, v.y * 0.3, v.z * 0.6); bp.setXYZ(i, v.x * k, v.y - 18.5, v.z * k); }
+  const out = [g, base].map((q) => (q.index ? q.toNonIndexed() : q));
+  const pos = [...out[0].attributes.position.array, ...out[1].attributes.position.array];
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  const col = new Float32Array(pos.length), c = new T.Color();
+  for (let i = 0; i < pos.length; i += 3) {
+    const y = pos[i + 1];
+    c.setRGB(0.11, 0.105, 0.1).multiplyScalar(0.7 + 0.6 * spNoise3(pos[i] * 1.3, y * 2.6, pos[i + 2] * 1.3));
+    if (y < 0.7 && y > -0.6) c.multiplyScalar(0.55);  // la ligne d'eau, mouillée
+    if (y < -0.6) c.lerp(new T.Color(0x1d3a34), 0.5);  // sous l'eau : algues
+    if (y > h - 0.5) c.lerp(new T.Color(0x55544e), 0.25);
+    col.set([c.r, c.g, c.b], i);
+  }
+  geo.setAttribute('color', new T.BufferAttribute(col, 3));
+  return geo;
+}
+// éclair : une ligne brisée avec des branches (unité : de y = 1 en haut à y = 0 en bas)
+function w3SpBoltGeo(T, sd, rs = 1) {
+  const rnd = w3dRng(sd * 31 + 7), paths = [];
+  const main = []; let x = 0, z = 0;
+  for (let i = 0; i <= 40; i++) { const y = 1 - i / 40; main.push(new T.Vector3(x, y, z)); x += (rnd() - 0.5) * 0.075; z += (rnd() - 0.5) * 0.075; }
+  main[main.length - 1].set(0, 0, 0);
+  paths.push(main);
+  for (let b = 0; b < 4; b++) {
+    const s = 4 + Math.floor(rnd() * 24), br = [main[s].clone()]; let p = main[s].clone(); const dx = (rnd() - 0.5) * 0.08, dz = (rnd() - 0.5) * 0.08;
+    for (let i = 0; i < 6 + rnd() * 6; i++) { p = p.clone().add(new T.Vector3(dx + (rnd() - 0.5) * 0.05, -0.035, dz + (rnd() - 0.5) * 0.05)); br.push(p); }
+    paths.push(br);
+  }
+  const mk = (r) => {
+    const gs = paths.map((pts, i) => { const cp = new T.CurvePath(); for (let k = 1; k < pts.length; k++) cp.add(new T.LineCurve3(pts[k - 1], pts[k])); const tg = new T.TubeGeometry(cp, pts.length * 2, r * (i ? 0.55 : 1), 5, false); return tg.index ? tg.toNonIndexed() : tg; });
+    const pos = gs.flatMap((g) => [...g.attributes.position.array]);
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); return g;
+  };
+  return { core: mk(0.0028 * rs), glow: mk(0.012 * rs) };
+}
+// sirène sculptée (nage vers -z, la queue derrière) : peau, cheveux, queue à écailles, nageoire
+function w3SpMermaidGeo(T) {
+  if (W3SP_CACHE.has('mermaid')) return W3SP_CACHE.get('mermaid');
+  const V = (x, y, z) => [x, y, z];
+  const P = [
+    spEll(V(0, 0.06, -1.0), [0.1, 0.12, 0.11], { tag: 0 }),
+    spCone(V(0, 0.03, -0.93), V(0, 0.01, -0.8), 0.045, 0.05, { tag: 0, k: 0.03 }),
+    spEll(V(0, 0, -0.62), [0.16, 0.095, 0.2], { tag: 0, k: 0.06 }),
+    spEll(V(0, 0, -0.36), [0.12, 0.08, 0.16], { tag: 0, k: 0.06 }),
+    ...[-1, 1].flatMap((s) => [...spChain([V(s * 0.15, 0.01, -0.74), V(s * 0.21, -0.03, -0.5), V(s * 0.17, -0.05, -0.28)], [0.042, 0.034, 0.028], { tag: 0, k: 0.03 }),
+      spEll(V(s * 0.16, -0.055, -0.22), [0.03, 0.016, 0.046], { tag: 0, k: 0.02 })]),
+    spEll(V(0, 0.13, -0.92), [0.125, 0.075, 0.2], { tag: 1, k: 0.03 }),
+    spCone(V(0, 0.12, -0.85), V(0, 0.09, -0.36), 0.085, 0.03, { tag: 1, k: 0.03 }),
+    spEll(V(0, 0, -0.15), [0.15, 0.095, 0.17], { tag: 2, k: 0.07 }),
+    ...spChain([V(0, 0, -0.15), V(0, 0.005, 0.2), V(0, 0.01, 0.55), V(0, 0, 0.88), V(0, -0.005, 1.12)], [0.14, 0.12, 0.09, 0.06, 0.035], { tag: 2, k: 0.05, kc: 0.03 }),
+    ...[-1, 1].map((s) => spEll(V(s * 0.17, 0, 1.27), [0.23, 0.02, 0.13], { tag: 3, k: 0.04 }, spBasis([0, 1, 0], [s * 0.6, 0, 1]))),
+  ];
+  const cols = [new T.Color(0xe2b49c), new T.Color(0x6a1e24), new T.Color(0x1f8f8a), new T.Color(0x7fd6cf)], purple = new T.Color(0x5b3a9a);
+  const paint = (c, p, x, y, z) => {
+    c.copy(cols[p.tag]);
+    if (p.tag === 2) { c.lerp(purple, w3SpC01((z + 0.1) / 1.2)); c.multiplyScalar(0.8 + 0.35 * spNoise3(x * 55, y * 55, z * 55)); }
+    if (p.tag === 3) c.lerp(purple, 0.35).multiplyScalar(0.9 + 0.2 * Math.abs(Math.sin(Math.atan2(z - 1.15, x) * 9)));
+  };
+  const g = w3SpSculpt(T, P, 0.022, paint, (p) => p.tag, 0.05);
+  W3SP_CACHE.set('mermaid', g);
+  return g;
+}
+// la queue ondule (battement vertical), plus fort vers la nageoire ; la phase dépend de la position de chaque sirène
+function w3SpSwim(mat, U, amp = 0.12) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = U.uT;
+    sh.vertexShader = `uniform float uT;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+      { float ph = modelMatrix[3].x * 0.37 + modelMatrix[3].z * 0.23; float k = smoothstep(-0.25, 1.35, position.z);
+        transformed.y += ${amp.toFixed(3)} * k * k * sin(position.z * 2.6 - uT * 5.5 + ph) - 0.03 * k * sin(uT * 5.5 + ph); }`);
+  };
+  return mat;
+}
+function w3SpNaufrage(S, cfg, dur) {
+  const T = S.T, sc = S.scene, U = S.U, rnd = w3dRng(cfg.seed * 37 + 3);
+  const plan = w3dSpecialPlan('naufrage', dur, cfg.seed, cfg.camera.seed);
+  const CALM = { top: 0x2b4a78, hor: 0xf0a46c, bot: 0x0b2030, sun: [0.45, 0.07, -1], sunC: 0xffb070, cl: 0.4, clC: 0xffd2b0 };
+  const STORM = { top: 0x0c1218, hor: 0x2a3640, bot: 0x081016, sunC: 0x2a3440, cl: 0.95, clC: 0x3a4650 };
+  const sky = w3SpSky(T, CALM);
+  sc.add(sky);
+  S.envTex = w3SpEnv(T, S.r, sc, { ...CALM, top: 0x1c2a3a, hor: 0x7a6a66 });
+  const fogA = new T.Fog(0xb08a7a, 40, 420), fogU = new T.FogExp2(0x0a4d5c, 0.062);
+  sc.fog = fogA;
+  const L = w3SpLights(T, sc, { sky: 0xb8c8ff, gnd: 0x1a2a30, hemi: 0.9, sunC: 0xffc89a, sunI: 2.2, sun: [CALM.sun[0], 0.3, CALM.sun[2]], shadow: 16, map: 1024 });
+  const cA = (a, b, k) => new T.Color(a).lerp(new T.Color(b), k);
+  // ----- la mer
+  const seaU = { uT: U.uT, uSeaA: { value: 0.2 }, uGiant: { value: new T.Vector3(0, 0, 0) }, uVort: { value: new T.Vector4(plan.vortex.x, plan.vortex.z, 0, plan.vortex.r) },
+    uDeep: { value: new T.Color(0x06222c) }, uSkyT: { value: new T.Color(CALM.top) }, uSkyH: { value: new T.Color(CALM.hor) }, uSunD: { value: new T.Vector3(...CALM.sun).normalize() },
+    uSunC: { value: new T.Color(CALM.sunC) }, uFogC: { value: new T.Color(0xb08a7a) }, uFogN: { value: 40 }, uFogF: { value: 420 }, uUnder: { value: 0 }, uStorm: { value: 0 },
+    uRk: { value: Array.from({ length: 16 }, (_, i) => { const r = plan.rocks[i]; return r ? new T.Vector4(r.x, r.z, r.r, 1) : new T.Vector4(1e5, 1e5, 0, 0); }) },
+    uWreck: { value: new T.Vector3(plan.wreck[0], plan.wreck[1], 0) }, uFlash: { value: 0 } };
+  const NG = 300, R = 900, sg = new T.PlaneGeometry(2, 2, NG, NG);
+  sg.rotateX(-Math.PI / 2);
+  { const p = sg.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setXYZ(i, R * x * (0.12 + 0.88 * x * x), 0, R * z * (0.12 + 0.88 * z * z)); } }
+  const seaMat = new T.ShaderMaterial({ uniforms: seaU, side: T.DoubleSide, fog: false,
+    vertexShader: `${w3dSeaGLSL(plan)}
+uniform float uT; varying vec3 vW;
+void main(){ vec4 w = modelMatrix * vec4(position, 1.0); w.y = w3seaH(w.xz, uT); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `${w3dSeaGLSL(plan)}
+${W3SP_NV}
+uniform float uT, uFogN, uFogF, uUnder, uStorm, uFlash; uniform vec3 uDeep, uSkyT, uSkyH, uSunD, uSunC, uFogC, uWreck; uniform vec4 uRk[16]; varying vec3 vW;
+void main(){
+  float e = 0.18; vec2 p = vW.xz;
+  float h0 = w3seaH(p, uT), hx = w3seaH(p + vec2(e, 0.0), uT), hz = w3seaH(p + vec2(0.0, e), uT);
+  vec3 N = normalize(vec3(h0 - hx, e, h0 - hz)), N0 = N;
+  // clapot et gouttes de pluie : petit relief en plus
+  vec2 q = p * 1.7 + vec2(uT * 0.6, uT * 0.4);
+  N = normalize(N + vec3(w3nv(q) - 0.5, 0.0, w3nv(q + 7.3) - 0.5) * (0.18 + 0.5 * uStorm));
+  vec3 V = normalize(cameraPosition - vW); float d = length(cameraPosition - vW);
+  vec3 c;
+  if (gl_FrontFacing && uUnder < 0.5) {
+    float F = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    vec3 Rf = reflect(-V, N);
+    vec3 skyc = mix(uSkyH, uSkyT, pow(clamp(Rf.y, 0.0, 1.0), 0.5));
+    vec3 deep = uDeep * (0.7 + 0.6 * clamp(h0 * 0.25 + 0.4, 0.0, 1.0)) + vec3(0.0, 0.05, 0.045) * clamp(h0 - 0.5, 0.0, 5.0) * 0.12;
+    c = mix(deep, skyc, F) + uSunC * pow(max(dot(Rf, uSunD), 0.0), 260.0) * 3.0 * (1.0 - uStorm * 0.8);
+    // écume : crêtes, vague géante, autour des rochers, de l'épave et du tourbillon
+    vec2 wq = p * 0.33 + vec2(w3nv(p * 0.21 + uT * 0.05), w3nv(p * 0.19 - 4.0)) * 2.2;
+    mat2 r1 = mat2(0.8, -0.6, 0.6, 0.8), r2 = mat2(0.28, 0.96, -0.96, 0.28);
+    float n = w3nv(wq + uT * 0.15) * 0.45 + w3nv(r1 * p * 1.13 - uT * 0.4) * 0.3 + w3nv(r2 * p * 2.9 + uT * 0.2) * 0.15 + w3nv(r1 * r2 * p * 6.1) * 0.1;
+    float foam = smoothstep(0.12, 0.4, 1.0 - N0.y) * smoothstep(0.42, 0.85, n) * (0.25 + 0.75 * uStorm);
+    float dg = p.y - uGiant.x; foam += uGiant.y > 0.3 ? smoothstep(4.0, 0.0, abs(dg - 1.2)) * smoothstep(0.3, 0.85, n) * 0.85 : 0.0;
+    for (int i = 0; i < 16; i++) { vec4 r = uRk[i]; float dr = length(p - r.xy) - r.z; foam += smoothstep(1.8, 0.05, dr) * smoothstep(0.42, 0.75, n + 0.2 * sin(dr * 4.0 - uT * 4.0)) * 0.8 * r.w; }
+    foam += uWreck.z * smoothstep(9.0, 2.0, length(p - uWreck.xy - vec2(0.0, 2.0))) * smoothstep(0.3, 0.75, n);
+    vec2 vq = p - uVort.xy; float vr = length(vq), va = atan(vq.y, vq.x), vk = uVort.z / 5.0;
+    float spi = va * 3.0 + log(max(vr, 0.4)) * 4.5 - uT * 2.6;
+    foam += vk * 0.3 * smoothstep(uVort.w * 2.0, uVort.w * 0.5, vr) * smoothstep(0.58, 0.98, w3nv(vec2(spi * 1.6, vr * 0.9 + uT * 0.3)) * 0.7 + w3nv(vec2(spi * 4.1, vr * 2.3)) * 0.3) * smoothstep(0.2, 1.2, vr);
+    c *= 1.0 - 0.55 * vk * exp(-vr * vr / (uVort.w * uVort.w * 0.35));
+    c = mix(c, vec3(0.86, 0.9, 0.92) * (0.55 + 0.45 * (1.0 - uStorm * 0.6)), clamp(foam, 0.0, 1.0));
+    c *= 1.0 + uFlash * 1.5;
+    c = mix(c, uFogC, smoothstep(uFogN, uFogF, d));
+  } else {
+    // vue de dessous : la surface brille (fenêtre de Snell), plus sombre en biais
+    float k = pow(max(dot(-N, V), 0.0), 2.0);
+    c = mix(vec3(0.03, 0.22, 0.26), vec3(0.55, 0.85, 0.88), k) * (0.6 + 0.6 * w3nv(p * 0.8 + uT * 0.4));
+    c = mix(c, vec3(0.04, 0.3, 0.36), 1.0 - exp(-d * 0.05));
+  }
+  gl_FragColor = vec4(c, 1.0);
+}` });
+  const sea = new T.Mesh(sg, seaMat);
+  sea.frustumCulled = false;
+  sc.add(sea);
+  // ----- le fond (sous l'eau) avec des reflets qui dansent
+  const bedU = { uT: U.uT };
+  const bed = new T.Mesh(new T.PlaneGeometry(420, 420, 1, 1), w3SpGroundMat(T, `${W3SP_NV}
+void w3spGround(vec3 p, inout vec3 c, inout vec3 e){
+    float n = w3nv(p.xz * 0.15) * 0.6 + w3nv(p.xz * 0.9) * 0.4;
+    c = mix(vec3(0.36, 0.33, 0.26), vec3(0.5, 0.46, 0.36), n);
+    vec2 q = p.xz * 0.35; float ca = abs(sin(q.x + sin(q.y * 1.3 + uT * 0.9) * 1.6 + uT * 0.7)) * abs(sin(q.y + sin(q.x * 1.1 - uT * 0.8) * 1.6));
+    e = vec3(0.35, 0.7, 0.7) * pow(1.0 - ca, 6.0) * 0.5; }`, bedU));
+  bed.rotation.x = -Math.PI / 2; bed.position.y = W3D_SEA_BED; bed.visible = false;
+  sc.add(bed);
+  // ----- le bateau
+  const ship = w3SpShip(T, U);
+  sc.add(ship.root);
+  // ----- les rochers
+  const rockM = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.05, flatShading: true });
+  for (const [i, r] of plan.rocks.entries()) { const m = new T.Mesh(w3SpRockGeo(T, r.r, r.h, i * 7.3 + cfg.seed), rockM); m.position.set(r.x, 0, r.z); m.rotation.y = rnd() * 6.28; m.castShadow = true; m.receiveShadow = true; sc.add(m); }
+  // ----- éclairs
+  const boltG = [0, 1, 2, 3].map((k) => w3SpBoltGeo(T, k + cfg.seed * 4));
+  const boltM = new T.MeshBasicMaterial({ color: 0xe4ecff, transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false });
+  const glowM = new T.MeshBasicMaterial({ color: 0x7f9cff, transparent: true, opacity: 0.35, blending: T.AdditiveBlending, depthWrite: false, fog: false });
+  const mastG = w3SpBoltGeo(T, 9 + cfg.seed, 0.4);  // celui du mât passe près de la caméra : plus fin
+  const bolts = plan.bolts.map((b) => {
+    const bg = b.mast ? mastG : boltG[b.sd];
+    const g = new T.Group(); g.add(new T.Mesh(bg.core, boltM), new T.Mesh(bg.glow, glowM));
+    g.visible = false; g.frustumCulled = false; sc.add(g);
+    if (!b.mast) { g.position.set(b.x, 0, b.z); g.scale.setScalar(150); g.rotation.y = rnd() * 6.28; }
+    return { b, g };
+  });
+  const boltL = new T.PointLight(0xc8d8ff, 0, 160, 1.2); sc.add(boltL);
+  // ----- pluie : des traits autour de la caméra
+  const NRn = 11000, rp = new Float32Array(NRn * 6), re = new Float32Array(NRn * 2);
+  for (let i = 0; i < NRn; i++) { const x = (rnd() - 0.5) * 70, y = (rnd() - 0.5) * 40, z = (rnd() - 0.5) * 70; rp.set([x, y, z, x, y, z], i * 6); re[i * 2 + 1] = 1; }
+  const rg = new T.BufferGeometry(); rg.setAttribute('position', new T.BufferAttribute(rp, 3)); rg.setAttribute('aEnd', new T.BufferAttribute(re, 1));
+  const rainU = { uT: U.uT, uCam: { value: new T.Vector3() }, uOn: { value: 0 } };
+  const rain = new T.LineSegments(rg, new T.ShaderMaterial({ uniforms: rainU, transparent: true, depthWrite: false, fog: false,
+    vertexShader: `attribute float aEnd; uniform float uT; uniform vec3 uCam; varying float vA;
+void main(){ vec3 vel = vec3(-6.0, -24.0, 9.0); vec3 box = vec3(70.0, 40.0, 70.0);
+  vec3 p = mod(position + vel * uT - uCam + box * 0.5, box) - box * 0.5 + uCam; p -= vel * 0.03 * aEnd;
+  vA = 1.0 - smoothstep(10.0, 35.0, length(p - uCam)); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
+    fragmentShader: 'uniform float uOn; varying float vA; void main(){ gl_FragColor = vec4(0.72, 0.78, 0.84, 0.3 * uOn * vA); }' }));
+  rain.frustumCulled = false;
+  sc.add(rain);
+  // ----- embruns, éclats, étincelles (tout calculé à l'avance)
+  const spray = [], fire = [];
+  const W = (c, k) => ({ c, k });
+  const g0 = w3dGiant(plan, plan.tW);
+  for (let i = 0; i < 1400; i++) {  // la crête de la vague géante qui déferle
+    const te = plan.tW - 3 + rnd() * 6, g = w3dGiant(plan, te);
+    if (g.h < 1.5) continue;
+    spray.push({ p: [g0.x + (rnd() - 0.5) * 80, g.h * (0.85 + rnd() * 0.15), g.z + 1 + rnd()], v: [(rnd() - 0.5) * 2, 3 + rnd() * 5, 8 + rnd() * 6], t: te, life: 1.2 + rnd() * 0.9, size: 0.8 + rnd() * 1.0, g: 5, ...W(0xe8eef2, 0.9) });
+  }
+  for (let te = 0.24 * dur; te < plan.tC; te += 0.14) {  // la proue qui frappe les vagues
+    const sh = w3dShipAt(plan, te);
+    if (sh.pitch > -0.05) continue;
+    for (let k = 0; k < 14; k++) { const s = rnd() < 0.5 ? -1 : 1; spray.push({ p: [sh.x + s * 0.8, w3dSeaH(plan, sh.x, sh.z - 7.5, te) + 0.3, sh.z - 7.4], v: [s * (2 + rnd() * 3), 3 + rnd() * 4, -1 - rnd() * 3], t: te, life: 0.9 + rnd() * 0.6, size: 0.55 + rnd() * 0.55, g: 7, ...W(0xe0e8ee, 0.85) }); }
+  }
+  const shC = w3dShipAt(plan, plan.tC);
+  for (let k = 0; k < 600; k++) spray.push({ p: [shC.x + (rnd() - 0.5) * 3, 0.5 + rnd(), shC.z - 8.5], v: [(rnd() - 0.5) * 9, 4 + rnd() * 8, (rnd() - 0.5) * 6], t: plan.tC + rnd() * 0.25, life: 1 + rnd(), size: 0.75 + rnd() * 0.9, g: 8, ...W(0xe8eef2, 0.9) });
+  for (let k = 0; k < 400; k++) spray.push({ p: [shC.x + (rnd() - 0.5) * 4, 1 + rnd() * 1.5, shC.z + (rnd() - 0.5)], v: [(rnd() - 0.5) * 7, 3 + rnd() * 6, (rnd() - 0.5) * 7], t: plan.tB + rnd() * 0.3, life: 1 + rnd(), size: 0.55 + rnd() * 0.7, g: 8, ...W(rnd() < 0.4 ? 0x6a4a2c : 0xe0e6ea, 0.9) });
+  for (const e of plan.tails) for (const s of [0.22, 0.8]) for (let k = 0; k < 70; k++) {
+    const a = rnd() * 6.28;
+    spray.push({ p: [e.x + Math.sin(e.head) * -s * 1.2, 0.1, e.z + Math.cos(e.head) * -s * 1.2], v: [Math.cos(a) * (1 + rnd() * 2.5), 2.5 + rnd() * 4, Math.sin(a) * (1 + rnd() * 2.5)], t: e.t + s * e.len, life: 0.8 + rnd() * 0.6, size: 0.4 + rnd() * 0.4, g: 9, ...W(0xe6eef2, 0.9) });
+  }
+  const sprayP = w3SpSparks(T, spray, false, true);  // embruns : une brume douce, pas des billes
+  sc.add(sprayP);
+  for (let k = 0; k < 260; k++) fire.push({ p: [0, 0, 0], v: [(rnd() - 0.5) * 9, rnd() * 7, (rnd() - 0.5) * 9], t: plan.tL + rnd() * 0.15, life: 0.6 + rnd() * 0.9, size: 0.12 + rnd() * 0.18, g: 9, c: rnd() < 0.5 ? 0xfff0c0 : 0xffa040, k: 1.6 });
+  for (let k = 0; k < 260; k++) fire.push({ p: [0, 0, 0], v: [(rnd() - 0.5) * 1.5, 1 + rnd() * 2, (rnd() - 0.5) * 1.5], t: plan.tL + 0.2 + rnd() * 4, life: 0.8 + rnd(), size: 0.1 + rnd() * 0.14, g: -1, c: 0xff7a20, k: 1.4 });
+  const fireP = w3SpSparks(T, fire, true);
+  sc.add(fireP);
+  // les planches de l'épave
+  const NP = 46, planks = new T.InstancedMesh(new T.BoxGeometry(0.26, 0.07, 1.5), new T.MeshStandardMaterial({ color: 0x5a3c22, roughness: 0.8 }), NP);
+  const pl8 = Array.from({ length: NP }, () => ({ p: [shC.x + (rnd() - 0.5) * 3, 1.2 + rnd() * 1.5, shC.z + (rnd() - 0.5) * 2], v: [(rnd() - 0.5) * 8, 3 + rnd() * 5, (rnd() - 0.5) * 8], t: plan.tB + rnd() * 0.4, sp: [(rnd() - 0.5) * 6, (rnd() - 0.5) * 6, (rnd() - 0.5) * 6], dr: [(rnd() - 0.5) * 0.6, (rnd() - 0.5) * 0.6] }));
+  sc.add(planks);
+  // ----- sirènes : les queues qui sortent de l'eau, les silhouettes sous l'eau
+  const mg = w3SpMermaidGeo(T);
+  const tailMats = [new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }),
+    new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.2, iridescence: 0.8, iridescenceIOR: 1.5, clearcoat: 0.6 }),
+    new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.1, iridescence: 0.6, side: T.DoubleSide })];
+  tailMats.forEach((m) => w3SpSwim(m, U, 0.08));
+  const tails = plan.tails.map((e) => {
+    const piv = new T.Group(), m = new T.Mesh(mg, tailMats);
+    m.position.z = 0.3; m.scale.setScalar(e.sc * 1.85); m.castShadow = true;
+    piv.add(m); piv.visible = false; sc.add(piv);
+    return { e, piv };
+  });
+  const silM = w3SpSwim(new T.MeshBasicMaterial({ color: 0x021216 }), U, 0.14);
+  const under = new T.Group(); under.visible = false; sc.add(under);
+  const sils = plan.mermaids.map((o) => { const m = new T.Mesh(mg, silM); m.scale.setScalar(o.sc * 1.3); under.add(m); return { o, m }; });
+  // le tourbillon : un entonnoir de remous, des bulles qui tournent, des rayons de lumière
+  const V = plan.vortex;
+  const funU = { uT: U.uT, uA: { value: 0 } };
+  const fun = new T.Mesh(new T.CylinderGeometry(7, 1.3, 30, 48, 30, true), new T.ShaderMaterial({ uniforms: funU, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, fog: false,
+    vertexShader: 'varying vec2 vUv; varying float vD; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: `${W3_NOISE_GLSL}
+uniform float uT, uA; varying vec2 vUv; varying float vD;
+void main(){ float s = w3vn(vec2(vUv.x * 26.0 - uT * 3.2 + vUv.y * 9.0, vUv.y * 10.0 - uT * 0.6)); float a = smoothstep(0.55, 0.95, s) * smoothstep(0.0, 0.15, vUv.y) * smoothstep(1.0, 0.85, vUv.y);
+  a *= uA * 0.35 * smoothstep(0.3, 2.5, vD); gl_FragColor = vec4(vec3(0.7, 0.95, 1.0) * a, a); }` }));
+  fun.position.set(V.x, -15.6, V.z);
+  under.add(fun);
+  const NB = 2600, bp = new Float32Array(NB * 3), bpar = new Float32Array(NB * 4);
+  for (let i = 0; i < NB; i++) { bpar.set([0.8 + rnd() * 6.5, rnd() * 6.28, rnd() * 30, 0.6 + rnd() * 1.4], i * 4); }
+  const bgm = new T.BufferGeometry(); bgm.setAttribute('position', new T.BufferAttribute(bp, 3)); bgm.setAttribute('aP', new T.BufferAttribute(bpar, 4));
+  const bubU = { uT: U.uT, uC: { value: new T.Vector3(V.x, 0, V.z) }, uScale: { value: 400 } };
+  const bubbles = new T.Points(bgm, new T.ShaderMaterial({ uniforms: bubU, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false,
+    vertexShader: `attribute vec4 aP; uniform float uT, uScale; uniform vec3 uC; varying float vA;
+void main(){ float y = -30.0 + mod(aP.z + uT * aP.w * 2.2, 30.0); float r = aP.x * (0.35 + 0.65 * (y + 30.0) / 30.0); float a = aP.y + uT * 2.4 / max(r, 0.6);
+  vec3 p = uC + vec3(cos(a) * r, y, sin(a) * r); vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+  vA = smoothstep(-30.0, -26.0, y) * smoothstep(-0.5, -3.0, y); gl_PointSize = clamp(uScale * 0.05 / max(0.1, -mv.z), 1.0, 22.0); }`,
+    fragmentShader: 'varying float vA; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; float ring = smoothstep(0.6, 0.95, d) * (1.0 - smoothstep(0.95, 1.0, d)) + 0.25 * (1.0 - d); gl_FragColor = vec4(vec3(0.8, 0.97, 1.0) * ring * vA, ring * vA); }' }));
+  bubbles.frustumCulled = false;
+  under.add(bubbles);
+  const NM = 1600, mp = new Float32Array(NM * 3);
+  for (let i = 0; i < NM; i++) mp.set([(rnd() - 0.5) * 30, (rnd() - 0.5) * 30, (rnd() - 0.5) * 30], i * 3);
+  const mgm = new T.BufferGeometry(); mgm.setAttribute('position', new T.BufferAttribute(mp, 3));
+  const motU = { uT: U.uT, uCam: { value: new T.Vector3() }, uScale: { value: 400 } };
+  const motes = new T.Points(mgm, new T.ShaderMaterial({ uniforms: motU, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false,
+    vertexShader: `uniform float uT, uScale; uniform vec3 uCam; varying float vA;
+void main(){ vec3 b = vec3(30.0); vec3 p = mod(position + vec3(0.3, 0.15, 0.2) * uT - uCam + b * 0.5, b) - b * 0.5 + uCam; vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+  vA = 1.0 - smoothstep(4.0, 14.0, -mv.z); gl_PointSize = clamp(uScale * 0.02 / max(0.1, -mv.z), 1.0, 6.0); }`,
+    fragmentShader: 'varying float vA; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; gl_FragColor = vec4(vec3(0.6, 0.85, 0.8) * vA * 0.5 * (1.0 - d), 1.0); }' }));
+  motes.frustumCulled = false;
+  under.add(motes);
+  const rayM = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false, uniforms: { uT: U.uT },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform float uT; varying vec2 vUv; void main(){ float a = pow(vUv.y, 2.2) * smoothstep(0.0, 0.3, vUv.x) * smoothstep(1.0, 0.7, vUv.x) * (0.6 + 0.4 * sin(uT * 0.7 + vUv.x * 3.0)); gl_FragColor = vec4(vec3(0.55, 0.85, 0.8) * a * 0.22, a); }' });
+  const rays = Array.from({ length: 9 }, () => { const m = new T.Mesh(new T.PlaneGeometry(2.4 + rnd() * 2, 42), rayM); const a = rnd() * 6.28, d = 4 + rnd() * 22; m.position.set(V.x + Math.cos(a) * d, -20, V.z + Math.sin(a) * d); m.rotation.z = (rnd() - 0.5) * 0.3; under.add(m); return m; });
+  // ----- image par image
+  const M4 = new T.Matrix4(), q = new T.Quaternion(), e3 = new T.Euler(), v3 = new T.Vector3(), s3 = new T.Vector3(), Z = new T.Matrix4().makeScale(0, 0, 0);
+  const mastTop = new T.Vector3(), sideFall = rnd() < 0.5 ? -1 : 1;
+  return {
+    plan,
+    update(t, kick, cam) {
+      const st = w3SpC01(w3dSeaAmp(plan, t) - 0.22) / 0.95;
+      const g = w3dGiant(plan, t);
+      seaU.uSeaA.value = w3dSeaAmp(plan, t);
+      seaU.uGiant.value.set(g.z, g.h, g.x);
+      seaU.uVort.value.z = w3dVortexD(plan, t);
+      seaU.uStorm.value = st;
+      seaU.uWreck.value.z = t > plan.tC ? 1 : 0;
+      const isUnder = cam.position.y < w3dSeaH(plan, cam.position.x, cam.position.z, t);
+      // ciel, brouillard et lumière : du coucher de soleil à la tempête
+      const su = sky.material.uniforms;
+      su.uTop.value.copy(cA(CALM.top, STORM.top, st)); su.uHor.value.copy(cA(CALM.hor, STORM.hor, st)); su.uBot.value.copy(cA(CALM.bot, STORM.bot, st));
+      su.uSunC.value.copy(cA(CALM.sunC, STORM.sunC, st)); su.uCl.value = CALM.cl + (STORM.cl - CALM.cl) * st; su.uClC.value.copy(cA(CALM.clC, STORM.clC, st)); su.uT.value = t * (1 + st * 6);
+      sky.position.copy(cam.position);
+      fogA.color.copy(cA(0xb08a7a, 0x1c262d, st)); fogA.near = 40 - 22 * st; fogA.far = 420 - 250 * st;
+      seaU.uSkyT.value.copy(su.uTop.value); seaU.uSkyH.value.copy(su.uHor.value); seaU.uSunC.value.copy(su.uSunC.value);
+      seaU.uFogC.value.copy(fogA.color); seaU.uFogN.value = fogA.near; seaU.uFogF.value = fogA.far; seaU.uDeep.value.copy(cA(0x06222c, 0x03141a, st));
+      // éclairs
+      let fl = 0;
+      const sh = w3dShipAt(plan, t);
+      for (const o of bolts) {
+        const s = t - o.b.t, on = s >= 0 && s < 0.3;
+        o.g.visible = on && !isUnder;
+        if (!on) continue;
+        const k = s < 0.05 ? 1 : s < 0.09 ? 0.25 : s < 0.15 ? 0.9 : 0.4 * (1 - (s - 0.15) / 0.15);
+        boltM.opacity = k; glowM.opacity = 0.35 * k;
+        if (o.b.mast) { ship.top.updateWorldMatrix(true, false); mastTop.set(0, W3D_SHIP.mast[0][1] - 8.5, 0).applyMatrix4(ship.top.matrixWorld); o.g.position.copy(mastTop); o.g.scale.setScalar(120); }
+        fl = Math.max(fl, k * (o.b.mast ? 1 : 0.6));
+        boltL.position.set(o.g.position.x, 60, o.g.position.z); boltL.intensity = k * 900;
+      }
+      if (fl === 0) boltL.intensity = 0;
+      seaU.uFlash.value = fl;
+      L.hemi.intensity = (0.9 - 0.55 * st) * (1 + fl * 4);
+      L.sun.intensity = 2.2 - 1.95 * st;
+      L.sun.color.copy(cA(0xffc89a, 0x8aa0c0, st));
+      L.follow(sh.x, 0, sh.z);
+      // le bateau sur la mer
+      ship.root.position.set(sh.x, sh.y, sh.z);
+      ship.root.rotation.set(sh.pitch, sh.yaw, sh.roll, 'YXZ');
+      for (const [grp, o] of [[ship.bow, sh.bow], [ship.stern, sh.stern]]) {
+        if (o) { grp.position.set(0, o.dy, o.dz); grp.rotation.set(o.pitch, 0, o.roll); } else { grp.position.set(0, 0, 0); grp.rotation.set(0, 0, 0); }
+      }
+      const fa = w3SpEase((t - plan.tL - 0.12) / 1.2);
+      ship.top.rotation.set(fa * 0.25, 0, sideFall * fa * 1.85);
+      ship.fl.value = 0.25 + st * 1.1;
+      const lampK = t > plan.tB ? Math.max(0, 1 - (t - plan.tB) / 2.5) * (0.6 + 0.4 * Math.sin(t * 37)) : 1;
+      ship.lampL.intensity = 5 * lampK; ship.lampM.emissiveIntensity = 3 * lampK; ship.winM.emissiveIntensity = 1.6 * lampK;
+      // étincelles du mât frappé (elles partent du sommet cassé)
+      ship.stern.updateWorldMatrix(true, false);
+      v3.set(0, 8.5, W3D_SHIP.mast[0][2]).applyMatrix4(ship.stern.matrixWorld);
+      fireP.position.copy(v3);
+      fireP.material.uniforms.uT.value = t;
+      sprayP.material.uniforms.uT.value = t;
+      // planches
+      pl8.forEach((o, i) => {
+        const s = t - o.t;
+        if (s < 0) { planks.setMatrixAt(i, Z); return; }
+        const tf = Math.min(s, (o.v[1] + Math.sqrt(o.v[1] ** 2 + 2 * 9.8 * o.p[1])) / 9.8);
+        let x = o.p[0] + o.v[0] * tf, z = o.p[2] + o.v[2] * tf, y = o.p[1] + o.v[1] * tf - 4.9 * tf * tf;
+        if (s > tf) { x += o.dr[0] * (s - tf); z += o.dr[1] * (s - tf); y = w3dSeaH(plan, x, z, t) + 0.03; }
+        const sp = Math.min(s, tf) + (s - Math.min(s, tf)) * 0.05;
+        e3.set(o.sp[0] * sp, o.sp[1] * sp, o.sp[2] * sp); q.setFromEuler(e3);
+        planks.setMatrixAt(i, M4.compose(v3.set(x, y, z), q, s3.set(1, 1, 1)));
+      });
+      planks.instanceMatrix.needsUpdate = true;
+      // les queues de sirène qui plongent
+      for (const { e, piv } of tails) {
+        const s = (t - e.t) / e.len;
+        piv.visible = s > 0 && s < 1 && !isUnder;
+        if (!piv.visible) continue;
+        const k = w3SpEase(s), fw = 1.2 * s;
+        piv.position.set(e.x - Math.sin(e.head) * fw, -1.0 - 1.5 * s * s, e.z - Math.cos(e.head) * fw);  // seule la queue sort de l'eau
+        piv.rotation.set(-0.35 - 2.4 * k, e.head, 0, 'YXZ');
+      }
+      // sous l'eau
+      under.visible = isUnder; bed.visible = isUnder; rain.visible = !isUnder && st > 0.03; sky.visible = !isUnder;
+      sc.fog = isUnder ? fogU : fogA;
+      sc.background = isUnder ? fogU.color : null;
+      seaU.uUnder.value = isUnder ? 1 : 0;
+      rainU.uCam.value.copy(cam.position); rainU.uOn.value = st;
+      if (isUnder) {
+        motU.uCam.value.copy(cam.position);
+        funU.uA.value = w3SpC01(w3dVortexD(plan, t) / V.D);
+        for (const { o, m } of sils) {
+          const a = o.ph + o.w * t, dir = Math.sign(o.w);
+          m.position.set(V.x + Math.cos(a) * o.r, o.y + Math.sin(t * 0.8 + o.bob) * 0.6, V.z + Math.sin(a) * o.r);
+          const fx = -Math.sin(a) * dir, fz = Math.cos(a) * dir;
+          m.rotation.set(0.1 * Math.sin(t + o.bob), Math.atan2(-fx, -fz), -0.25 * dir, 'YXZ');
+        }
+        for (const r of rays) r.rotation.y = Math.atan2(cam.position.x - r.position.x, cam.position.z - r.position.z);
+        L.hemi.intensity = 0.8;
+      }
+      sea.position.set(Math.round(cam.position.x / 4) * 4, 0, Math.round(cam.position.z / 4) * 4);
+      bed.position.x = cam.position.x; bed.position.z = cam.position.z;
+      const sc0 = t - plan.tC, sb = t - plan.tB, gw = t - plan.tW;
+      const shake = (gw > -0.4 && gw < 1.2 ? 0.06 * (1 - Math.abs(gw - 0.2) / 1) : 0) + (sc0 > 0 && sc0 < 1 ? (1 - sc0) * 0.3 : 0) + (sb > 0 && sb < 0.8 ? (1 - sb / 0.8) * 0.15 : 0) + fl * 0.05 + st * 0.012;
+      return { flash: Math.max(fl * 0.8, sc0 > 0 && sc0 < 0.3 ? (1 - sc0 / 0.3) * 0.25 : 0), shake: Math.max(0, shake) };
+    },
+  };
+}
+
 // ---------- entrée : construit la scène spéciale dans le W3Scene (rendu, étalonnage et vidéo partagés)
 function w3SpBuild(S, cfg, dur) {
   const sc = new S.T.Scene();
   const ctx = { T: S.T, scene: sc, r: S.r, opts: S.opts, U: S.U, envTex: null };
-  const f = { chaines: w3SpChaines, fleurs: w3SpFleurs, prison: w3SpPrison, squelette: w3SpSquelette }[cfg.special];
+  const f = { chaines: w3SpChaines, fleurs: w3SpFleurs, prison: w3SpPrison, squelette: w3SpSquelette, naufrage: w3SpNaufrage }[cfg.special];
   const sp = f(ctx, cfg, dur);
   sp.scene = sc;
   sp.dispose = () => { ctx.envTex?.dispose(); };
