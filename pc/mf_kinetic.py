@@ -161,7 +161,7 @@ def _layout_at(widths, words, cap, layout_, pos, scale):
         for w, wd in zip(words, widths):
             em = min(avail / max(0.05, wd), 560 * scale / cap)
             ch = em * cap
-            y = {"haut": 300 + ch, "bas": H - 380}.get(pos, H / 2 + ch / 2)
+            y = {"haut": 300 + ch, "bas": H - 380}.get(pos) or max(300 + ch, min(H - 380, CENTRE.get(pos, H / 2) + ch / 2))
             out.append({"x": _r((W - wd * em) / 2), "y": _r(y), "em": _r(em)})
         return out
     ems = []
@@ -174,7 +174,9 @@ def _layout_at(widths, words, cap, layout_, pos, scale):
     k = min(1.0, 1300.0 / tot) if tot else 1.0
     ems, caps, gaps = [e * k for e in ems], [c * k for c in caps], [g * k for g in gaps]
     tot *= k
-    top = {"haut": 300.0, "bas": H - 380.0 - tot}.get(pos, (H - tot) / 2)
+    top = {"haut": 300.0, "bas": H - 380.0 - tot}.get(pos)
+    if top is None:
+        top = _top(CENTRE.get(pos, H / 2), tot)
     out, y = [], top
     for i, e in enumerate(ems):
         y += caps[i]
@@ -248,8 +250,9 @@ GROUP = 1.6  # s : au-delà, on change de plan
 SHOT_MIN = 0.4  # s : un plan plus court « flashe » → il rejoint son voisin (les mots arrivent quand même à leur moment)
 LINE_CAP = 110  # px : hauteur mini des lettres d'une phrase sur une seule ligne
 SP = 0.25  # espace entre deux mots d'une même ligne (em)
-SHIFT = (0, -170, 140, -60, 90)  # place du bloc, plan après plan : jamais deux fois pareil
-CENTRE = {"haut": 620, "centre": 960, "bas": 1300}
+# milieu du bloc de texte selon la place choisie : il reste là d'un plan à l'autre (seul l'alignement gauche / milieu / droite varie)
+CENTRE = {"haut": 620, "milhaut": 790, "centre": 960, "milbas": 1130, "bas": 1300}
+POS = {"haut": "Haut", "milhaut": "Milieu haut", "centre": "Milieu", "milbas": "Milieu bas", "bas": "Bas"}
 
 
 def units(words):
@@ -342,6 +345,15 @@ def _top(yc, h):
     return max(120.0, min(max(yc - h / 2, 300.0), H - 380.0 - h))
 
 
+def _place(pos, h):
+    # haut du bloc : collé en haut (haut), posé en bas (bas), sinon centré sur sa place ; le même pour tous les plans
+    if pos == "haut":
+        return max(120.0, min(300.0, H - 380.0 - h))
+    if pos == "bas":
+        return max(120.0, H - 380.0 - h)
+    return _top(CENTRE.get(pos, CENTRE["centre"]), h)
+
+
 def _align_x(al, w):
     return float(MARGIN) if al == "l" else (W - MARGIN - w if al == "r" else (W - w) / 2)
 
@@ -356,7 +368,6 @@ def shot_layout(widths, words, font, shot, nth, pos="centre", scale=1.0, marge=0
 def _shot_layout_at(widths, words, cap, shot, nth, pos, scale):
     avail = W - 2 * MARGIN
     scale = max(1.0, clamp_scale(scale))
-    yc = CENTRE.get(pos, CENTRE["centre"]) + SHIFT[nth % len(SHIFT)]
     ix = shot["ix"]
 
     def row(js, em, x0, y):
@@ -379,14 +390,14 @@ def _shot_layout_at(widths, words, cap, shot, nth, pos, scale):
             kem = min(max(70.0, 0.24 * mc) / cap, avail / max(0.05, row_w(kick)))
             kc = kem * cap
         kg = max(14.0, 0.12 * kc) + max(_drop(words[j], kem) for j in kick) if kick else 0.0
-        top = _top(yc, kc + kg + mc)
+        top = _place(pos, kc + kg + mc)
         kx = max(float(MARGIN), min(mx, W - MARGIN - row_w(kick) * kem))
         return "solo", row(kick, kem, kx, top + kc) + [{"x": _r(mx), "y": _r(top + kc + kg + mc), "em": _r(em)}]
     al = "clr"[nth % 3]
     lem = _line_em(widths, ix, cap, scale)
     if shot["line"] or (lem * cap >= LINE_CAP and (nth % 2 == 0 or len(ix) >= 4)):  # phrase rapide : sur une ligne
         h = lem * cap
-        return "ligne", row(ix, lem, _align_x(al, row_w(ix) * lem), _top(yc, h) + h)
+        return "ligne", row(ix, lem, _align_x(al, row_w(ix) * lem), _place(pos, h) + h)
     ems = [min(avail / max(0.05, widths[j]), 420 * scale * (0.62 if is_glue(words[j]) else 1.0) / cap) for j in ix]
     caps = [e * cap for e in ems]
     gaps = [max(14.0, 0.1 * c) + _drop(words[j], e) for c, e, j in zip(caps, ems, ix)]
@@ -394,7 +405,7 @@ def _shot_layout_at(widths, words, cap, shot, nth, pos, scale):
     k = min(1.0, 1300.0 / tot) if tot else 1.0
     ems, caps, gaps = [e * k for e in ems], [c * k for c in caps], [g * k for g in gaps]
     tot *= k
-    y, at = _top(yc, tot), []
+    y, at = _place(pos, tot), []
     for i, j in enumerate(ix):
         y += caps[i]
         at.append({"x": _r(_align_x(al, widths[j] * ems[i])), "y": _r(y), "em": _r(ems[i])})

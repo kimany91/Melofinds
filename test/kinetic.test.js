@@ -142,3 +142,17 @@ test('texte géant : la taille réduit tout (mots en pleine largeur compris) et 
     assert.equal(p.length, c.plan.length);
   }
 });
+
+test('texte géant : il reste à la place choisie d\'un plan à l\'autre, 5 places (haut, milieu haut, milieu, milieu bas, bas)', async () => {
+  const { kinShotLayout, KIN_POS } = await import('../src/core/kinetic.js');
+  assert.deepEqual(Object.keys(KIN_POS), ['haut', 'milhaut', 'centre', 'milbas', 'bas']);
+  const words = ['JE', 'ROULE', 'LA', 'NUIT'], widths = [0.9, 2.4, 0.9, 1.9];
+  // le repère qui ne bouge pas : le haut du texte (haut), son bas (bas), son milieu (les autres places)
+  const ref = (at, pos) => { const top = Math.min(...at.map((o) => o.y - o.em * 0.86)), bot = Math.max(...at.map((o) => o.y)); return pos === 'haut' ? top : pos === 'bas' ? bot : (top + bot) / 2; };
+  const centres = Object.keys(KIN_POS).map((pos) => {
+    const cs = [0, 1, 2, 3, 4].map((nth) => ref(kinShotLayout(widths, words, 'Anton', { ix: [0, 1], n: 2, t0: 0, t1: 1, line: false }, nth, pos).at, pos));
+    assert.ok(Math.max(...cs) - Math.min(...cs) < 1, `${pos} : le bloc bouge (${cs.map(Math.round)})`);
+    return cs[0];
+  });
+  for (let i = 1; i < centres.length; i++) assert.ok(centres[i] > centres[i - 1] + 50, `ordre des places ${centres.map(Math.round)}`);
+});

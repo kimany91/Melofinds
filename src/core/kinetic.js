@@ -107,7 +107,7 @@ function kinLayoutAt(widths, words, cap, layout, pos, scale) {
       const wd = widths[i];
       const em = Math.min(avail / Math.max(0.05, wd), (560 * scale) / cap);
       const ch = em * cap;
-      const y = pos === 'haut' ? 300 + ch : pos === 'bas' ? KIN_H - 380 : KIN_H / 2 + ch / 2;
+      const y = pos === 'haut' ? 300 + ch : pos === 'bas' ? KIN_H - 380 : Math.max(300 + ch, Math.min(KIN_H - 380, (KIN_CENTRE[pos] || KIN_H / 2) + ch / 2));
       return { x: kr((KIN_W - wd * em) / 2), y: kr(y), em: kr(em) };
     });
   }
@@ -121,7 +121,7 @@ function kinLayoutAt(widths, words, cap, layout, pos, scale) {
   const k = tot ? Math.min(1, 1300 / tot) : 1;
   ems = ems.map((e) => e * k); caps = caps.map((c) => c * k); gaps = gaps.map((g) => g * k);
   tot *= k;
-  const top = pos === 'haut' ? 300 : pos === 'bas' ? KIN_H - 380 - tot : (KIN_H - tot) / 2;
+  const top = pos === 'haut' ? 300 : pos === 'bas' ? KIN_H - 380 - tot : kinTop(KIN_CENTRE[pos] || KIN_H / 2, tot);
   let y = top;
   return ems.map((e, i) => { y += caps[i]; const o = { x: KIN_MARGIN, y: kr(y), em: kr(e) }; y += gaps[i]; return o; });
 }
@@ -181,8 +181,9 @@ const KIN_GROUP = 1.6;  // s : au-delà, on change de plan
 export const KIN_SHOT_MIN = 0.4;  // s : un plan plus court « flashe » → il rejoint son voisin (les mots arrivent quand même à leur moment)
 const KIN_LINE_CAP = 110;  // px : hauteur mini des lettres d'une phrase sur une seule ligne
 const KIN_SP = 0.25;  // espace entre deux mots d'une même ligne (em)
-const KIN_SHIFT = [0, -170, 140, -60, 90];  // place du bloc, plan après plan : jamais deux fois pareil
-const KIN_CENTRE = { haut: 620, centre: 960, bas: 1300 };
+// milieu du bloc de texte selon la place choisie : il reste là d'un plan à l'autre (seul l'alignement gauche / milieu / droite varie)
+const KIN_CENTRE = { haut: 620, milhaut: 790, centre: 960, milbas: 1130, bas: 1300 };
+export const KIN_POS = { haut: 'Haut', milhaut: 'Milieu haut', centre: 'Milieu', milbas: 'Milieu bas', bas: 'Bas' };
 
 /** Groupes de mots : les petits mots (« dans », « ma », « j'me »…) vont avec le mot qui les suit. */
 export function kinUnits(words) {
@@ -243,6 +244,8 @@ export function kinFitsLine(widths, ix, font, scale = 1) {
 const KIN_LOW = /[ÇQ,;gjpqyç]/u;  // lettres qui descendent sous la ligne : plus d'espace en dessous
 const kinDrop = (w, em) => (KIN_LOW.test(w) ? 0.2 * em : 0);
 const kinTop = (yc, h) => Math.max(120, Math.min(Math.max(yc - h / 2, 300), KIN_H - 380 - h));
+// haut du bloc : collé en haut (haut), posé en bas (bas), sinon centré sur sa place ; le même pour tous les plans
+const kinPlace = (pos, h) => (pos === 'haut' ? Math.max(120, Math.min(300, KIN_H - 380 - h)) : pos === 'bas' ? Math.max(120, KIN_H - 380 - h) : kinTop(KIN_CENTRE[pos] || KIN_CENTRE.centre, h));
 const kinAlignX = (al, w) => (al === 'l' ? KIN_MARGIN : al === 'r' ? KIN_W - KIN_MARGIN - w : (KIN_W - w) / 2);
 
 /** Place les mots d'un plan (largeurs en em) → [{x, y, em}] et le genre de plan (solo / ligne / pile). */
@@ -254,7 +257,6 @@ export function kinShotLayout(widths, words, font, shot, nth, pos = 'centre', sc
 function kinShotLayoutAt(widths, words, cap, shot, nth, pos, scale) {
   const avail = KIN_W - 2 * KIN_MARGIN;
   scale = Math.max(1, kinScale(scale));
-  const yc = (KIN_CENTRE[pos] || KIN_CENTRE.centre) + KIN_SHIFT[nth % KIN_SHIFT.length];
   const ix = shot.ix;
   const row = (js, em, x0, y) => { let x = x0; return js.map((j) => { const o = { x: kr(x), y: kr(y), em: kr(em) }; x += (widths[j] + KIN_SP) * em; return o; }); };
   const rowW = (js) => kinRowW(widths, js);
@@ -269,7 +271,7 @@ function kinShotLayoutAt(widths, words, cap, shot, nth, pos, scale) {
     let kc = 0;
     if (kick.length) { kem = Math.min(Math.max(70, 0.24 * mc) / cap, avail / Math.max(0.05, rowW(kick))); kc = kem * cap; }
     const kg = kick.length ? Math.max(14, 0.12 * kc) + Math.max(0, ...kick.map((j) => kinDrop(words[j], kem))) : 0;
-    const top = kinTop(yc, kc + kg + mc);
+    const top = kinPlace(pos, kc + kg + mc);
     const kx = Math.max(KIN_MARGIN, Math.min(mx, KIN_W - KIN_MARGIN - rowW(kick) * kem));
     return { kind: 'solo', at: [...row(kick, kem, kx, top + kc), { x: kr(mx), y: kr(top + kc + kg + mc), em: kr(em) }] };
   }
@@ -277,7 +279,7 @@ function kinShotLayoutAt(widths, words, cap, shot, nth, pos, scale) {
   const lem = kinLineEm(widths, ix, cap, scale);
   if (shot.line || (lem * cap >= KIN_LINE_CAP && (nth % 2 === 0 || ix.length >= 4))) {  // phrase rapide : sur une ligne
     const h = lem * cap;
-    return { kind: 'ligne', at: row(ix, lem, kinAlignX(al, rowW(ix) * lem), kinTop(yc, h) + h) };
+    return { kind: 'ligne', at: row(ix, lem, kinAlignX(al, rowW(ix) * lem), kinPlace(pos, h) + h) };
   }
   let ems = ix.map((j) => Math.min(avail / Math.max(0.05, widths[j]), (420 * scale * (kinGlue(words[j]) ? 0.62 : 1)) / cap));
   let caps = ems.map((e) => e * cap);
@@ -286,7 +288,7 @@ function kinShotLayoutAt(widths, words, cap, shot, nth, pos, scale) {
   const k = tot ? Math.min(1, 1300 / tot) : 1;
   ems = ems.map((e) => e * k); caps = caps.map((c) => c * k); gaps = gaps.map((g) => g * k);
   tot *= k;
-  let y = kinTop(yc, tot);
+  let y = kinPlace(pos, tot);
   return { kind: 'pile', at: ix.map((j, i) => { y += caps[i]; const o = { x: kr(kinAlignX(al, widths[j] * ems[i])), y: kr(y), em: kr(ems[i]) }; y += gaps[i]; return o; }) };
 }
 

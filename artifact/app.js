@@ -6705,7 +6705,7 @@ function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord = 1, mar
   const lh = size * 1.18;
   const block = lh * lines.length;
   // point d'accroche comme la vidéo : bas du bloc (bas), haut (haut) ou milieu
-  const ay = pos === 'bas' ? H - 430 : pos === 'haut' ? 360 : H / 2;
+  const ay = pos === 'bas' ? H - 430 : pos === 'haut' ? 360 : pos === 'milhaut' ? 660 : pos === 'milbas' ? 1260 : H / 2;
   const top = pos === 'bas' ? -block : pos === 'haut' ? 0 : -block / 2;
   // machine / mot à mot : reveal lettres pleines, puis rr lettres qui arrivent en fondu (ra) ; le reste attend, place gardée
   let o = 0;
@@ -7411,7 +7411,7 @@ async function promoPresetApply(rec) {
   if (PROMO_FX[d.fx]) promo.fx = d.fx;
   promo.warp = PROMO_WARPS[d.warp] ? d.warp : 'aucune';
   promo.kin = promoKinClean(d.kin);
-  if (['centre', 'bas', 'haut'].includes(d.pos)) promo.pos = d.pos;
+  if (KIN_POS[d.pos]) promo.pos = d.pos;
   promo.scale = Number(d.scale) || 1;
   if (LYRIC_MODES[d.mode]) promo.mode = d.mode;
   if (Array.isArray(d.tags)) promo.tags = d.tags.slice();
@@ -8159,7 +8159,7 @@ function renderPromoStyle() {
         if (a && a.paused && promo.audio && promo.lines.length) promoPlay(promo.lines[Math.max(0, promo.cur)].s);
       } }, lab)))),
     sec('Place et taille',
-      h('div', { class: 'pr-row' }, seg({ haut: 'Haut', centre: 'Milieu', bas: 'Bas' }, promo.pos, (k) => { promo.pos = k; local.set('promoPos', k); })),
+      h('div', { class: 'pr-row' }, seg(KIN_POS, promo.pos, (k) => { promo.pos = k; local.set('promoPos', k); })),
       h('label', { class: 'pr-scale' }, 'Taille', h('input', { type: 'range', min: 0.4, max: 1.4, step: 0.05, value: promo.scale, 'aria-label': 'Taille du texte',
         title: 'Taille de tout le texte, mots géants compris (à gauche : plus petit)', oninput: (e) => {
         promo.scale = Number(e.target.value); local.set('promoScale', promo.scale); promo.result = null; renderPromoPreview();

@@ -155,7 +155,7 @@ STYLE_CATS = ["Rap", "Graffiti", "Arcade", "Glitch", "Gothique", "Rock", "Futur"
 FONT_FILES = {v["font"]: v["file"] for v in STYLES.values()}
 FONTS_CSS = "https://fonts.googleapis.com/css2?" + "&".join(
     sorted({"family=" + v["font"].replace(" ", "+") + (f":wght@{v['wght']}" if v["wght"] else "") for v in STYLES.values()}))
-POSITIONS = {"centre": (5, 0), "bas": (2, 430), "haut": (8, 360)}
+POSITIONS = {"centre": (5, 0), "bas": (2, 430), "haut": (8, 360), "milhaut": (5, 0), "milbas": (5, 0)}
 # Phrases que Whisper invente sur la musique sans voix (connues) : jamais affichées
 HALLU = re.compile(r"amara\.org|sous-titr|merci d'avoir regard|abonnez-vous|n'oubliez pas de vous abonner|"
                    r"thanks for watching|subtitles by", re.I)
@@ -1312,7 +1312,7 @@ def _ass_text(t, case):
     return t.replace("\\", "/").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
-POS_XY = {"centre": (5, H / 2), "bas": (2, H - 430), "haut": (8, 360)}
+POS_XY = {"centre": (5, H / 2), "bas": (2, H - 430), "haut": (8, 360), "milhaut": (5, 660), "milbas": (5, 1260)}
 
 
 def _ass_col(rgb):
@@ -1653,7 +1653,8 @@ def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop", kin=None,
     lines = [dict(x, t=K.join_elided(x["t"])) for x in lines]  # « j' m'arrêterais » jamais coupé
     for i, x in enumerate(lines):
         if fx == "aucune" and warp == "aucune":
-            ev.append(f"Dialogue: 2,{_ass_time(x['s'])},{_ass_time(x['e'])},Promo,,0,0,0,,{_ass_text(x['t'], st['case'])}")
+            at = f"{{\\an5\\pos({W // 2},{POS_XY[pos][1]:.0f})}}" if pos in ("milhaut", "milbas") else ""  # milieu haut / bas : placé au px
+            ev.append(f"Dialogue: 2,{_ass_time(x['s'])},{_ass_time(x['e'])},Promo,,0,0,0,,{at}{_ass_text(x['t'], st['case'])}")
         else:
             ev += _fx_events(x, st, pos, size, fx, i, warp, fonts, kin["bord"], side)
     return "\n".join(head + ev) + "\n"

@@ -314,8 +314,8 @@ def build(ctx):
             x, y, anchor = PREVIEW_W / 2, PREVIEW_H - 430 * k, "s"
         elif st["pos"] == "haut":
             x, y, anchor = PREVIEW_W / 2, 360 * k, "n"
-        else:
-            x, y, anchor = PREVIEW_W / 2, PREVIEW_H / 2, "center"
+        else:  # milieu, milieu haut, milieu bas (comme la vidéo)
+            x, y, anchor = PREVIEW_W / 2, PM.POS_XY.get(st["pos"], PM.POS_XY["centre"])[1] * k, "center"
         x, y = x + fx.get("dx", 0) * k, y + fx.get("dy", 0) * k
         width = PREVIEW_W - 2 * PM.sub_side(st["kin"].get("marge", 0.0)) * k
         kw = dict(text=text, font=f, width=width, justify="center", anchor=anchor, tags="sub")
@@ -1400,7 +1400,7 @@ def build(ctx):
         r1 = tk.Frame(s_sty, bg=PANEL)
         r1.pack(anchor="w", pady=(6, 0))
         label(r1, "Place", 9, MUTED).pack(side="left", padx=(0, 8))
-        for k, lab in (("haut", "Haut"), ("centre", "Milieu"), ("bas", "Bas")):
+        for k, lab in K.POS.items():
             chip(r1, lab, lambda k=k: (st.update(pos=k, result=None), save_cfg(promo_pos=k), render_style(), draw_sub()),
                  on=st["pos"] == k).pack(side="left", padx=(0, 4))
         r2 = tk.Frame(s_sty, bg=PANEL)

@@ -3347,6 +3347,10 @@ class TexteGeant(unittest.TestCase):
         self.assertEqual(self.PM.clean_kin({"marge": 9})["marge"], 1.0)
         ass = self.PM.make_ass([{"t": "Je roule la nuit", "s": 0, "e": 2}], kin={"layout": "classique", "marge": 1})
         self.assertIn(",340,340,", ass)  # sous-titres : marge gauche / droite du style
+        for pos, y in (("milhaut", 660), ("milbas", 1260)):  # milieu haut / bas : sous-titres placés au px
+            ass = self.PM.make_ass([{"t": "Je roule la nuit", "s": 0, "e": 2}], pos=pos, fx="aucune", kin={"layout": "classique"})
+            self.assertIn("{\\AN5\\POS(540,%d)}JE ROULE" % y, ass.upper())
+        self.assertEqual(list(self.K.POS), ["haut", "milhaut", "centre", "milbas", "bas"])
 
     def test_animations_sur_le_texte_geant(self):
         PM = self.PM
