@@ -5932,8 +5932,10 @@ const PROMO_DURS = [10, 15, 20, 30, 45, 60];
 function promoKinClean(k) {
   k = k && typeof k === 'object' ? k : {};
   return { layout: KIN_LAYOUTS[k.layout] ? k.layout : 'classique', ink: KIN_INKS[k.ink] ? k.ink : 'blanc',
-    accent: k.accent in KIN_ACCENTS ? k.accent : 'aucune', adapt: Boolean(k.adapt), bord: promoBord(k.bord) };
+    accent: k.accent in KIN_ACCENTS ? k.accent : 'aucune', adapt: Boolean(k.adapt), bord: promoBord(k.bord), marge: promoMarge(k.marge) };
 }
+// Marge sur les côtés : 0 (le texte va presque au bord) à 1 (grosse marge), par pas de 0.05 (même valeur pour la vidéo du PC)
+function promoMarge(m) { m = Number(m); return Number.isFinite(m) ? Math.round(Math.max(0, Math.min(1, m)) * 20) / 20 : 0; }
 // Bordure du texte : 0 (aucune) à 3 fois celle du style, 1 par défaut (même valeur pour la vidéo du PC)
 function promoBord(b) { b = Number(b); return Number.isFinite(b) ? Math.round(Math.max(0, Math.min(3, b)) * 4) / 4 : 1; }
 // contour du texte géant : un peu plus marqué quand la bordure est plus épaisse
@@ -6630,10 +6632,10 @@ function promoWrap(g, text, maxW) {
 // Déformation (fxWarp) : le texte est dessiné à part, puis recollé en tranches qui glissent ou en
 // colonnes étirées (même découpage que la vidéo du PC)
 let promoWarpCv = null;
-function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink, warp, bord = 1) {
-  if (!warp) { drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord); return; }
+function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink, warp, bord = 1, marge = 0) {
+  if (!warp) { drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord, marge); return; }
   const o = promoWarpCanvas(W, H);
-  const box = drawPromoSubOn(o, W, H, text, style, pos, scale, fx, ink, bord);
+  const box = drawPromoSubOn(o, W, H, text, style, pos, scale, fx, ink, bord, marge);
   if (!box) return;
   const { left, right, top, bottom, ay, sy, pad } = box;
   promoWarpBlit(g, W, H, promoWarpCv, warp, left - pad, right + pad, ay + (top - pad) * sy, ay + (bottom + pad) * sy, ay);
@@ -6685,13 +6687,13 @@ function promoWarpBlit(g, W, H, src, warp, x0, x1, y0, y1, ay) {
     }
   }
 }
-function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord = 1) {
+function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord = 1, marge = 0) {
   const fill = ink === 'noir' ? '#0c0c0c' : '#fff';
   const line = ink === 'noir' ? '#fff' : '#000';
   const st = promoStyleOf(style);
   const f = fx || { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, reveal: -1, rr: 0, ra: 0, split: 0, gx: 0, gy: 0, ga: 0, glow: 0 };
   if (f.alpha <= 0) return;
-  const size = st.px * Math.max(0.6, Math.min(1.6, Number(scale) || 1));
+  const size = st.px * kinScale(scale);
   const t = promoCase(st, kinJoinElided(text));  // « j' m'arrêterais » jamais coupé
   g.save();
   g.font = `${st.weight} ${size}px "${st.font}"`;
@@ -6699,7 +6701,7 @@ function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord = 1) {
   g.textAlign = 'left';
   g.textBaseline = 'middle';
   g.lineJoin = 'round';
-  const lines = promoWrap(g, t, W - 180);
+  const lines = promoWrap(g, t, W - 2 * (90 + 250 * promoMarge(marge)));  // marge sur les côtés choisie
   const lh = size * 1.18;
   const block = lh * lines.length;
   // point d'accroche comme la vidéo : bas du bloc (bas), haut (haut) ou milieu
@@ -6766,7 +6768,7 @@ function promoKinPlan(g, lines, style, pos, scale, kin, feats) {
   try { g.letterSpacing = '0px'; } catch { /* ancien navigateur */ }
   const memo = new Map();
   const measure = (w) => { if (!memo.has(w)) memo.set(w, g.measureText(w).width / 100); return memo.get(w); };
-  const plan = kinPlan(lines, st.font, measure, { layout: kin.layout, pos, scale, kase: st.kase === 'upper' ? 'upper' : st.kase === 'lower' ? 'lower' : '', ink: kin.ink, accent: kin.accent, adapt: kin.adapt, feats });
+  const plan = kinPlan(lines, st.font, measure, { layout: kin.layout, pos, scale, kase: st.kase === 'upper' ? 'upper' : st.kase === 'lower' ? 'lower' : '', ink: kin.ink, accent: kin.accent, adapt: kin.adapt, marge: kin.marge, feats });
   g.restore();
   return plan;
 }
@@ -7070,7 +7072,7 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
     if (giant) { drawPromoKin(g, kplan, style, t, clean, warp, fx, kin.bord); return; }
     const l = clean.find((x) => t >= x.s && t < x.e);
     const li = l ? clean.indexOf(l) : -1;
-    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink, promoWarpAt(warp, clean, li, t - l.s), kin.bord);
+    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink, promoWarpAt(warp, clean, li, t - l.s), kin.bord, kin.marge);
   };
   const fileName = (type) => `${String(title || 'promo').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'promo'} - promo.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
   if (enc) {
@@ -8158,12 +8160,17 @@ function renderPromoStyle() {
       } }, lab)))),
     sec('Place et taille',
       h('div', { class: 'pr-row' }, seg({ haut: 'Haut', centre: 'Milieu', bas: 'Bas' }, promo.pos, (k) => { promo.pos = k; local.set('promoPos', k); })),
-      h('label', { class: 'pr-scale' }, 'Taille', h('input', { type: 'range', min: 0.7, max: 1.4, step: 0.05, value: promo.scale, oninput: (e) => {
+      h('label', { class: 'pr-scale' }, 'Taille', h('input', { type: 'range', min: 0.4, max: 1.4, step: 0.05, value: promo.scale, 'aria-label': 'Taille du texte',
+        title: 'Taille de tout le texte, mots géants compris (à gauche : plus petit)', oninput: (e) => {
         promo.scale = Number(e.target.value); local.set('promoScale', promo.scale); promo.result = null; renderPromoPreview();
       } })),
       h('label', { class: 'pr-scale' }, 'Bordure', h('input', { type: 'range', min: 0, max: 3, step: 0.25, value: promo.kin.bord, 'aria-label': 'Épaisseur de la bordure du texte',
         title: 'Épaisseur du contour des lettres (tout à gauche : pas de contour)', oninput: (e) => {
           promo.kin = promoKinClean({ ...promo.kin, bord: e.target.value }); local.set('promoKin', promo.kin); promo.result = null; renderPromoPreview();
+        } })),
+      h('label', { class: 'pr-scale' }, 'Marge', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: promo.kin.marge, 'aria-label': 'Marge sur les côtés',
+        title: 'Espace laissé à gauche et à droite du texte (à gauche : le texte va presque au bord)', oninput: (e) => {
+          promo.kin = promoKinClean({ ...promo.kin, marge: e.target.value }); local.set('promoKin', promo.kin); promo.result = null; renderPromoPreview();
         } }))));
 }
 
@@ -8233,7 +8240,7 @@ function promoSubDraw(i, t, playing) {
     const plan = promoKinPreviewPlan(g, playing);
     // à l'arrêt : la ligne entière (tous ses mots), pour voir la mise en page ; en lecture : avec la déformation
     drawPromoKin(g, plan, promo.style, playing ? t : l.e - 0.04, playing ? promo.lines.filter((x) => String(x.t || '').trim()) : null, promo.warp, playing ? promo.fx : null, promo.kin.bord);
-  } else drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null, promo.kin.ink, playing ? promoWarpAt(promo.warp, promo.lines, k, t - l.s) : null, promo.kin.bord);
+  } else drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null, promo.kin.ink, playing ? promoWarpAt(promo.warp, promo.lines, k, t - l.s) : null, promo.kin.bord, promo.kin.marge);
   g.restore();
 }
 // plan du texte géant pour l'aperçu (recalculé quand les paroles, le style ou le son changent)

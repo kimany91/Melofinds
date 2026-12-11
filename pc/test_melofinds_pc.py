@@ -3330,6 +3330,24 @@ class TexteGeant(unittest.TestCase):
                 for k in ("t0", "t1", "x", "y", "em", "dx", "split", "sc", "alpha", "w0", "w1"):
                     self.assertAlmostEqual(q[k], r[k], places=2)
 
+    def test_marge_et_petite_taille_meme_plan_que_le_site(self):
+        K = self.K
+        root = Path(__file__).resolve().parent.parent / "test" / "fixtures"
+        fx = json.loads((root / "kinetic.json").read_text(encoding="utf-8"))
+        fm = json.loads((root / "kinetic-marge.json").read_text(encoding="utf-8"))
+        meas = lambda w: round(0.42 * len(w) + 0.03 * (sum(map(ord, w)) % 7), 4)
+        for c in fm["cases"]:
+            p = K.plan(fx["lines"], "Anton", meas, c["layout"], c["pos"], c["scale"], "upper", "blanc", "aucune", False, None, marge=c["marge"])
+            self.assertEqual(len(p), len(c["plan"]))
+            for q, r in zip(p, c["plan"]):
+                self.assertEqual(q["w"], r["w"])
+                for k in ("t0", "t1", "x", "y", "em"):
+                    self.assertAlmostEqual(q[k], r[k], places=2)
+        self.assertEqual(self.PM.clean_kin({"marge": "0.42"})["marge"], 0.4)
+        self.assertEqual(self.PM.clean_kin({"marge": 9})["marge"], 1.0)
+        ass = self.PM.make_ass([{"t": "Je roule la nuit", "s": 0, "e": 2}], kin={"layout": "classique", "marge": 1})
+        self.assertIn(",340,340,", ass)  # sous-titres : marge gauche / droite du style
+
     def test_animations_sur_le_texte_geant(self):
         PM = self.PM
         L = [{"t": "Je roule la nuit", "s": 0, "e": 2}]
@@ -3464,7 +3482,7 @@ class TexteGeant(unittest.TestCase):
 
     def test_reglages_inconnus_ignores(self):
         self.assertEqual(self.PM.clean_kin({"layout": "x", "ink": "rose", "accent": "<b>", "adapt": 1}),
-                         {"layout": "classique", "ink": "blanc", "accent": "aucune", "adapt": True, "bord": 1.0})
+                         {"layout": "classique", "ink": "blanc", "accent": "aucune", "adapt": True, "bord": 1.0, "marge": 0.0})
         self.assertEqual(self.PM.clean_kin(None)["layout"], "classique")
 
     def test_moments_des_mots_gardes(self):

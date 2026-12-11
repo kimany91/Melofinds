@@ -116,3 +116,20 @@ test('texte géant : les animations des paroles jouent sur chaque mot quand il a
   assert.ok(kinFxAt('choc', p, p.w0).sx > 1.15);
   assert.equal(kinFxAt('choc', p, p.w0 + 0.15).sx, 1);
 });
+
+test('texte géant : la taille réduit tout (mots en pleine largeur compris) et la marge laisse de la place sur les côtés', () => {
+  const words = ['POUR', 'ME', 'CONSOLER'];
+  const big = kinLayout([1.9, 1.0, 3.9], words, 'Anton', 'empile', 'centre', 1);
+  const small = kinLayout([1.9, 1.0, 3.9], words, 'Anton', 'empile', 'centre', 0.5);
+  assert.ok(Math.abs(small[2].em - big[2].em * 0.5) < 1, 'à 0.5, CONSOLER fait moitié moins large');
+  assert.ok(Math.abs(small[2].x + 3.9 * small[2].em / 2 - 540) < 1.5, 'et reste au milieu');
+  const m = kinLayout([1.9, 1.0, 3.9], words, 'Anton', 'empile', 'centre', 1, 1);
+  assert.ok(m.every((o, i) => o.x >= 319 && o.x + [1.9, 1.0, 3.9][i] * o.em <= 761), 'marge au maximum : 320 px de chaque côté');
+  // même plan que le PC avec marge et petite taille
+  const fm = JSON.parse(readFileSync(new URL('./fixtures/kinetic-marge.json', import.meta.url), 'utf8'));
+  for (const c of fm.cases) {
+    const p = kinPlan(fx.lines, 'Anton', meas, { layout: c.layout, pos: c.pos, scale: c.scale, marge: c.marge, kase: 'upper', ink: 'blanc', accent: 'aucune', adapt: false });
+    for (const q of p) assert.ok(q.x >= 70 + 250 * c.marge - 0.5);
+    assert.equal(p.length, c.plan.length);
+  }
+});

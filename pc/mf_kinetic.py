@@ -14,6 +14,31 @@ import struct
 W, H = 1080, 1920
 FPS = 30
 MARGIN = 70  # marge gauche / droite (px)
+
+
+def side(m):
+    """Marge sur les côtés (réglage 0..1) → px de chaque côté : 70 px, jusqu'à 320 px."""
+    try:
+        m = float(m)
+    except (TypeError, ValueError):
+        m = 0.0
+    if m != m:
+        m = 0.0
+    return MARGIN + 250 * max(0.0, min(1.0, m))
+
+
+def clamp_scale(s):
+    """Taille (0.4..1.6), bornée comme partout."""
+    try:
+        s = float(s or 1)
+    except (TypeError, ValueError):
+        s = 1.0
+    return max(0.4, min(1.6, s or 1.0))
+
+
+def _edge(scale, marge):
+    # marge effective : la marge choisie, et quand la taille est sous 1, même les mots en pleine largeur rapetissent
+    return (W - (W - 2 * side(marge)) * min(1.0, scale)) / 2
 LAYOUTS = {"classique": "Sous-titres", "empile": "Géant (plans variés)", "mot": "Mot par mot"}
 INKS = {"blanc": (255, 255, 255), "noir": (12, 12, 12)}
 ACCENTS = {"aucune": None, "rouge": (214, 20, 32), "jaune": (255, 214, 0), "vert": (60, 220, 90), "bleu": (40, 120, 255),
@@ -108,13 +133,14 @@ def accent_word(words):
     return best
 
 
-def layout(widths, words, font, layout_="empile", pos="centre", scale=1.0):
+def layout(widths, words, font, layout_="empile", pos="centre", scale=1.0, marge=0.0):
     """Largeur des mots (en « em » : largeur / taille de police) → [{x, y (ligne de base), em (taille
     de police en px)}]. Chaque mot remplit la largeur, sans dépasser une hauteur maximum ; les petits
     mots (« me », « de »…) plus petits ; le bloc reste dans l'écran."""
     cap = FONT_CAP.get(font, 0.72)
-    avail = W - 2 * MARGIN
-    scale = max(0.6, min(1.6, float(scale or 1)))
+    scale = clamp_scale(scale)
+    L = _edge(scale, marge)
+    avail = W - 2 * L
     if layout_ == "mot":
         out = []
         for w, wd in zip(words, widths):
@@ -137,7 +163,7 @@ def layout(widths, words, font, layout_="empile", pos="centre", scale=1.0):
     out, y = [], top
     for i, e in enumerate(ems):
         y += caps[i]
-        out.append({"x": float(MARGIN), "y": _r(y), "em": _r(e)})
+        out.append({"x": _r(L), "y": _r(y), "em": _r(e)})
         y += gaps[i]
     return out
 
@@ -279,15 +305,15 @@ def _row_w(widths, ix):
     return sum(widths[j] for j in ix) + SP * (len(ix) - 1)
 
 
-def _line_em(widths, ix, cap, scale):
-    return min((W - 2 * MARGIN) / max(0.05, _row_w(widths, ix)), 300 * scale / cap)
+def _line_em(widths, ix, cap, scale, L=MARGIN):
+    return min((W - 2 * L) / max(0.05, _row_w(widths, ix)), 300 * scale / cap)
 
 
-def fits_line(widths, ix, font, scale=1.0):
+def fits_line(widths, ix, font, scale=1.0, marge=0.0):
     """Ces mots tiennent-ils sur une seule ligne, assez grands ?"""
     cap = FONT_CAP.get(font, 0.72)
-    scale = max(0.6, min(1.6, float(scale or 1)))
-    return _line_em(widths, ix, cap, scale) * cap >= LINE_CAP
+    scale = clamp_scale(scale)
+    return _line_em(widths, ix, cap, scale, _edge(scale, marge)) * cap >= LINE_CAP * min(1.0, scale)
 
 
 LOW = re.compile(r"[ÇQ,;gjpqyç]")  # lettres qui descendent sous la ligne : plus d'espace en dessous
@@ -301,15 +327,16 @@ def _top(yc, h):
     return max(120.0, min(max(yc - h / 2, 300.0), H - 380.0 - h))
 
 
-def _align_x(al, w):
-    return float(MARGIN) if al == "l" else (W - MARGIN - w if al == "r" else (W - w) / 2)
+def _align_x(al, w, L=MARGIN):
+    return float(L) if al == "l" else (W - L - w if al == "r" else (W - w) / 2)
 
 
-def shot_layout(widths, words, font, shot, nth, pos="centre", scale=1.0):
+def shot_layout(widths, words, font, shot, nth, pos="centre", scale=1.0, marge=0.0):
     """Place les mots d'un plan (largeurs en em) → (genre : solo / ligne / pile, [{x, y, em}])."""
     cap = FONT_CAP.get(font, 0.72)
-    avail = W - 2 * MARGIN
-    scale = max(0.6, min(1.6, float(scale or 1)))
+    scale = clamp_scale(scale)
+    L = _edge(scale, marge)
+    avail = W - 2 * L
     yc = CENTRE.get(pos, CENTRE["centre"]) + SHIFT[nth % len(SHIFT)]
     ix = shot["ix"]
 
@@ -327,20 +354,20 @@ def shot_layout(widths, words, font, shot, nth, pos="centre", scale=1.0):
         m, kick = ix[-1], ix[:-1]
         em = min(avail / max(0.05, widths[m]), (680 if shot["t1"] - shot["t0"] >= 0.9 else 520) * scale / cap)
         mc, mw = em * cap, widths[m] * em
-        mx = _align_x("c", mw)
+        mx = _align_x("c", mw, L)
         kem = kc = 0.0
         if kick:
-            kem = min(max(70.0, 0.24 * mc) / cap, avail / max(0.05, row_w(kick)))
+            kem = min(max(70.0 * min(1.0, scale), 0.24 * mc) / cap, avail / max(0.05, row_w(kick)))
             kc = kem * cap
         kg = max(14.0, 0.12 * kc) + max(_drop(words[j], kem) for j in kick) if kick else 0.0
         top = _top(yc, kc + kg + mc)
-        kx = max(float(MARGIN), min(mx, W - MARGIN - row_w(kick) * kem))
+        kx = max(float(L), min(mx, W - L - row_w(kick) * kem))
         return "solo", row(kick, kem, kx, top + kc) + [{"x": _r(mx), "y": _r(top + kc + kg + mc), "em": _r(em)}]
     al = "clr"[nth % 3]
-    lem = _line_em(widths, ix, cap, scale)
-    if shot["line"] or (lem * cap >= LINE_CAP and (nth % 2 == 0 or len(ix) >= 4)):  # phrase rapide : sur une ligne
+    lem = _line_em(widths, ix, cap, scale, L)
+    if shot["line"] or (lem * cap >= LINE_CAP * min(1.0, scale) and (nth % 2 == 0 or len(ix) >= 4)):  # phrase rapide : sur une ligne
         h = lem * cap
-        return "ligne", row(ix, lem, _align_x(al, row_w(ix) * lem), _top(yc, h) + h)
+        return "ligne", row(ix, lem, _align_x(al, row_w(ix) * lem, L), _top(yc, h) + h)
     ems = [min(avail / max(0.05, widths[j]), 420 * scale * (0.62 if is_glue(words[j]) else 1.0) / cap) for j in ix]
     caps = [e * cap for e in ems]
     gaps = [max(14.0, 0.1 * c) + _drop(words[j], e) for c, e, j in zip(caps, ems, ix)]
@@ -351,13 +378,13 @@ def shot_layout(widths, words, font, shot, nth, pos="centre", scale=1.0):
     y, at = _top(yc, tot), []
     for i, j in enumerate(ix):
         y += caps[i]
-        at.append({"x": _r(_align_x(al, widths[j] * ems[i])), "y": _r(y), "em": _r(ems[i])})
+        at.append({"x": _r(_align_x(al, widths[j] * ems[i], L)), "y": _r(y), "em": _r(ems[i])})
         y += gaps[i]
     return "pile", at
 
 
 def plan(lines, font, measure, layout_="empile", pos="centre", scale=1.0, case="upper", ink="blanc", accent="aucune",
-         adapt=False, feats=None, dur=None):
+         adapt=False, feats=None, dur=None, marge=0.0):
     """Lignes → morceaux à dessiner [{t0, t1, w (texte), x, y, em, col, alt, dx, split, sc, alpha}]
     (un par mot et par état ; les états identiques qui se suivent sont fusionnés)."""
     H = hits(feats) if adapt and feats else []
@@ -376,11 +403,11 @@ def plan(lines, font, measure, layout_="empile", pos="centre", scale=1.0, case="
         widths = [measure(w) for w in words]
         spans = []
         if layout_ == "mot":
-            lay = layout(widths, words, font, layout_, pos, scale)
+            lay = layout(widths, words, font, layout_, pos, scale, marge)
             spans = [(j, times[j], times[j + 1] if j + 1 < len(words) else e, lay[j]) for j in range(len(words))]
         else:
-            for shot in shots(words, times, e, lambda ix: fits_line(widths, ix, font, scale)):
-                _kind, at = shot_layout(widths, words, font, shot, nth, pos, scale)
+            for shot in shots(words, times, e, lambda ix: fits_line(widths, ix, font, scale, marge)):
+                _kind, at = shot_layout(widths, words, font, shot, nth, pos, scale, marge)
                 nth += 1
                 spans += [(j, max(times[j], shot["t0"]), shot["t1"], at[i]) for i, j in enumerate(shot["ix"])]
         for j, t0, t1, at in spans:

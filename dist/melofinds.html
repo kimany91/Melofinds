@@ -1486,7 +1486,7 @@ input.w3-hue.shift { background: linear-gradient(90deg, #0ff, #00f, #f0f, #f00, 
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 11/12/2026 à 00:41</p>
+    <p class="build-stamp">Version du 11/12/2026 à 00:57</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -5114,6 +5114,12 @@ const KIN_W = 1080;
 const KIN_H = 1920;
 const KIN_FPS = 30;
 const KIN_MARGIN = 70;
+/** Marge sur les côtés (réglage 0..1) → px de chaque côté : 70 px, jusqu'à 320 px. */
+function kinSide(m) { m = Number(m); return KIN_MARGIN + 250 * (Number.isFinite(m) ? Math.max(0, Math.min(1, m)) : 0); }
+/** Taille (0.4..1.6), bornée comme partout. */
+const kinScale = (s) => Math.max(0.4, Math.min(1.6, Number(s) || 1));
+// marge effective : la marge choisie, et quand la taille est sous 1, même les mots en pleine largeur rapetissent
+const kinEdge = (scale, marge) => (KIN_W - (KIN_W - 2 * kinSide(marge)) * Math.min(1, scale)) / 2;
 const KIN_LAYOUTS = { classique: 'Sous-titres', empile: 'Géant (plans variés)', mot: 'Mot par mot' };
 const KIN_INKS = { blanc: [255, 255, 255], noir: [12, 12, 12] };
 const KIN_ACCENTS = { aucune: null, rouge: [214, 20, 32], jaune: [255, 214, 0], vert: [60, 220, 90], bleu: [40, 120, 255],
@@ -5182,10 +5188,11 @@ function kinAccentWord(words) {  // le mot en couleur secondaire : le plus long 
 }
 
 /** Largeurs des mots (en em) → [{x, y (ligne de base), em (taille de police en px)}]. */
-function kinLayout(widths, words, font, layout = 'empile', pos = 'centre', scale = 1) {
+function kinLayout(widths, words, font, layout = 'empile', pos = 'centre', scale = 1, marge = 0) {
   const cap = KIN_CAP[font] || 0.72;
-  const avail = KIN_W - 2 * KIN_MARGIN;
-  scale = Math.max(0.6, Math.min(1.6, Number(scale) || 1));
+  scale = kinScale(scale);
+  const L = kinEdge(scale, marge);
+  const avail = KIN_W - 2 * L;
   if (layout === 'mot') {
     return words.map((w, i) => {
       const wd = widths[i];
@@ -5207,7 +5214,7 @@ function kinLayout(widths, words, font, layout = 'empile', pos = 'centre', scale
   tot *= k;
   const top = pos === 'haut' ? 300 : pos === 'bas' ? KIN_H - 380 - tot : (KIN_H - tot) / 2;
   let y = top;
-  return ems.map((e, i) => { y += caps[i]; const o = { x: KIN_MARGIN, y: kr(y), em: kr(e) }; y += gaps[i]; return o; });
+  return ems.map((e, i) => { y += caps[i]; const o = { x: kr(L), y: kr(y), em: kr(e) }; y += gaps[i]; return o; });
 }
 
 /** Les vrais coups du morceau (kicks) : [[image, force, niveau]] (niveau 1 : les 40 % plus forts ;
@@ -5316,24 +5323,25 @@ function kinCalm(sh, fits) {
 }
 
 const kinRowW = (widths, ix) => ix.reduce((a, j) => a + widths[j], 0) + KIN_SP * (ix.length - 1);
-const kinLineEm = (widths, ix, cap, scale) => Math.min((KIN_W - 2 * KIN_MARGIN) / Math.max(0.05, kinRowW(widths, ix)), (300 * scale) / cap);
+const kinLineEm = (widths, ix, cap, scale, L = KIN_MARGIN) => Math.min((KIN_W - 2 * L) / Math.max(0.05, kinRowW(widths, ix)), (300 * scale) / cap);
 /** Ces mots tiennent-ils sur une seule ligne, assez grands ? */
-function kinFitsLine(widths, ix, font, scale = 1) {
+function kinFitsLine(widths, ix, font, scale = 1, marge = 0) {
   const cap = KIN_CAP[font] || 0.72;
-  scale = Math.max(0.6, Math.min(1.6, Number(scale) || 1));
-  return kinLineEm(widths, ix, cap, scale) * cap >= KIN_LINE_CAP;
+  scale = kinScale(scale);
+  return kinLineEm(widths, ix, cap, scale, kinEdge(scale, marge)) * cap >= KIN_LINE_CAP * Math.min(1, scale);
 }
 
 const KIN_LOW = /[ÇQ,;gjpqyç]/u;  // lettres qui descendent sous la ligne : plus d'espace en dessous
 const kinDrop = (w, em) => (KIN_LOW.test(w) ? 0.2 * em : 0);
 const kinTop = (yc, h) => Math.max(120, Math.min(Math.max(yc - h / 2, 300), KIN_H - 380 - h));
-const kinAlignX = (al, w) => (al === 'l' ? KIN_MARGIN : al === 'r' ? KIN_W - KIN_MARGIN - w : (KIN_W - w) / 2);
+const kinAlignX = (al, w, L = KIN_MARGIN) => (al === 'l' ? L : al === 'r' ? KIN_W - L - w : (KIN_W - w) / 2);
 
 /** Place les mots d'un plan (largeurs en em) → [{x, y, em}] et le genre de plan (solo / ligne / pile). */
-function kinShotLayout(widths, words, font, shot, nth, pos = 'centre', scale = 1) {
+function kinShotLayout(widths, words, font, shot, nth, pos = 'centre', scale = 1, marge = 0) {
   const cap = KIN_CAP[font] || 0.72;
-  const avail = KIN_W - 2 * KIN_MARGIN;
-  scale = Math.max(0.6, Math.min(1.6, Number(scale) || 1));
+  scale = kinScale(scale);
+  const L = kinEdge(scale, marge);
+  const avail = KIN_W - 2 * L;
   const yc = (KIN_CENTRE[pos] || KIN_CENTRE.centre) + KIN_SHIFT[nth % KIN_SHIFT.length];
   const ix = shot.ix;
   const row = (js, em, x0, y) => { let x = x0; return js.map((j) => { const o = { x: kr(x), y: kr(y), em: kr(em) }; x += (widths[j] + KIN_SP) * em; return o; }); };
@@ -5344,20 +5352,20 @@ function kinShotLayout(widths, words, font, shot, nth, pos = 'centre', scale = 1
     const em = Math.min(avail / Math.max(0.05, widths[m]), ((shot.t1 - shot.t0 >= 0.9 ? 680 : 520) * scale) / cap);
     const mc = em * cap;
     const mw = widths[m] * em;
-    const mx = kinAlignX('c', mw);
+    const mx = kinAlignX('c', mw, L);
     let kem = 0;
     let kc = 0;
-    if (kick.length) { kem = Math.min(Math.max(70, 0.24 * mc) / cap, avail / Math.max(0.05, rowW(kick))); kc = kem * cap; }
+    if (kick.length) { kem = Math.min(Math.max(70 * Math.min(1, scale), 0.24 * mc) / cap, avail / Math.max(0.05, rowW(kick))); kc = kem * cap; }
     const kg = kick.length ? Math.max(14, 0.12 * kc) + Math.max(0, ...kick.map((j) => kinDrop(words[j], kem))) : 0;
     const top = kinTop(yc, kc + kg + mc);
-    const kx = Math.max(KIN_MARGIN, Math.min(mx, KIN_W - KIN_MARGIN - rowW(kick) * kem));
+    const kx = Math.max(L, Math.min(mx, KIN_W - L - rowW(kick) * kem));
     return { kind: 'solo', at: [...row(kick, kem, kx, top + kc), { x: kr(mx), y: kr(top + kc + kg + mc), em: kr(em) }] };
   }
   const al = ['c', 'l', 'r'][nth % 3];
-  const lem = kinLineEm(widths, ix, cap, scale);
-  if (shot.line || (lem * cap >= KIN_LINE_CAP && (nth % 2 === 0 || ix.length >= 4))) {  // phrase rapide : sur une ligne
+  const lem = kinLineEm(widths, ix, cap, scale, L);
+  if (shot.line || (lem * cap >= KIN_LINE_CAP * Math.min(1, scale) && (nth % 2 === 0 || ix.length >= 4))) {  // phrase rapide : sur une ligne
     const h = lem * cap;
-    return { kind: 'ligne', at: row(ix, lem, kinAlignX(al, rowW(ix) * lem), kinTop(yc, h) + h) };
+    return { kind: 'ligne', at: row(ix, lem, kinAlignX(al, rowW(ix) * lem, L), kinTop(yc, h) + h) };
   }
   let ems = ix.map((j) => Math.min(avail / Math.max(0.05, widths[j]), (420 * scale * (kinGlue(words[j]) ? 0.62 : 1)) / cap));
   let caps = ems.map((e) => e * cap);
@@ -5367,11 +5375,11 @@ function kinShotLayout(widths, words, font, shot, nth, pos = 'centre', scale = 1
   ems = ems.map((e) => e * k); caps = caps.map((c) => c * k); gaps = gaps.map((g) => g * k);
   tot *= k;
   let y = kinTop(yc, tot);
-  return { kind: 'pile', at: ix.map((j, i) => { y += caps[i]; const o = { x: kr(kinAlignX(al, widths[j] * ems[i])), y: kr(y), em: kr(ems[i]) }; y += gaps[i]; return o; }) };
+  return { kind: 'pile', at: ix.map((j, i) => { y += caps[i]; const o = { x: kr(kinAlignX(al, widths[j] * ems[i], L)), y: kr(y), em: kr(ems[i]) }; y += gaps[i]; return o; }) };
 }
 
 /** Lignes → morceaux à dessiner [{t0, t1, w, x, y, em, col, alt, dx, split, sc, alpha}]. */
-function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre', scale = 1, kase = 'upper', ink = 'blanc', accent = 'aucune', adapt = false, feats = null } = {}) {
+function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre', scale = 1, marge = 0, kase = 'upper', ink = 'blanc', accent = 'aucune', adapt = false, feats = null } = {}) {
   const H = adapt && feats && feats.length ? kinHits(feats) : [];
   const out = [];
   let nth = 0;
@@ -5387,11 +5395,11 @@ function kinPlan(lines, font, measure, { layout = 'empile', pos = 'centre', scal
     const widths = words.map(measure);
     const spans = [];
     if (layout === 'mot') {
-      const lay = kinLayout(widths, words, font, layout, pos, scale);
+      const lay = kinLayout(widths, words, font, layout, pos, scale, marge);
       words.forEach((_, j) => spans.push([j, times[j], j + 1 < words.length ? times[j + 1] : e, lay[j]]));
     } else {
-      for (const shot of kinShots(words, times, e, (ix) => kinFitsLine(widths, ix, font, scale))) {
-        const lay = kinShotLayout(widths, words, font, shot, nth++, pos, scale);
+      for (const shot of kinShots(words, times, e, (ix) => kinFitsLine(widths, ix, font, scale, marge))) {
+        const lay = kinShotLayout(widths, words, font, shot, nth++, pos, scale, marge);
         shot.ix.forEach((j, i) => spans.push([j, Math.max(times[j], shot.t0), shot.t1, lay.at[i]]));
       }
     }
@@ -13818,8 +13826,10 @@ const PROMO_DURS = [10, 15, 20, 30, 45, 60];
 function promoKinClean(k) {
   k = k && typeof k === 'object' ? k : {};
   return { layout: KIN_LAYOUTS[k.layout] ? k.layout : 'classique', ink: KIN_INKS[k.ink] ? k.ink : 'blanc',
-    accent: k.accent in KIN_ACCENTS ? k.accent : 'aucune', adapt: Boolean(k.adapt), bord: promoBord(k.bord) };
+    accent: k.accent in KIN_ACCENTS ? k.accent : 'aucune', adapt: Boolean(k.adapt), bord: promoBord(k.bord), marge: promoMarge(k.marge) };
 }
+// Marge sur les côtés : 0 (le texte va presque au bord) à 1 (grosse marge), par pas de 0.05 (même valeur pour la vidéo du PC)
+function promoMarge(m) { m = Number(m); return Number.isFinite(m) ? Math.round(Math.max(0, Math.min(1, m)) * 20) / 20 : 0; }
 // Bordure du texte : 0 (aucune) à 3 fois celle du style, 1 par défaut (même valeur pour la vidéo du PC)
 function promoBord(b) { b = Number(b); return Number.isFinite(b) ? Math.round(Math.max(0, Math.min(3, b)) * 4) / 4 : 1; }
 // contour du texte géant : un peu plus marqué quand la bordure est plus épaisse
@@ -14516,10 +14526,10 @@ function promoWrap(g, text, maxW) {
 // Déformation (fxWarp) : le texte est dessiné à part, puis recollé en tranches qui glissent ou en
 // colonnes étirées (même découpage que la vidéo du PC)
 let promoWarpCv = null;
-function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink, warp, bord = 1) {
-  if (!warp) { drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord); return; }
+function drawPromoSub(g, W, H, text, style, pos, scale, fx, ink, warp, bord = 1, marge = 0) {
+  if (!warp) { drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord, marge); return; }
   const o = promoWarpCanvas(W, H);
-  const box = drawPromoSubOn(o, W, H, text, style, pos, scale, fx, ink, bord);
+  const box = drawPromoSubOn(o, W, H, text, style, pos, scale, fx, ink, bord, marge);
   if (!box) return;
   const { left, right, top, bottom, ay, sy, pad } = box;
   promoWarpBlit(g, W, H, promoWarpCv, warp, left - pad, right + pad, ay + (top - pad) * sy, ay + (bottom + pad) * sy, ay);
@@ -14571,13 +14581,13 @@ function promoWarpBlit(g, W, H, src, warp, x0, x1, y0, y1, ay) {
     }
   }
 }
-function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord = 1) {
+function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord = 1, marge = 0) {
   const fill = ink === 'noir' ? '#0c0c0c' : '#fff';
   const line = ink === 'noir' ? '#fff' : '#000';
   const st = promoStyleOf(style);
   const f = fx || { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, reveal: -1, rr: 0, ra: 0, split: 0, gx: 0, gy: 0, ga: 0, glow: 0 };
   if (f.alpha <= 0) return;
-  const size = st.px * Math.max(0.6, Math.min(1.6, Number(scale) || 1));
+  const size = st.px * kinScale(scale);
   const t = promoCase(st, kinJoinElided(text));  // « j' m'arrêterais » jamais coupé
   g.save();
   g.font = `${st.weight} ${size}px "${st.font}"`;
@@ -14585,7 +14595,7 @@ function drawPromoSubOn(g, W, H, text, style, pos, scale, fx, ink, bord = 1) {
   g.textAlign = 'left';
   g.textBaseline = 'middle';
   g.lineJoin = 'round';
-  const lines = promoWrap(g, t, W - 180);
+  const lines = promoWrap(g, t, W - 2 * (90 + 250 * promoMarge(marge)));  // marge sur les côtés choisie
   const lh = size * 1.18;
   const block = lh * lines.length;
   // point d'accroche comme la vidéo : bas du bloc (bas), haut (haut) ou milieu
@@ -14652,7 +14662,7 @@ function promoKinPlan(g, lines, style, pos, scale, kin, feats) {
   try { g.letterSpacing = '0px'; } catch { /* ancien navigateur */ }
   const memo = new Map();
   const measure = (w) => { if (!memo.has(w)) memo.set(w, g.measureText(w).width / 100); return memo.get(w); };
-  const plan = kinPlan(lines, st.font, measure, { layout: kin.layout, pos, scale, kase: st.kase === 'upper' ? 'upper' : st.kase === 'lower' ? 'lower' : '', ink: kin.ink, accent: kin.accent, adapt: kin.adapt, feats });
+  const plan = kinPlan(lines, st.font, measure, { layout: kin.layout, pos, scale, kase: st.kase === 'upper' ? 'upper' : st.kase === 'lower' ? 'lower' : '', ink: kin.ink, accent: kin.accent, adapt: kin.adapt, marge: kin.marge, feats });
   g.restore();
   return plan;
 }
@@ -14956,7 +14966,7 @@ async function renderOnPhone({ audioBlob, start, dur, lines, bgUrl, vis, style, 
     if (giant) { drawPromoKin(g, kplan, style, t, clean, warp, fx, kin.bord); return; }
     const l = clean.find((x) => t >= x.s && t < x.e);
     const li = l ? clean.indexOf(l) : -1;
-    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink, promoWarpAt(warp, clean, li, t - l.s), kin.bord);
+    if (l) drawPromoSub(g, W, H, l.t, style, pos, scale, promoFxAt(fx, clean, li, t - l.s), kin.ink, promoWarpAt(warp, clean, li, t - l.s), kin.bord, kin.marge);
   };
   const fileName = (type) => `${String(title || 'promo').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'promo'} - promo.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
   if (enc) {
@@ -16044,12 +16054,17 @@ function renderPromoStyle() {
       } }, lab)))),
     sec('Place et taille',
       h('div', { class: 'pr-row' }, seg({ haut: 'Haut', centre: 'Milieu', bas: 'Bas' }, promo.pos, (k) => { promo.pos = k; local.set('promoPos', k); })),
-      h('label', { class: 'pr-scale' }, 'Taille', h('input', { type: 'range', min: 0.7, max: 1.4, step: 0.05, value: promo.scale, oninput: (e) => {
+      h('label', { class: 'pr-scale' }, 'Taille', h('input', { type: 'range', min: 0.4, max: 1.4, step: 0.05, value: promo.scale, 'aria-label': 'Taille du texte',
+        title: 'Taille de tout le texte, mots géants compris (à gauche : plus petit)', oninput: (e) => {
         promo.scale = Number(e.target.value); local.set('promoScale', promo.scale); promo.result = null; renderPromoPreview();
       } })),
       h('label', { class: 'pr-scale' }, 'Bordure', h('input', { type: 'range', min: 0, max: 3, step: 0.25, value: promo.kin.bord, 'aria-label': 'Épaisseur de la bordure du texte',
         title: 'Épaisseur du contour des lettres (tout à gauche : pas de contour)', oninput: (e) => {
           promo.kin = promoKinClean({ ...promo.kin, bord: e.target.value }); local.set('promoKin', promo.kin); promo.result = null; renderPromoPreview();
+        } })),
+      h('label', { class: 'pr-scale' }, 'Marge', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: promo.kin.marge, 'aria-label': 'Marge sur les côtés',
+        title: 'Espace laissé à gauche et à droite du texte (à gauche : le texte va presque au bord)', oninput: (e) => {
+          promo.kin = promoKinClean({ ...promo.kin, marge: e.target.value }); local.set('promoKin', promo.kin); promo.result = null; renderPromoPreview();
         } }))));
 }
 
@@ -16119,7 +16134,7 @@ function promoSubDraw(i, t, playing) {
     const plan = promoKinPreviewPlan(g, playing);
     // à l'arrêt : la ligne entière (tous ses mots), pour voir la mise en page ; en lecture : avec la déformation
     drawPromoKin(g, plan, promo.style, playing ? t : l.e - 0.04, playing ? promo.lines.filter((x) => String(x.t || '').trim()) : null, promo.warp, playing ? promo.fx : null, promo.kin.bord);
-  } else drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null, promo.kin.ink, playing ? promoWarpAt(promo.warp, promo.lines, k, t - l.s) : null, promo.kin.bord);
+  } else drawPromoSub(g, 1080, 1920, l.t, promo.style, promo.pos, promo.scale, playing ? promoFxAt(promo.fx, promo.lines, k, t - l.s) : null, promo.kin.ink, playing ? promoWarpAt(promo.warp, promo.lines, k, t - l.s) : null, promo.kin.bord, promo.kin.marge);
   g.restore();
 }
 // plan du texte géant pour l'aperçu (recalculé quand les paroles, le style ou le son changent)

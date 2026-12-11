@@ -1324,14 +1324,19 @@ def _ass_alpha(a):
     return f"&H{max(0, min(255, int(round((1 - a) * 255)))):02X}&"
 
 
-def _text_box(text, st, size, pos, fonts=None):
+def sub_side(marge=0.0):
+    """Marge gauche / droite des paroles classiques (px) : 90, jusqu'à 340 avec la marge au maximum (comme le site)."""
+    return 90 + 250 * clean_marge(marge)
+
+
+def _text_box(text, st, size, pos, fonts=None, side=90):
     """Bloc de texte d'une ligne classique, autour de son point d'accroche (comme libass le pose) :
     (gauche, droite, haut, bas) en px, haut / bas relatifs au point d'accroche."""
     import mf_kinetic as K
     measure = K.measurer(Path(fonts or fonts_dir()) / FONT_FILES.get(st["font"], ""))
     em_px = size / st.get("em", 1.3)
     width = measure(text) * em_px + st["spacing"] * max(0, len(text) - 1)
-    avail = W - 180
+    avail = W - 2 * side
     n = max(1, int(-(-width // avail)))
     wmax = min(width, avail)
     h = n * size
@@ -1339,7 +1344,7 @@ def _text_box(text, st, size, pos, fonts=None):
     return W / 2 - wmax / 2, W / 2 + wmax / 2, top, top + h
 
 
-def _wrap_breaks(text, st, size, fonts=None):
+def _wrap_breaks(text, st, size, fonts=None, side=90):
     """Où couper la ligne (indices des espaces → retour à la ligne), comme le site (promoWrap) : au plus large
     possible, et deux lignes équilibrées. Sert quand le texte grossit à l'apparition (pop, zoom, choc…) : sans
     ça, le texte agrandi passerait sur deux lignes puis reviendrait sur une seule (saut à l'image)."""
@@ -1347,7 +1352,7 @@ def _wrap_breaks(text, st, size, fonts=None):
     measure = K.measurer(Path(fonts or fonts_dir()) / FONT_FILES.get(st["font"], ""))
     em_px = size / st.get("em", 1.3)
     width = lambda x: measure(x) * em_px + st["spacing"] * max(0, len(x) - 1)
-    avail = W - 180
+    avail = W - 2 * side
     spans, i = [], 0
     for w in text.split(" "):
         if w:
@@ -1416,7 +1421,7 @@ def _warp_pieces(w, box, px, py, sy, pad):
             for c, dx, ky, cy, a in _warp_cuts(w, left - pad, right + pad, py + (top - pad) * sy, py + (bottom + pad) * sy)]
 
 
-def _fx_events(x, st, pos, size, fx, idx, warp="aucune", fonts=None, bord=1.0):
+def _fx_events(x, st, pos, size, fx, idx, warp="aucune", fonts=None, bord=1.0, side=90):
     """Une ligne animée → événements ASS (un par état, au rythme des images : 30 / s).
     warp : déformation du texte lui-même (découpé en tranches / colonnes, voir mf_textfx.warp)."""
     import mf_textfx as T
@@ -1438,11 +1443,11 @@ def _fx_events(x, st, pos, size, fx, idx, warp="aucune", fonts=None, bord=1.0):
                 frames[-1][1] = min(total, k + T.WARP_STEP)
             else:
                 frames.append([k, min(total, k + T.WARP_STEP), s, w])
-    box = _text_box(text, st, size, pos, fonts) if warp != "aucune" else None
+    box = _text_box(text, st, size, pos, fonts, side) if warp != "aucune" else None
     pad = st["outline"] * 2 * bord + st["shadow"] + 6
     fixed = any(f[2]["sx"] > 1 or f[2]["sy"] > 1 for f in frames)  # le texte grossit : coupures fixées d'avance
     if fixed:
-        for j in _wrap_breaks(text, st, size, fonts):
+        for j in _wrap_breaks(text, st, size, fonts, side):
             letters[j] = r"\N"
     out = []
     for k0, k1, s, w in frames:
@@ -1496,8 +1501,19 @@ def clean_kin(kin):
     out = {"layout": kin.get("layout") if kin.get("layout") in K.LAYOUTS else "classique",
            "ink": kin.get("ink") if kin.get("ink") in K.INKS else "blanc",
            "accent": kin.get("accent") if kin.get("accent") in K.ACCENTS else "aucune",
-           "adapt": bool(kin.get("adapt")), "bord": clean_bord(kin.get("bord"))}
+           "adapt": bool(kin.get("adapt")), "bord": clean_bord(kin.get("bord")), "marge": clean_marge(kin.get("marge"))}
     return out
+
+
+def clean_marge(m):
+    """Marge sur les côtés : 0 (le texte va presque au bord) à 1 (grosse marge), par pas de 0.05 (comme le site)."""
+    try:
+        m = float(m)
+    except (TypeError, ValueError):
+        return 0.0
+    if m != m:  # NaN
+        return 0.0
+    return round(max(0.0, min(1.0, m)) * 20) / 20
 
 
 def clean_bord(b):
@@ -1544,7 +1560,7 @@ def _kin_events(lines, st, pos, scale, kin, feats, fonts, warp="aucune", fx="auc
     measure = K.measurer(Path(fonts or fonts_dir()) / FONT_FILES.get(font, ""))
     em_r, desc, cap = FONT_EM.get(font, 1.3), K.FONT_DESC.get(font, 0.3), K.FONT_CAP.get(font, 0.72)
     out = []
-    plan_ = K.plan(lines, font, measure, kin["layout"], pos, scale, st["case"], kin["ink"], kin["accent"], kin["adapt"], feats)
+    plan_ = K.plan(lines, font, measure, kin["layout"], pos, scale, st["case"], kin["ink"], kin["accent"], kin["adapt"], feats, marge=kin["marge"])
     segs = _kin_warp_segments(plan_, lines, warp, font)
     for p in plan_:
         if p["alpha"] <= 0:
@@ -1620,25 +1636,26 @@ def make_ass(lines, style="impact", pos="centre", scale=1.0, fx="pop", kin=None,
     fx = fx if fx in T.FX else "pop"
     warp = warp if warp in T.WARPS else "aucune"
     align, margin = POSITIONS.get(pos) or POSITIONS["centre"]
-    size = int(st["size"] * max(0.6, min(1.6, float(scale or 1))))
+    import mf_kinetic as K
+    size = int(st["size"] * K.clamp_scale(scale))
+    side = int(round(sub_side(kin["marge"])))
     head = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0", "ScaledBorderAndShadow: yes", "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, "
             "StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
             f"Style: Promo,{st['sys']},{size},{'&H000C0C0C' if kin['ink'] == 'noir' else '&H00FFFFFF'},&H00FFFFFF,"
             f"{'&H00FFFFFF' if kin['ink'] == 'noir' else '&H00000000'},&H78000000,0,0,0,0,100,100,{st['spacing']},0,1,"
-            f"{st['outline'] * kin['bord']:g},{st['shadow']},{align},90,90,{margin},1", "",
+            f"{st['outline'] * kin['bord']:g},{st['shadow']},{align},{side},{side},{margin},1", "",
             "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
     ev = []
     if kin["layout"] != "classique":
         return "\n".join(head + _kin_events(lines, st, pos, scale, kin, feats, fonts, warp, fx)) + "\n"
-    import mf_kinetic as K
     lines = [dict(x, t=K.join_elided(x["t"])) for x in lines]  # « j' m'arrêterais » jamais coupé
     for i, x in enumerate(lines):
         if fx == "aucune" and warp == "aucune":
             ev.append(f"Dialogue: 2,{_ass_time(x['s'])},{_ass_time(x['e'])},Promo,,0,0,0,,{_ass_text(x['t'], st['case'])}")
         else:
-            ev += _fx_events(x, st, pos, size, fx, i, warp, fonts, kin["bord"])
+            ev += _fx_events(x, st, pos, size, fx, i, warp, fonts, kin["bord"], side)
     return "\n".join(head + ev) + "\n"
 
 
@@ -1863,7 +1880,7 @@ def clean_preset(d):
            "warp": d.get("warp") if d.get("warp") in TFX.WARPS else "aucune",
            "kin": clean_kin(d.get("kin")),
            "pos": d.get("pos") if d.get("pos") in POSITIONS else "centre",
-           "scale": _num(d.get("scale"), 0.5, 2.0, 1.0),
+           "scale": _num(d.get("scale"), 0.4, 2.0, 1.0),
            "mode": d.get("mode") if d.get("mode") in MODES else "court",
            "quality": d.get("quality") if d.get("quality") in MODELS else QUALITY,
            "tags": str(d.get("tags") or "")[:500],

@@ -256,7 +256,7 @@ def build(ctx):
             sty = PM.STYLES.get(st["style"], PM.STYLES["impact"])
             measure = K.measurer(PM.fonts_dir() / PM.FONT_FILES.get(sty["font"], ""))
             plan = K.plan(lines, sty["font"], measure, kin["layout"], st["pos"], st["scale"], sty["case"], kin["ink"], kin["accent"],
-                          kin["adapt"], feats)
+                          kin["adapt"], feats, marge=kin.get("marge", 0.0))
             st["kplan"] = (key, plan)
         return st["kplan"][1]
 
@@ -317,7 +317,7 @@ def build(ctx):
         else:
             x, y, anchor = PREVIEW_W / 2, PREVIEW_H / 2, "center"
         x, y = x + fx.get("dx", 0) * k, y + fx.get("dy", 0) * k
-        width = PREVIEW_W - 2 * 90 * k
+        width = PREVIEW_W - 2 * PM.sub_side(st["kin"].get("marge", 0.0)) * k
         kw = dict(text=text, font=f, width=width, justify="center", anchor=anchor, tags="sub")
         noir = st["kin"]["ink"] == "noir"
         edge = "#ffffff" if noir else "#000000"
@@ -1406,12 +1406,21 @@ def build(ctx):
         r2 = tk.Frame(s_sty, bg=PANEL)
         r2.pack(fill="x", pady=(8, 0))
         label(r2, "Taille", 9, MUTED).pack(side="left")
-        sc = tk.Scale(r2, from_=0.7, to=1.4, resolution=0.05, orient="horizontal", showvalue=False, bg=PANEL, troughcolor=PANEL3,
+        sc = tk.Scale(r2, from_=0.4, to=1.4, resolution=0.05, orient="horizontal", showvalue=False, bg=PANEL, troughcolor=PANEL3,
                       highlightthickness=0, bd=0, sliderrelief="flat", activebackground=ACCENT)
         sc.set(st["scale"])
         sc.pack(side="left", fill="x", expand=True, padx=8)
         sc.configure(command=lambda v: (st.update(scale=float(v), result=None), draw_sub()))
         sc.bind("<ButtonRelease-1>", lambda e: save_cfg(promo_scale=st["scale"]))
+        r3 = tk.Frame(s_sty, bg=PANEL)
+        r3.pack(fill="x", pady=(6, 0))
+        label(r3, "Marge", 9, MUTED).pack(side="left")
+        sm = tk.Scale(r3, from_=0, to=1, resolution=0.05, orient="horizontal", showvalue=False, bg=PANEL, troughcolor=PANEL3,
+                      highlightthickness=0, bd=0, sliderrelief="flat", activebackground=ACCENT)
+        sm.set(st["kin"].get("marge", 0.0))
+        sm.pack(side="left", fill="x", expand=True, padx=8)  # espace laissé à gauche et à droite du texte
+        sm.configure(command=lambda v: (st.update(kin=PM.clean_kin({**st["kin"], "marge": float(v)}), result=None, kplan=None), draw_sub()))
+        sm.bind("<ButtonRelease-1>", lambda e: save_cfg(promo_kin=st["kin"]))
 
     # ---------- 5. la vidéo
     def make_video():
