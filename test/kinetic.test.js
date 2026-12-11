@@ -125,6 +125,15 @@ test('texte géant : la taille réduit tout (mots en pleine largeur compris) et 
   assert.ok(Math.abs(small[2].x + 3.9 * small[2].em / 2 - 540) < 1.5, 'et reste au milieu');
   const m = kinLayout([1.9, 1.0, 3.9], words, 'Anton', 'empile', 'centre', 1, 1);
   assert.ok(m.every((o, i) => o.x >= 319 && o.x + [1.9, 1.0, 3.9][i] * o.em <= 761), 'marge au maximum : 320 px de chaque côté');
+  // réduction uniforme : chaque mot du plan rapetisse du même facteur (aucun ne reste grand pendant que d'autres fondent)
+  for (const layout of ['empile', 'mot']) {
+    const opt = { layout, pos: 'centre', kase: 'upper', ink: 'blanc', accent: 'aucune', adapt: false };
+    const a = kinPlan(fx.lines, 'Anton', meas, { ...opt, scale: 1 });
+    const b = kinPlan(fx.lines, 'Anton', meas, { ...opt, scale: 0.6, marge: 0.3 });
+    assert.equal(a.length, b.length);
+    const z = 0.6 * (1080 - 2 * (70 + 75)) / 940;
+    a.forEach((q, i) => assert.ok(Math.abs(b[i].em - q.em * z) < 0.05, `${layout} ${q.w} : ${b[i].em} au lieu de ${q.em * z}`));
+  }
   // même plan que le PC avec marge et petite taille
   const fm = JSON.parse(readFileSync(new URL('./fixtures/kinetic-marge.json', import.meta.url), 'utf8'));
   for (const c of fm.cases) {
