@@ -226,3 +226,35 @@ test('scène regard : des yeux ouverts dès le début, tous fermés à la fin', 
   assert.ok(open(14) > open(1));
   assert.equal(open(19.99), 0);
 });
+
+test('scène regard : il avance malgré les chaînes, elles s’allument et l’arrachent en arrière, la caméra le cadre', async () => {
+  const { w3dRegardAt, w3dRegardPull, w3dRegardTaut, w3dEyePos, W3D_REG_ATT } = await import('../src/core/special3d.js');
+  for (const dur of [6, 20, 60]) {
+    const pl = w3dSpecialPlan('regard', dur, 7, 3);
+    assert.ok(pl.pulls.length >= Math.floor(dur / 4), `à-coups : ${pl.pulls.length}`);
+    assert.ok(w3dRegardAt(pl, dur).z > 0.25 * dur, 'il avance');
+    for (let i = 1; i < pl.pulls.length; i++) assert.notEqual(pl.pulls[i].chain, pl.pulls[i - 1].chain, 'jamais deux fois la même chaîne');
+    for (const p of pl.pulls) {
+      // il est arraché en arrière, puis il repart
+      assert.ok(w3dRegardAt(pl, p.t + 0.2).z < w3dRegardAt(pl, p.t).z, 'tiré en arrière');
+      assert.ok(w3dRegardAt(pl, p.t + 2.5).z > w3dRegardAt(pl, p.t).z, 'il repart');
+      // la chaîne s'allume avant de tirer, elle est tendue au moment de l'à-coup
+      assert.ok(w3dRegardPull(pl, p, p.t - 0.1).glow > 0.3);
+      assert.ok(w3dRegardTaut(pl, p.chain, p.t + 0.15) > 0.6);
+      assert.ok(w3dRegardPull(pl, p, p.t + 1.0).haul > 0.4, 'il la reprend de son côté');
+    }
+    // les yeux le suivent : la voûte avance avec lui
+    const e = pl.eyes[0];
+    assert.ok(w3dEyePos(pl, e, dur)[2] > w3dEyePos(pl, e, 0)[2]);
+  }
+  // les gros plans : la partie tirée est dans le cadre (vertical, étroit)
+  const pl = w3dSpecialPlan('regard', 20, 297087, 4111);
+  let seen = 0;
+  for (const p of pl.pulls.slice(0, 4)) {
+    const c = w3dSpecialCam(pl, p.t - 0.2), w = w3dRegardAt(pl, p.t - 0.2), a = W3D_REG_ATT[p.at];
+    const v = [c.lx - c.x, c.ly - c.y, c.lz - c.z], u = [a[0] - c.x, a[1] - c.y, a[2] + w.z - c.z];
+    const cos = (v[0] * u[0] + v[1] * u[1] + v[2] * u[2]) / (Math.hypot(...v) * Math.hypot(...u));
+    if (dist(pos(c), [a[0], a[1], a[2] + w.z]) < 2.2 && cos > Math.cos(0.15)) seen++;
+  }
+  assert.ok(seen >= 2, `gros plans cadrés : ${seen}`);
+});

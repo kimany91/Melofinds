@@ -484,83 +484,201 @@ export function w3dSkelGround(pl, x, z) {
   return (spVN3(x * 0.08, 0, z * 0.08, 4) - 0.5) * 3.2 * far + far * Math.max(0, d - 25) * 0.08;
 }
 
-// ---------- 6. Les yeux : quelqu'un d'impossible à reconnaître, assis en tailleur, la tête dans les jambes,
-// retenu par des chaînes (au sol et vers le plafond noir) ; des dizaines d'yeux qui brillent dans le noir le
-// regardent, s'ouvrent un à un, clignent, se rapprochent. La caméra tourne autour de lui en plans de cinéma.
-export const W3D_EYES = { r0: 7.4, r1: 16, n: 76 };
+// ---------- 6. Les yeux : quelqu'un d'impossible à reconnaître avance dans le noir malgré les chaînes qui le
+// retiennent (scellées loin derrière lui, au sol et dans le noir au-dessus). Parfois une chaîne s'illumine de la
+// couleur des yeux et tire d'un coup sur une partie de son corps : il est arraché en arrière, il reprend la chaîne,
+// tire de son côté et repart. Des dizaines d'yeux qui brillent dans le noir s'ouvrent et le suivent.
+export const W3D_EYES = { r0: 5.6, r1: 14, drift: 0.4 };
 const spCapsD = (p, a, b) => {  // distance d'un point à un segment
   const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], L2 = bx * bx + by * by + bz * bz || 1e-9;
   const t = spClamp(((p[0] - a[0]) * bx + (p[1] - a[1]) * by + (p[2] - a[2]) * bz) / L2, 0, 1);
   return [spLen(p[0] - a[0] - bx * t, p[1] - a[1] - by * t, p[2] - a[2] - bz * t), t];
 };
-function spRegard(dur, seed, camSeed, opt) {
+// les points d'attache sur lui quand il marche (repère du marcheur : +z devant, +x sa gauche)
+export const W3D_REG_ATT = {
+  piedG: [0.1, 0.14, 0], piedD: [-0.1, 0.14, 0], taille: [0, 1.02, -0.13], mainG: [0.25, 0.98, 0.06], mainD: [-0.25, 0.98, 0.06],
+  cou: [0, 1.57, 0.09], epauleG: [0.19, 1.5, 0.08], epauleD: [-0.19, 1.5, 0.08], dos: [0, 1.44, -0.02],
+};
+// les chaînes : où elles sont scellées (derrière lui, au sol ou très haut dans le noir)
+const W3D_REG_CH = [
+  { at: 'piedG', x: [0.5, 1.8], y: [0.05, 0.05], z: [15, 21] },
+  { at: 'piedD', x: [-1.8, -0.5], y: [0.05, 0.05], z: [15, 21] },
+  { at: 'taille', x: [-0.6, 0.6], y: [0.05, 0.05], z: [19, 24] },
+  { at: 'mainG', x: [3.2, 4.4], y: [0.05, 0.05], z: [13, 18] },
+  { at: 'mainD', x: [-4.4, -3.2], y: [0.05, 0.05], z: [13, 18] },
+  { at: 'cou', x: [-0.8, 0.8], y: [10, 13], z: [17, 22] },
+  { at: 'epauleG', x: [3.5, 4.8], y: [8, 11], z: [12, 16] },
+  { at: 'epauleD', x: [-4.8, -3.5], y: [8, 11], z: [12, 16] },
+  { at: 'dos', x: [-0.5, 0.5], y: [12, 15], z: [24, 28] },
+];
+export const W3D_REG_PULL = { pre: 0.35, yank: 0.2, hold: 0.55, haul: 0.75, fade: 1.7 };
+function spRegard(dur, seed, camSeed) {
   const rnd = w3dRng(seed * 17 + 3), rc = w3dRng(camSeed * 11 + 5);
   const mir = camSeed % 2 === 0 ? -1 : 1;
-  const a0 = rc() * Math.PI * 2;
-  const b = opt.b || {};
-  const M = [0, 0.5, 0];
-  // la caméra d'abord : les chaînes du haut se placent ensuite là où elle ne passe pas
-  const keys = [];
-  const at = (u, da, r, y, l, fov, k = 1, roll = 0) => { const a = a0 + mir * da; keys.push({ t: u * dur, p: [Math.sin(a) * r, y, Math.cos(a) * r], l, fov, k, roll: roll * mir }); };
-  // les plans proches tombent entre deux chaînes du sol (elles sont tous les 45°)
-  const short = dur < 12, q = Math.PI / 4;
-  at(-Math.min(0.05, 1 / dur), -q, 3.1, 1.0, [0, 0.42, 0], 40);  // le début ne s'étire pas sur un long extrait
-  at(Math.min(0.1, 3 / dur), 0, 2.5, 1.1, [0, 0.42, 0], 38, 0.8, 0.04);
-  at(0.22, q, 2.0, 2.9, [0, 0.35, 0], 46, 0.8);
-  at(0.34, 2 * q, 5.2, 1.6, [0, 1.1, 0], 54, 1, -0.03);
-  at(0.46, 3 * q, 3.0, 0.95, [0, 1.25, 0], 44, 0.8);
-  at(0.57, 4 * q, 1.8, 1.0, [0, 0.45, 0], 34, 0.6, 0.05);
-  at(0.68, 5 * q, 4.3, 2.0, [0, 1.0, 0], 50);
-  at(0.8, 5.6 * q, 1.2, 5.2, [0, 0.2, 0], 50, 0.8);
-  at(0.91, 6.5 * q, short ? 4.6 : 5.4, 2.4, [0, 1.3, 0], 56);
-  at(1.04, 7.4 * q, 6.0, 3.0, [0, 1.4, 0], 58);
-  const K = spKeys(keys), path = [];
-  for (let i = 0; i <= 160; i++) path.push(spHerm(K, (i / 160) * dur).slice(0, 3));
-  const clear = (A, B) => Math.min(...path.map((p) => spCapsD(p, A, B)[0]));
-  // chaînes : 8 au sol (anneaux scellés tout autour), 6 qui partent en biais vers le noir (une toile autour de lui)
-  const AT = ['mainG', 'mainD', 'piedG', 'piedD', 'taille', 'taille', 'mainG', 'mainD'];
-  const chains = [];
-  for (let i = 0; i < 8; i++) {
-    const a = a0 + ((i + 0.5) / 8) * Math.PI * 2 + (rnd() - 0.5) * 0.25, r = 5.9 + rnd() * 0.9;
-    chains.push({ at: AT[i], B: b[AT[i]] || [0, 0.45, 0], A: [Math.sin(a) * r, 0.05, Math.cos(a) * r], a, up: false, sag: 0.2 + rnd() * 0.15 });
+  // les chaînes (z vers l'arrière : la scène commence à z = 0, il marche vers +z)
+  const chains = W3D_REG_CH.map((c, i) => {
+    const r = (a) => a[0] + (a[1] - a[0]) * rnd();
+    return { i, at: c.at, A: [r(c.x), r(c.y), -r(c.z)], up: c.y[0] > 1, sag: 0.6 + rnd() * 0.5 };
+  });
+  // les à-coups : une chaîne s'allume et tire ; jamais deux fois de suite la même
+  const pulls = [];
+  const order = [3, 0, 5, 4, 2, 6, 1, 7, 8];
+  const rot = Math.floor(rnd() * order.length);
+  let tp = Math.min(1.7, 0.2 * dur) + rnd() * 0.3, k = 0;
+  while (tp < dur - 1.4) {
+    const ci = order[(k + rot) % order.length];
+    pulls.push({ t: tp, chain: ci, at: chains[ci].at, k: 0.75 + rnd() * 0.25 });
+    tp += 2.4 + rnd() * 1.1; k++;
   }
-  const UP = ['cou', 'epauleG', 'dos', 'epauleD', 'cou', 'dos'];
-  for (let i = 0; i < 6; i++) {
-    const Bp = b[UP[i]] || [0, 0.75, 0];
-    let best = null;
-    for (let k = 0; k < 48; k++) {
-      const a = a0 + ((i + 0.25) / 6) * Math.PI * 2 + (rnd() - 0.5) * (k < 24 ? 0.5 : 1.0), r = 7.4 + rnd() * 2.4, A = [Math.sin(a) * r, 8.5 + rnd() * 6.5, Math.cos(a) * r];
-      const c = clear(A, Bp);
-      if (!best || c > best.c) best = { A, a, c };
-      if (c > 1.25) break;
+  // la marche : lente, il recule d'un coup à chaque à-coup puis repart
+  const P = W3D_REG_PULL, v0 = 0.8, pre = 2.5, dt = 1 / 60, n = Math.ceil((dur + pre + 3) / dt) + 1;
+  const Zs = new Float64Array(n), Ph = new Float64Array(n), Zc = new Float64Array(n);
+  let z = 0, ph = 0;
+  for (let i = 0; i < n; i++) {
+    Zs[i] = z; Ph[i] = ph;
+    const t = i * dt - pre;
+    let m = 1, back = 0;
+    for (const p of pulls) {
+      const u = t - p.t;
+      if (u < -0.1 || u > P.fade + 0.5) continue;
+      const big = /pied|taille|cou|dos/.test(p.at) ? 1 : 0.6;
+      if (u >= 0 && u < P.yank) back += ((0.55 * big * p.k) / P.yank) * 1.5 * Math.sin((u / P.yank) * Math.PI) ** 2 * 1.33;
+      m = Math.min(m, 1 - 0.95 * Math.exp(-(((u - 0.55) / 0.55) ** 2)));
     }
-    chains.push({ at: UP[i], B: Bp, A: best.A, a: best.a, up: true, sag: 0.25 + rnd() * 0.2 });
+    const v = v0 * m;
+    z += (v - back) * dt;
+    ph += v * dt;
   }
-  // les yeux : une voûte tout autour, jamais sur une chaîne, jamais l'un dans l'autre
+  // la caméra suit une marche lissée (pas les à-coups)
+  const w = Math.round(0.3 / dt);
+  for (let i = 0; i < n; i++) {
+    let s = 0, c = 0;
+    for (let j = Math.max(0, i - w); j <= Math.min(n - 1, i + w); j++) { s += Zs[j]; c++; }
+    Zc[i] = s / c;
+  }
+  const pl = { name: 'regard', dur, seed, mir, chains, pulls, Zs, Ph, Zc, dt, pre, hand: 0.022 };
+  // ---- la caméra (repère du marcheur lissé : +z devant lui)
+  const shots = {
+    face: [[0.45, 0.42, 3.1], [0, 1.4, 0], 34, 0.02],       // contre-plongée de face, il vient vers nous
+    serre: [[0.25, 1.35, 1.55], [0, 1.5, 0], 28, -0.01],     // la capuche, au plus près
+    cote: [[2.5, 1.05, 0.7], [0, 1.0, 0.3], 40, 0.03],       // travelling latéral
+    pieds: [[1.5, 0.34, 1.0], [0, 0.3, 0], 38, -0.04],   // au ras du sol, les pas lourds
+    revers: [[0.45, 1.2, 2.7], [0, 0.9, -6], 42, 0.02],      // devant lui, on regarde en arrière : les chaînes qui partent dans le noir
+    grue: [[1.0, 6.5, 2.6], [0, 0.5, -1.2], 50, 0],          // très haut : les chaînes en éventail derrière lui, les yeux tout autour
+    large: [[4.6, 2.4, 4.2], [0, 1.1, -0.5], 50, -0.03],
+    bas: [[1.8, 0.5, 2.0], [0, 1.3, 0], 30, 0.04],           // contre-plongée de trois quarts
+  };
+  const keys = [];
+  const put = (t, p, l, fov, roll = 0, kk = 1, sx = mir) => keys.push({ t, p: [p[0] * sx, p[1], p[2]], l: [l[0] * sx, l[1], l[2]], fov, roll: roll * sx, k: kk });
+  const shot = (t, name, kk = 1) => { const s = shots[name]; put(t, s[0], s[1], s[2], s[3], kk); };
+  const close = (t, at, back) => {  // gros plan sur la partie tirée (du côté de la chaîne)
+    const a = W3D_REG_ATT[at], sd = a[0] > 0.05 ? 1 : a[0] < -0.05 ? -1 : mir, lo = a[1] < 0.5;
+    const p = [a[0] + sd * (lo ? 1.35 : 1.25) * (back ? 1.1 : 1), Math.max(0.36, a[1] + (lo ? 0.22 : 0.15)), a[2] + (back ? 0.35 : 1.05)];
+    const l = [a[0] * 0.6, a[1] + (lo ? 0.12 : -0.08), a[2] - 0.04];  // le cadre est étroit (vertical) : on vise la partie tirée
+    put(t, p, l, back ? 46 : 40, sd * mir * (back ? -0.04 : 0.03), 0.6, 1);
+  };
+  const flow = ['cote', 'revers', 'face', 'grue', 'pieds', 'bas', 'serre', 'large'];
+  let fi = Math.floor(rc() * 3);
+  put(-Math.min(0.06, 1.2 / dur) * dur, [1.3, 0.4, 3.4], [0, 1.4, 0], 36, 0.03);  // il vient vers nous : on glisse devant lui
+  put(Math.min(0.12 * dur, 1.1), [0.15, 0.6, 2.5], [0, 1.45, 0], 32, 0.01, 0.8);
+  let last = Math.min(0.12 * dur, 1.1);
+  const endT = 0.84 * dur;
+  const free = (t0, t1) => {  // plans « de respiration » entre deux à-coups
+    const gap = t1 - t0, m = gap > 3.6 ? 2 : gap > 1.5 ? 1 : 0;
+    for (let j = 1; j <= m; j++) shot(t0 + (gap * j) / (m + 1), flow[fi++ % flow.length]);
+  };
+  pulls.forEach((p, i) => {
+    if (p.t > endT - 0.6) return;
+    const cl = i % 3 !== 2;  // deux à-coups sur trois en gros plan, le troisième en plan large
+    const t0 = p.t - 0.2, t1 = p.t + 0.85;
+    if (t0 - last < 0.6) return;
+    free(last, t0);
+    if (cl) { close(t0, p.at, false); close(t1, p.at, true); } else { shot(t0, 'large', 0.8); shot(t1, 'cote', 0.8); }
+    last = t1;
+  });
+  free(last, endT);
+  // la fin : les yeux se tournent vers nous, on recule devant lui et on s'élève
+  put(endT, [0.8, 1.5, 3.6], [0, 1.45, 0], 40, 0.0, 0.8);
+  put(0.93 * dur, [1.2, 2.4, 6.0], [0, 1.4, 0], 46, -0.02);
+  put(1.05 * dur, [1.8, 4.2, 10.5], [0, 1.2, 0], 52, 0);
+  keys.sort((a, b) => a.t - b.t);
+  for (let i = 1; i < keys.length; i++) if (keys[i].t - keys[i - 1].t < 0.45) keys.splice(i--, 1);
+  pl.keys = spKeys(keys);
+  // ---- les yeux : une voûte de part et d'autre de son chemin, qui glisse avec lui
+  const zEnd = w3dRegardAt(pl, dur).z, zf = (1 - W3D_EYES.drift) * zEnd;
+  const zMin = -10, zMax = zf + 16, nE = Math.round(spClamp((zMax - zMin) * 2.6, 70, 150));
   const eyes = [];
-  for (let tries = 0; eyes.length < W3D_EYES.n && tries < 4000; tries++) {
-    const a = rnd() * Math.PI * 2, r = W3D_EYES.r0 + (W3D_EYES.r1 - W3D_EYES.r0) * Math.sqrt(rnd());
-    const y = 0.45 + rnd() ** 1.9 * 8.5, s = 0.26 + (r - W3D_EYES.r0) * 0.05 + rnd() * 0.3;
-    const p = [Math.sin(a) * r, y, Math.cos(a) * r];
-    if (chains.some((c) => spCapsD(p, c.A, c.B)[0] < s * 1.6 + 0.4)) continue;
+  const chainSegs = (t) => chains.map((c) => { const wz = w3dRegardAt(pl, t).z, a = W3D_REG_ATT[c.at]; return [c.A, [a[0], a[1], a[2] + wz]]; });
+  const segs = [0, 0.5 * dur, dur].map((t) => [t, chainSegs(t)]);
+  for (let tries = 0; eyes.length < nE && tries < 6000; tries++) {
+    const sd = rnd() < 0.5 ? -1 : 1, r = W3D_EYES.r0 + (W3D_EYES.r1 - W3D_EYES.r0) * Math.sqrt(rnd());
+    const up = rnd() ** 1.7, ang = up * 1.0;  // de côté, jusqu'au-dessus de lui
+    const x = sd * Math.cos(ang) * r, y = 0.45 + Math.sin(ang) * r * 0.72, s = 0.24 + (r - W3D_EYES.r0) * 0.045 + rnd() * 0.28;
+    const p = [x, y, zMin + (zMax - zMin) * rnd()];
     if (eyes.some((e) => spLen(e.p[0] - p[0], e.p[1] - p[1], e.p[2] - p[2]) < (e.s + s) * 1.5)) continue;
-    eyes.push({ p, s, open: eyes.length < 7 ? eyes.length * 0.12 - 0.3 : (0.03 + 0.2 * rnd() ** 1.3) * dur, close: (0.9 + 0.08 * rnd()) * dur, ph: rnd() * 100, every: 2.2 + rnd() * 4.5, look: rnd() });
+    const at = (t) => [p[0], p[1], p[2] + W3D_EYES.drift * w3dRegardAt(pl, t).zc];
+    if (segs.some(([t, ss]) => ss.some(([a, b]) => spCapsD(at(t), a, b)[0] < s * 1.6 + 0.5))) continue;
+    eyes.push({ p, s, ph: rnd() * 100, every: 2.2 + rnd() * 4.5, look: rnd(), stg: (0.03 + 0.2 * rnd() ** 1.3) * dur, reach: 9 + rnd() * 6, close: (0.92 + 0.06 * rnd()) * dur });
   }
+  // chacun s'ouvre quand il arrive près de lui (les plus proches du départ d'abord)
+  eyes.sort((a, b) => Math.abs(a.p[2] - 1.5) - Math.abs(b.p[2] - 1.5));
+  eyes.forEach((e, i) => {
+    let tA = null;
+    for (let t = -1; t <= dur; t += 0.1) if (e.p[2] - (1 - W3D_EYES.drift) * w3dRegardAt(pl, t).zc < e.reach) { tA = t; break; }
+    if (i < 8) e.open = i * 0.12 - 0.3;
+    else if (tA === null) e.open = 0.55 * dur + e.stg;  // loin devant : ils s'ouvrent tard, dans le noir
+    else if (tA <= -1) e.open = e.stg;
+    else e.open = tA + (e.ph % 1) * 0.8;
+  });
   eyes.sort((x, y) => x.open - y.open);
-  const tl = { blink: 0.5 * dur, near: 0.56 * dur, end: dur };
-  return { name: 'regard', dur, seed, mir, a0, chains, eyes, tl, keys: K, hand: 0.02,
-    obst: chains.map((c) => ({ a: c.A, b: c.B, r: 0.6 })), balls: [{ c: M, r: 1.05 }] };
+  pl.eyes = eyes;
+  pl.tl = { blink: 0.5 * dur, near: 0.56 * dur, look: 0.74 * dur, end: dur };
+  return pl;
 }
-// les yeux à l'instant t : ouverture (0..1) et facteur de distance (ils se rapprochent)
+// où il est à l'instant t : z (avec les à-coups), zc (lissé, pour la caméra), ph (distance des pas), v (vitesse)
+export function w3dRegardAt(pl, t) {
+  const f = spClamp((t + pl.pre) / pl.dt, 0, pl.Zs.length - 1);
+  const i = Math.floor(f), u = f - i, b = Math.min(pl.Zs.length - 1, i + 1);
+  return { z: spLerp(pl.Zs[i], pl.Zs[b], u), zc: spLerp(pl.Zc[i], pl.Zc[b], u), ph: spLerp(pl.Ph[i], pl.Ph[b], u), v: (pl.Zs[b] - pl.Zs[i]) / pl.dt };
+}
+// un à-coup à l'instant t : lueur (0..1, l'onde part du bout de la chaîne et arrive sur lui), arraché (0..1), il reprend (0..1)
+export function w3dRegardPull(pl, p, t) {
+  const P = W3D_REG_PULL, u = t - p.t;
+  const sm = (x) => { x = spClamp(x, 0, 1); return x * x * (3 - 2 * x); };
+  const wave = spClamp((u + P.pre) / P.pre, 0, 1);
+  const glow = u < -P.pre ? 0 : u < 0.25 ? wave : Math.max(0, 1 - (u - 0.25) / (P.fade - 0.25)) ** 1.4;
+  const yank = u < 0 ? 0 : u < P.yank ? 1 - (1 - u / P.yank) ** 3 : 1 - sm((u - P.hold) / P.haul);
+  const haul = u < P.hold - 0.1 ? 0 : Math.sin(Math.PI * spClamp((u - P.hold + 0.1) / (P.haul + 0.5), 0, 1));
+  return { glow, wave, yank: yank * p.k, haul: haul * p.k, u };
+}
+// la tension d'une chaîne (0 : elle pend un peu, 1 : tendue d'un coup)
+export function w3dRegardTaut(pl, ci, t) {
+  let k = 0.25;
+  for (const p of pl.pulls) if (p.chain === ci) { const r = w3dRegardPull(pl, p, t); k = Math.max(k, r.glow * 0.8, r.yank, r.haul); }
+  return k;
+}
+// position d'un œil (la voûte glisse avec lui, et se resserre à la fin)
+export function w3dEyePos(pl, e, t) {
+  const n = w3dEyeNear(pl, t);
+  return [e.p[0] * n, e.p[1] * (0.85 + 0.15 * n), e.p[2] + W3D_EYES.drift * w3dRegardAt(pl, t).zc];
+}
+// les yeux à l'instant t : ouverture (0..1)
 export function w3dEyeOpen(pl, e, t) {
   const op = spClamp((t - e.open) / 0.35, 0, 1) * (1 - spClamp((t - e.close) / 0.3, 0, 1));
   if (op <= 0) return 0;
   const bl = (u) => { const d = Math.abs(u); return d < 0.13 ? 1 - Math.cos((d / 0.13) * Math.PI * 0.5) : 1; };
-  const own = bl(((t + e.ph) % e.every) - e.every / 2) ;
+  const own = bl(((t + e.ph) % e.every) - e.every / 2);
   const all = Math.abs(t - pl.tl.blink) < 0.3 ? 1 - Math.sin(spClamp((t - pl.tl.blink + 0.3) / 0.6, 0, 1) * Math.PI) : 1;
   return op * Math.min(own, all);
 }
 export function w3dEyeNear(pl, t) { return 1 - 0.16 * spClamp((t - pl.tl.near) / (0.34 * pl.dur), 0, 1) ** 1.5; }
+// ce que la caméra ne doit pas traverser : lui et ses chaînes
+function spRegardCaps(pl, t) {
+  const w = w3dRegardAt(pl, t);
+  const caps = [{ a: [0, 0.25, w.z], b: [0, 1.6, w.z], r: 0.55 }];
+  for (const c of pl.chains) { const a = W3D_REG_ATT[c.at]; caps.push({ a: [a[0], a[1], a[2] + w.z - 0.25], b: c.A, r: 0.32 }); }
+  return caps;
+}
 
 // ---------- 7. La reine : une reine d'échecs dans le noir ; une main vient la toucher du bout de l'index.
 // Au contact, les deux brillent de plus en plus fort, se fissurent et explosent en supernova (couleur au choix).
@@ -632,7 +750,7 @@ export function w3dSpecialFloor(pl, x, z, t) {
 export function w3dSpecialKeep(pl, t, p) {
   p.y = Math.max(p.y, w3dSpecialFloor(pl, p.x, p.z, t));
   if (pl.name === 'regard' || pl.name === 'reine') {
-    const caps = pl.name === 'regard' ? pl.obst : t < pl.tl.boom ? [{ a: spQueenArm(pl, t)[0], b: spQueenArm(pl, t)[1], r: 0.4 }, { a: [0, 0, 0], b: [0, 1.0, 0], r: 0.42 }] : [];
+    const caps = pl.name === 'regard' ? spRegardCaps(pl, t) : t < pl.tl.boom ? [{ a: spQueenArm(pl, t)[0], b: spQueenArm(pl, t)[1], r: 0.4 }, { a: [0, 0, 0], b: [0, 1.0, 0], r: 0.42 }] : [];
     for (let it = 0; it < 2; it++) for (const c of caps) {
       const q = [p.x, p.y, p.z], [d, s] = spCapsD(q, c.a, c.b);
       if (d >= c.r) continue;
@@ -676,7 +794,7 @@ export function w3dSpecialPlan(name, dur, seed = 1, camSeed = 1, opt = {}) {
   if (name === 'fleurs') return spFleurs(dur, seed, camSeed);
   if (name === 'prison') return spPrison(dur, seed, camSeed);
   if (name === 'naufrage') return spNaufrage(dur, seed, camSeed);
-  if (name === 'regard') return spRegard(dur, seed, camSeed, opt);
+  if (name === 'regard') return spRegard(dur, seed, camSeed);
   if (name === 'reine') return spReine(dur, seed, camSeed);
   return spSquelette(dur, seed, camSeed);
 }
@@ -697,6 +815,7 @@ export function w3dSpecialCam(plan, t) {
       c.y -= d; c.ly -= d;
     }
     if (plan.name === 'squelette') { const s = w3dSkelAt(plan, t); c.x += s.x; c.z += s.z; c.lx += s.x; c.lz += s.z; }
+    if (plan.name === 'regard') { const z = w3dRegardAt(plan, t).zc; c.z += z; c.lz += z; }
   }
   const h = spHand(t, plan.hand || 0, plan.seed || 1);
   c.x += h[0]; c.y += h[1]; c.z += h[2];

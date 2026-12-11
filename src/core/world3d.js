@@ -230,7 +230,7 @@ export const W3D_SPECIALS = {
   squelette: { label: 'Le squelette', sw: ['#26221f', '#7fd36a'], grade: 'cine',
     hint: 'Un squelette (couleur au choix) marche sur des tas d’os dans une terre morte ; derrière lui l’herbe, les fleurs et les arbres repoussent. Plans de cinéma : travelling, plongée, contre-plongée, il lève la main et la vie jaillit autour de lui.' },
   regard: { label: 'Les yeux', sw: ['#08080b', '#ff2b3c'], grade: 'cine', color: 'Couleur des yeux',
-    hint: 'Quelqu’un qu’on ne peut pas reconnaître, assis en tailleur, la tête dans les jambes, retenu par des dizaines de chaînes. Dans le noir, des yeux qui brillent (couleur au choix) s’ouvrent un à un et le regardent ; la caméra tourne autour de lui en plans de cinéma.' },
+    hint: 'Quelqu’un qu’on ne peut pas reconnaître avance dans le noir malgré les chaînes qui le retiennent. Parfois une chaîne s’illumine de la couleur des yeux et l’arrache en arrière (un bras, une jambe, le cou…) : il la reprend de son côté et repart. Des dizaines d’yeux qui brillent le suivent du regard ; caméra de cinéma (contre-plongées, travellings, gros plans sur les chaînes).' },
   reine: { label: 'La reine', sw: ['#0a0812', '#a35cff'], grade: 'cine', color: 'Couleur de la lumière',
     hint: 'Une reine d’échecs dans le noir. Une main vient la toucher du bout du doigt : au contact, les deux brillent de plus en plus fort (couleur au choix), se fissurent et explosent en supernova. Gros plans, macro sur le doigt, recul sur l’explosion.' },
   naufrage: { label: 'Le naufrage', sw: ['#0b1f2c', '#5fd0e0'], grade: 'cine',

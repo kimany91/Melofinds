@@ -1815,106 +1815,105 @@ void main(){ vec3 b = vec3(30.0); vec3 p = mod(position + vec3(0.3, 0.15, 0.2) *
 }
 
 // ================= 6. Les yeux
-// pose « visée » : chaque os vise une direction du monde (dos, cou, tête : +y ; bras, jambes : -y), son axe x au
-// plus près de « side » (l'axe de pliure). Pour les poses repliées qu'on ne règle pas bien avec des angles.
-function w3SpAimPose(T, rig, root, aims) {
-  rig.root.position.set(root[0], root[1], root[2]);
-  rig.root.quaternion.identity();
-  const m = new T.Matrix4(), qw = new T.Quaternion(), qp = new T.Quaternion(), X = new T.Vector3(), Y = new T.Vector3(), Z = new T.Vector3();
-  for (const n of W3SP_JOINTS) {
-    const J = rig.J[n], a = aims[n];
-    if (!a) { J.quaternion.identity(); continue; }
-    Y.set(a[0][0], a[0][1], a[0][2]).normalize();
-    if (!a[2]) Y.negate();
-    X.set(a[1][0], a[1][1], a[1][2]).addScaledVector(Y, -X.dot(Y)).normalize();
-    Z.crossVectors(X, Y);
-    qw.setFromRotationMatrix(m.makeBasis(X, Y, Z));
-    J.parent.updateWorldMatrix(true, false);
-    J.parent.getWorldQuaternion(qp);
-    J.quaternion.copy(qp.invert().multiply(qw));
+// la marche contre les chaînes : penché en avant, pas lourds, les mains retenues en arrière
+const W3SP_REG_STRIDE = 1.3;
+// à-coup sur une partie du corps : poses vers lesquelles on glisse (m : arraché, h : il reprend) et ajouts (+)
+const W3SP_REG_HIT = {
+  mainG: { m: { armL: [1.1, 0, 0.5], foreL: [-0.05, 0, 0], handL: [0.2, 0, 0] }, a: { chest: [-0.08, 0.4, 0], spine: [-0.05, 0.12, 0], head: [0.05, 0.25, 0] },
+    hm: { armL: [-0.55, 0, 0.25], foreL: [-1.55, 0, 0] }, ha: { chest: [0.12, -0.3, 0], spine: [0.15, -0.1, 0] } },
+  piedG: { m: { legL: [0.8, 0, 0.06], shinL: [0.3, 0, 0], footL: [0.35, 0, 0], legR: [-0.4, 0, -0.04], shinR: [0.3, 0, 0], armL: [-0.55, 0, 0.45], armR: [-0.55, 0, -0.45] }, a: { spine: [0.32, 0, 0], head: [-0.25, 0, 0] },
+    hm: { legL: [-0.55, 0, 0.04], shinL: [1.2, 0, 0], footL: [-0.4, 0, 0] }, ha: { spine: [0.2, 0, 0], chest: [0.1, 0.15, 0] } },
+  taille: { m: { armL: [-0.75, 0, 0.35], armR: [-0.75, 0, -0.35], foreL: [-0.4, 0, 0], foreR: [-0.4, 0, 0], legL: [-0.3, 0, 0.05], legR: [-0.3, 0, -0.05] }, a: { rx: 0.25, spine: [0.4, 0, 0], chest: [0.18, 0, 0], head: [-0.45, 0, 0] },
+    hm: { armL: [0.5, 0, 0.3], armR: [-0.8, 0, -0.3], foreR: [-1.3, 0, 0] }, ha: { spine: [0.25, 0, 0] } },
+  cou: { m: { armL: [0.15, 0, 0.85], armR: [0.15, 0, -0.85], foreL: [-0.2, 0, 0], foreR: [-0.2, 0, 0] }, a: { spine: [-0.24, 0, 0], chest: [-0.3, 0, 0], neck: [-0.3, 0, 0], head: [-0.32, 0, 0] },
+    hm: { armL: [-1.9, 0, 0.35], foreL: [-1.9, 0, 0], armR: [-1.9, 0, -0.35], foreR: [-1.9, 0, 0] }, ha: { spine: [0.42, 0, 0], neck: [0.25, 0, 0], head: [-0.3, 0, 0] } },
+  epauleG: { m: { armL: [0.75, 0, 0.45] }, a: { chest: [-0.2, 0.55, 0.06], spine: [-0.08, 0.15, 0], head: [-0.1, 0.3, 0] },
+    hm: { armL: [-0.6, 0, 0.3], foreL: [-1.25, 0, 0] }, ha: { chest: [0.15, -0.3, 0], spine: [0.22, 0, 0] } },
+  dos: { m: { armL: [0.3, 0, 0.7], armR: [0.3, 0, -0.7] }, a: { spine: [-0.3, 0, 0], chest: [-0.35, 0, 0], head: [-0.35, 0, 0] },
+    hm: { armL: [-0.5, 0, 0.2], armR: [-0.5, 0, -0.2], foreL: [-1.2, 0, 0], foreR: [-1.2, 0, 0] }, ha: { spine: [0.5, 0, 0], chest: [0.2, 0, 0] } },
+};
+{  // le côté droit : le même en miroir
+  const sw = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k.replace(/L$/, '#').replace(/R$/, 'L').replace(/#$/, 'R'), Array.isArray(v) ? [v[0], -v[1], -v[2]] : v]));
+  for (const [g, d] of [['mainG', 'mainD'], ['piedG', 'piedD'], ['epauleG', 'epauleD']]) { const s = W3SP_REG_HIT[g]; W3SP_REG_HIT[d] = { m: sw(s.m), a: sw(s.a), hm: sw(s.hm), ha: sw(s.ha) }; }
+}
+function w3SpRegWalk(w, hits) {
+  const ph = (w.ph / W3SP_REG_STRIDE) * Math.PI * 2;
+  const P = { y: 0.965 + 0.022 * Math.cos(2 * ph), x: 0, z: w.z, ry: 0, rx: 0, rz: Math.sin(ph) * 0.035,
+    spine: [0.24, Math.sin(ph) * 0.09, 0], chest: [0.1, Math.sin(ph) * 0.06, 0], neck: [-0.06, 0, 0], head: [-0.24 + Math.sin(2 * ph) * 0.03, -Math.sin(ph) * 0.05, 0] };
+  for (const [k, o, s] of [['L', 0, 1], ['R', Math.PI, -1]]) {
+    const a = ph + o, th = -0.4 * Math.sin(a), kn = 0.12 + 0.82 * Math.max(0, Math.cos(a)) ** 1.5;
+    P[`leg${k}`] = [th, 0, 0.03 * s]; P[`shin${k}`] = [kn, 0, 0]; P[`foot${k}`] = [-(th + kn) * 0.9, 0, 0];
+    P[`arm${k}`] = [0.32 + 0.18 * Math.sin(a), 0, 0.17 * s]; P[`fore${k}`] = [-0.3 - 0.2 * Math.max(0, Math.sin(a)), 0, 0]; P[`hand${k}`] = [0.1, 0, 0];
   }
-  rig.root.updateMatrixWorld(true);
+  const mix = (d, k) => { for (const [j, v] of Object.entries(d)) P[j] = P[j].map((x, i) => x + (v[i] - x) * k); };
+  const add = (d, k) => { for (const [j, v] of Object.entries(d)) { if (Array.isArray(v)) P[j] = (P[j] || [0, 0, 0]).map((x, i) => x + v[i] * k); else P[j] = (P[j] || 0) + v * k; } };
+  for (const { at, r } of hits) {
+    const H = W3SP_REG_HIT[at], y = w3SpEase(r.yank), h = w3SpEase(r.haul);
+    mix(H.m, y); add(H.a, y); mix(H.hm, h); add(H.ha, h);
+  }
+  return P;
 }
-// assis en tailleur, recroquevillé, la tête enfouie dans les bras posés sur les jambes (b : respiration)
-function w3SpCurl(b = 0) {
-  const up = [0, 1, 0];
-  return {
-    root: [0, 0.165 + b * 0.004, -0.05],
-    spine: [[0, 0.8 + b * 0.02, 0.6], [1, 0, 0], true],
-    chest: [[0, 0.42 + b * 0.03, 0.9], [1, 0, 0], true],
-    neck: [[0, -0.55, 0.83], [1, 0, 0], true],
-    head: [[0, -0.9, 0.42], [1, 0, 0], true],
-    armL: [[0.22, -0.8, 0.56], [0.9, 0.3, -0.2]], foreL: [[-0.88, -0.24, 0.41], up], handL: [[-0.8, -0.5, 0.3], up],
-    armR: [[-0.22, -0.8, 0.56], [0.9, -0.3, 0.2]], foreR: [[0.88, -0.17, 0.44], up], handR: [[0.8, -0.48, 0.35], up],
-    legL: [[0.68, -0.04, 0.73], up], shinL: [[-0.93, -0.03, -0.36], up], footL: [[-0.35, -0.3, -0.88], up],
-    legR: [[-0.68, 0.0, 0.73], up], shinR: [[0.97, 0.07, -0.12], up], footR: [[0.3, -0.35, -0.88], up],
-  };
-}
-function w3SpAimSet(T, rig, P) { const { root, ...a } = P; w3SpAimPose(T, rig, root, a); }
 // un œil : globe, iris qui brille (une couronne striée autour de la pupille), deux paupières sombres
 const W3SP_IRIS = 0.52;  // demi-angle de l'iris sur le globe (rad)
 function w3SpRegard(S, cfg, dur) {
   const T = S.T, sc = S.scene, rnd = w3dRng(cfg.seed * 7 + 2);
   const col = new T.Color(cfg.spc?.regard || '#ff2b3c');
+  const plan = w3dSpecialPlan('regard', dur, cfg.seed, cfg.camera.seed);
+  const zEnd = w3dRegardAt(plan, dur).z;
   sc.background = new T.Color(0x040406);
-  sc.fog = new T.FogExp2(0x040406, 0.045);
+  sc.fog = new T.FogExp2(0x040406, 0.042);
   const hemi = new T.HemisphereLight(0x30323c, 0x060606, 0.35);
   sc.add(hemi);
-  // une douche de lumière froide au-dessus de lui
-  const top = new T.SpotLight(0xb8c4e0, 110, 14, 0.42, 0.85, 1.6);
-  top.position.set(0.4, 8.5, 0.6); top.target.position.set(0, 0.3, 0);
+  // une douche de lumière froide qui le suit
+  const top = new T.SpotLight(0xb8c4e0, 60, 15, 0.5, 0.9, 1.6);
   top.castShadow = true; top.shadow.mapSize.set(S.opts.shadowSize || 1024, S.opts.shadowSize || 1024); top.shadow.bias = -0.0005; top.shadow.normalBias = 0.02;
   sc.add(top, top.target);
-  const rim = new T.DirectionalLight(0x9fb0d8, 0.9);  // un contour froid pour le détacher du noir
-  rim.position.set(-3, 2.5, -4); sc.add(rim);
+  const rim = new T.DirectionalLight(0x9fb0d8, 2.4);  // un contour froid pour le détacher du noir
+  sc.add(rim, rim.target);
+  const fill = new T.PointLight(0x8f9ab8, 3, 7, 1.3);  // une lumière douce du côté de la caméra (sinon le sweat noir disparaît)
+  sc.add(fill);
   // la lueur des yeux qui retombe sur lui et sur le sol
-  const glowL = [0, 1, 2, 3].map((k) => { const l = new T.PointLight(col, 0, 16, 1.4); const a = (k / 4) * Math.PI * 2 + 0.4; l.position.set(Math.sin(a) * 5.5, 4.2 + (k % 2) * 1.5, Math.cos(a) * 5.5); sc.add(l); return l; });
+  const glowL = [0, 1, 2, 3].map(() => { const l = new T.PointLight(col, 0, 16, 1.4); sc.add(l); return l; });
+  // la lueur de la chaîne qui tire
+  const pullL = new T.PointLight(col, 0, 6, 1.5);
+  sc.add(pullL);
   // le sol : une pierre noire un peu brillante, des traces plus claires
-  const floor = new T.Mesh(new T.CircleGeometry(60, 96), w3SpGroundMat(T, `void w3spGround(vec3 p, inout vec3 c, inout vec3 e){
+  const floor = new T.Mesh(new T.PlaneGeometry(90, 160), w3SpGroundMat(T, `void w3spGround(vec3 p, inout vec3 c, inout vec3 e){
     float n = w3vn(p.xz * 0.6) * 0.6 + w3vn(p.xz * 2.4) * 0.4;
     c = mix(vec3(0.035, 0.034, 0.038), vec3(0.075, 0.072, 0.08), n);
-    c *= 0.75 + 0.5 * smoothstep(9.0, 0.0, length(p.xz));
-  }`, {}, { rough: 0.38 }));
-  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+  }`, {}, { rough: 0.5 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.z = 20; floor.receiveShadow = true;
   sc.add(floor);
-  // lui : assis en tailleur, la tête dans les bras, menottes
+  // lui : capuche, menottes
   const man = w3SpYoung(T, { hood: true });
   w3SpCuffs(T, man);
   sc.add(man.root);
-  w3SpAimSet(T, man, w3SpCurl(0));
-  const wp = (j, x, y, z) => man.J[j].localToWorld(new T.Vector3(x, y, z)).toArray();
-  const B = { mainG: wp('foreL', 0, -0.22, 0), mainD: wp('foreR', 0, -0.22, 0), piedG: wp('shinL', 0, -0.38, -0.02), piedD: wp('shinR', 0, -0.38, -0.02),
-    taille: wp('hips', 0, 0.05, -0.14), cou: wp('neck', 0, 0.03, -0.07), epauleG: wp('armL', 0, 0.02, -0.05), epauleD: wp('armR', 0, 0.02, -0.05), dos: wp('chest', 0, 0.14, -0.12) };
-  const plan = w3dSpecialPlan('regard', dur, cfg.seed, cfg.camera.seed, { b: B });
-  // les chaînes : au sol (scellées dans des anneaux) et vers le plafond noir
+  const ATT = { mainG: ['foreL', 0, -0.22, 0], mainD: ['foreR', 0, -0.22, 0], piedG: ['shinL', 0, -0.375, 0], piedD: ['shinR', 0, -0.375, 0],
+    taille: ['hips', 0, 0.05, -0.14], cou: ['neck', 0, 0.03, -0.07], epauleG: ['armL', 0, 0.02, -0.05], epauleD: ['armR', 0, 0.02, -0.05], dos: ['chest', 0, 0.14, -0.12] };
+  // les chaînes : un seul maillage pour tous les maillons, chacun avec sa lueur (l'onde qui part du fond)
+  const uCol = { value: col };
   const iron = new T.MeshStandardMaterial({ color: 0x5a5b62, metalness: 0.9, roughness: 0.34 });
+  iron.onBeforeCompile = (sh) => {
+    sh.uniforms.uCol = uCol;
+    sh.vertexShader = `attribute float aGl; varying float vGl;\n${sh.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGl = aGl;');
+    sh.fragmentShader = `uniform vec3 uCol; varying float vGl;\n${sh.fragmentShader}`.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uCol * vGl; diffuseColor.rgb = mix(diffuseColor.rgb, uCol, min(0.6, vGl * 0.3));');
+  };
+  const pitch = 0.074, VIS = 30, PER = Math.ceil(VIS / pitch) + 2, NC = plan.chains.length;
   const linkGeo = w3SpLinkGeo(T, 0.8);
-  const pitch = 0.074;
-  const links = [];
-  const Y = new T.Vector3(0, 1, 0), q = new T.Quaternion(), tw = new T.Quaternion(), M4 = new T.Matrix4(), one = new T.Vector3(1, 1, 1);
-  for (const c of plan.chains) {
-    const A = new T.Vector3(...c.A), Bv = new T.Vector3(...c.B), L = A.distanceTo(Bv), n = Math.max(6, Math.round(L / pitch));
-    const at = (s) => { const p = A.clone().lerp(Bv, s); p.y -= Math.sin(Math.PI * s) * c.sag * L * 0.12; if (!c.up) p.y = Math.max(p.y, 0.035); return p; };
-    for (let k = 0; k < n; k++) {
-      const s = (k + 0.5) / n, p = at(s), d = at(Math.min(1, s + 0.004)).sub(at(Math.max(0, s - 0.004))).normalize();
-      q.setFromUnitVectors(Y, d).multiply(tw.setFromAxisAngle(Y, (k % 2) * Math.PI / 2 + 0.25));
-      links.push(M4.clone().compose(p, q, one));
-    }
-    if (!c.up) {  // anneau scellé dans le sol
-      const ring = new T.Mesh(new T.TorusGeometry(0.11, 0.028, 8, 18), iron);
-      ring.position.set(c.A[0], 0.03, c.A[2]); ring.rotation.x = Math.PI / 2;
-      const plate = new T.Mesh(new T.CylinderGeometry(0.2, 0.24, 0.05, 16), iron);
-      plate.position.set(c.A[0], 0.01, c.A[2]);
-      sc.add(ring, plate);
-    }
-  }
-  const chainM = new T.InstancedMesh(linkGeo, iron, links.length);
-  links.forEach((m, i) => chainM.setMatrixAt(i, m));
-  chainM.castShadow = true; chainM.receiveShadow = true;
+  const aGl = new T.InstancedBufferAttribute(new Float32Array(NC * PER), 1);
+  linkGeo.setAttribute('aGl', aGl);
+  const chainM = new T.InstancedMesh(linkGeo, iron, NC * PER);
+  chainM.castShadow = true; chainM.receiveShadow = true; chainM.frustumCulled = false;
   sc.add(chainM);
+  for (const c of plan.chains) {  // anneaux scellés au sol, ou une plaque dans le noir au-dessus
+    const ring = new T.Mesh(new T.TorusGeometry(0.11, 0.028, 8, 18), iron);
+    ring.position.set(c.A[0], c.up ? c.A[1] : 0.03, c.A[2]); ring.rotation.x = Math.PI / 2;
+    const plate = new T.Mesh(new T.CylinderGeometry(0.2, 0.24, 0.05, 16), iron);
+    plate.position.set(c.A[0], c.up ? c.A[1] + 0.04 : 0.01, c.A[2]);
+    sc.add(ring, plate);
+  }
   // les yeux
   const E = plan.eyes, NE = E.length;
-  const uCol = { value: col };
   const scl = new T.InstancedMesh(new T.SphereGeometry(1, 28, 18), new T.MeshStandardMaterial({ color: 0xb9b0a8, roughness: 0.18, metalness: 0, emissive: col, emissiveIntensity: 0.04 }), NE);
   const irisGeo = new T.SphereGeometry(1.012, 40, 10, 0, Math.PI * 2, 0, W3SP_IRIS);
   irisGeo.rotateX(Math.PI / 2);
@@ -1946,35 +1945,85 @@ void main(){ vec2 p = (vUv - 0.5) * 2.0; float d = length(vec2(p.x, p.y * 1.7));
   gl_FragColor = vec4(uCol * a * vG, 1.0); }` }), NE);
   for (const m of [scl, iris, lidT, lidB, halo]) { m.frustumCulled = false; sc.add(m); }
   scl.castShadow = false;
-  // poussière qui flotte dans la lumière
+  // poussière qui flotte le long de son chemin
   const motes = [];
-  for (let k = 0; k < 420; k++) {
-    const a = rnd() * 6.28, r = Math.sqrt(rnd()) * 6.5;
-    motes.push({ p: [Math.sin(a) * r, 0.1 + rnd() * 5, Math.cos(a) * r], v: [(rnd() - 0.5) * 0.2, 0.05 + rnd() * 0.12, (rnd() - 0.5) * 0.2], t: -2 - rnd() * 3, life: dur + 6, size: 0.004 + rnd() * 0.006, c: rnd() < 0.6 ? 0x9aa4b8 : col.getHex(), k: 0.6, g: 0 });
+  for (let k = 0; k < 700; k++) {
+    motes.push({ p: [(rnd() - 0.5) * 11, 0.1 + rnd() * 5, -6 + rnd() * (zEnd + 14)], v: [(rnd() - 0.5) * 0.2, 0.05 + rnd() * 0.12, (rnd() - 0.5) * 0.2], t: -2 - rnd() * 3, life: dur + 6, size: 0.004 + rnd() * 0.006, c: rnd() < 0.6 ? 0x9aa4b8 : col.getHex(), k: 0.6, g: 0 });
   }
   const dust = w3SpSparks(T, motes, true, true);
   sc.add(dust);
-  // où regarde chaque œil : lui (petits mouvements), puis certains se tournent vers la caméra à la fin
   const tmpQ = new T.Quaternion(), tmpM = new T.Matrix4(), v = new T.Vector3(), tgt = new T.Vector3(), Z0 = new T.Vector3(0, 0, 1), sz = new T.Vector3(), rx = new T.Quaternion(), X1 = new T.Vector3(1, 0, 0);
+  const Yv = new T.Vector3(0, 1, 0), q = new T.Quaternion(), tw = new T.Quaternion(), one = new T.Vector3(1, 1, 1), pa = new T.Vector3(), pb = new T.Vector3(), Bw = new T.Vector3(), head = new T.Vector3();
   const hz = (x) => { const s = Math.sin(x * 127.1) * 43758.5453; return s - Math.floor(s); };
-  const setColor = (hex) => { col.set(hex); uCol.value = col; scl.material.emissive.set(col); for (const l of glowL) l.color.set(col); };
+  const setColor = (hex) => { col.set(hex); uCol.value = col; scl.material.emissive.set(col); for (const l of [...glowL, pullL]) l.color.set(col); };
   return {
     plan,
     setColor,
     update(t, kick, cam) {
       dust.material.uniforms.uT.value = t;
-      w3SpAimSet(T, man, w3SpCurl(Math.sin(t * 1.6) * 0.5 + 0.5));
-      const near = w3dEyeNear(plan, t);
-      const head = new T.Vector3(0, 0.45, 0.25);
+      const w = w3dRegardAt(plan, t);
+      // les à-coups en cours
+      const hits = [], R = new Array(NC).fill(null);
+      for (const p of plan.pulls) {
+        if (t < p.t - W3D_REG_PULL.pre - 0.05 || t > p.t + W3D_REG_PULL.fade + 1.2) continue;
+        const r = w3dRegardPull(plan, p, t);
+        hits.push({ at: p.at, r });
+        if (!R[p.chain] || r.glow > R[p.chain].glow) R[p.chain] = r;
+      }
+      w3SpPose(man, w3SpRegWalk(w, hits));
+      man.root.updateMatrixWorld(true);
+      // lumières qui le suivent
+      top.position.set(0.4, 8.5, w.z + 0.6); top.target.position.set(0, 0.6, w.z + 0.3);
+      rim.position.set(-2.5 * plan.mir, 3, w.z - 5); rim.target.position.set(0, 1, w.z);
+      fill.position.set(cam.position.x * 0.7, cam.position.y + 0.6, w.z + (cam.position.z - w.z) * 0.7);
+      glowL.forEach((l, k) => l.position.set((k % 2 ? -1 : 1) * 5.5, 4.2 + (k >> 1) * 1.5, w.z + (k >> 1 ? 4 : -3)));
+      // les chaînes, du corps jusqu'au fond du noir
+      let li = 0, pullG = 0, shake = 0;
+      plan.chains.forEach((c, ci) => {
+        const a = ATT[c.at];
+        man.J[a[0]].localToWorld(Bw.set(a[1], a[2], a[3]));
+        const A = pa.set(c.A[0], c.A[1], c.A[2]), L = A.distanceTo(Bw), Lr = Math.min(L, VIS);
+        const r = R[ci], taut = w3dRegardTaut(plan, ci, t), G = r ? r.glow : 0;
+        const sag = (1 - taut) * c.sag * Math.min(L, 25) * 0.07;
+        const wob = r ? Math.max(0, 1 - Math.abs(r.u - 0.15) / 0.5) * 0.06 : 0;  // la chaîne vibre quand elle se tend d'un coup
+        const front = r ? Lr * (1 - r.wave) : 0;
+        const at = (d, o) => {
+          const s = d / L;
+          o.copy(Bw).lerp(A, s);
+          o.y -= sag * 4 * s * (1 - s);
+          if (wob) { const f = Math.sin(d * 3.1 - t * 38) * wob * (1 - s); o.x += f; o.y += f * 0.6; }
+          o.y = Math.max(o.y, 0.035);
+          return o;
+        };
+        const n = Math.round(Lr / pitch);
+        for (let k = 0; k < n; k++) {
+          const d = (k + 0.5) * pitch, p = at(d, v), dn = at(Math.min(L, d + 0.02), tgt).sub(at(Math.max(0, d - 0.02), sz)).normalize();
+          at(d, p);
+          q.setFromUnitVectors(Yv, dn).multiply(tw.setFromAxisAngle(Yv, (k % 2) * Math.PI / 2 + 0.25));
+          chainM.setMatrixAt(li, tmpM.compose(p, q, one));
+          let g = 0;
+          if (G > 0) {
+            const lit = w3SpC01((d - front) / 1.2 + 0.5), band = r.wave < 1 ? Math.exp(-(((d - front) / 0.8) ** 2)) * 2 : 0;
+            g = G * (lit * 1.7 + band) * (0.85 + 0.15 * Math.sin(d * 2 - t * 9));
+          }
+          aGl.array[li++] = g;
+        }
+        if (G > pullG) { pullG = G; pullL.position.copy(Bw); }
+        if (r && r.u > 0 && r.u < 0.35) shake = Math.max(shake, (1 - r.u / 0.35) * r.yank);
+      });
+      chainM.count = li;
+      chainM.instanceMatrix.needsUpdate = true; aGl.needsUpdate = true;
+      pullL.intensity = pullG * 9;
+      // les yeux : ils le suivent du regard (petites saccades), certains se tournent vers la caméra à la fin
+      man.J.head.localToWorld(head.set(0, 0.08, 0.04));
       let sum = 0;
       for (let i = 0; i < NE; i++) {
-        const e = E[i], op = w3dEyeOpen(plan, e, t);
-        const p = v.set(e.p[0] * near, e.p[1] * (0.85 + 0.15 * near), e.p[2] * near);
-        // saccades : un nouveau point toutes les 1,2 à 2,4 s, atteint vite
+        const e = E[i], op = w3dEyeOpen(plan, e, t), ep = w3dEyePos(plan, e, t);
+        const p = v.set(ep[0], ep[1], ep[2]);
         const per = 1.2 + hz(i) * 1.2, k = Math.floor((t + e.ph) / per), u = w3SpC01(((t + e.ph) % per) / 0.12);
         const j0 = [hz(i * 3 + k) - 0.5, hz(i * 5 + k) - 0.5], j1 = [hz(i * 3 + k + 1) - 0.5, hz(i * 5 + k + 1) - 0.5];
-        tgt.set(head.x + (j0[0] + (j1[0] - j0[0]) * u) * 0.5, head.y + (j0[1] + (j1[1] - j0[1]) * u) * 0.3, head.z);
-        const watch = e.look > 0.72 ? w3SpEase((t - 0.74 * dur - e.look * 0.6) / 0.5) : 0;  // « ils te voient »
+        tgt.set(head.x + (j0[0] + (j1[0] - j0[0]) * u) * 0.4, head.y + (j0[1] + (j1[1] - j0[1]) * u) * 0.3, head.z);
+        const watch = e.look > 0.72 ? w3SpEase((t - plan.tl.look - e.look * 0.6) / 0.5) : 0;  // « ils te voient »
         if (watch > 0) tgt.lerp(cam.position, watch);
         const dir = tgt.clone().sub(p).normalize();
         tmpQ.setFromUnitVectors(Z0, dir);
@@ -1987,18 +2036,18 @@ void main(){ vec2 p = (vUv - 0.5) * 2.0; float d = length(vec2(p.x, p.y * 1.7));
         lidT.setMatrixAt(i, tmpM.clone().multiply(new T.Matrix4().makeRotationFromQuaternion(rx)));
         rx.setFromAxisAngle(X1, Math.PI + 1.75 - 1.75 * lo - 0.05);
         lidB.setMatrixAt(i, tmpM.clone().multiply(new T.Matrix4().makeRotationFromQuaternion(rx)));
-        const g = op * (1 + 0.7 * kick) * (0.85 + 0.15 * Math.sin(t * 3.1 + e.ph * 2));
+        const g = op * (1 + 0.7 * kick + 0.6 * pullG) * (0.85 + 0.15 * Math.sin(t * 3.1 + e.ph * 2));
         aGlow.array[i] = g;
-        aHal.array[i] = g * (0.9 + 0.5 * (1 - near) * 4);
+        aHal.array[i] = g * (0.9 + 0.5 * (1 - w3dEyeNear(plan, t)) * 4);
         halo.setMatrixAt(i, tmpM.compose(p.addScaledVector(dir, s * 0.9), tmpQ.identity(), sz.set(s * 5.2, s * 5.2, s * 5.2)));
         sum += op;
       }
       for (const m of [scl, iris, lidT, lidB, halo]) m.instanceMatrix.needsUpdate = true;
       aGlow.needsUpdate = true; aHal.needsUpdate = true;
       const avg = sum / NE;
-      for (const l of glowL) l.intensity = avg * (7 + 6 * kick);
-      top.intensity = 80 + 40 * (1 - avg * 0.5);
-      return { shake: kick * 0.01 };
+      for (const l of glowL) l.intensity = avg * (7 + 6 * kick) + pullG * 4;
+      top.intensity = 60 + 30 * (1 - avg * 0.5);
+      return { shake: kick * 0.01 + shake * 0.05, flash: shake * 0.05 };
     },
   };
 }
