@@ -585,6 +585,36 @@ class MesProjetsFL(unittest.TestCase):
         self.assertEqual(sorted(str(p.relative_to(self.d)) for p in self.d.rglob("*")), before)  # tout est remis
         self.assertEqual(self.flp.read_bytes(), flp_bytes)
 
+    def test_renommer_quand_windows_refuse_un_instant(self):
+        # l'antivirus / l'indexation ouvrent le dossier une seconde : on réessaie, et le lecteur lâche le son
+        real, calls, released = L.os.replace, {"n": 0}, []
+        L.BEFORE_MOVE.append(lambda it: released.append(it.name))
+
+        def flaky(a, b):
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                raise PermissionError(5, "Accès refusé")
+            return real(a, b)
+        try:
+            with mock.patch.object(L.os, "replace", flaky), mock.patch.object(L.time, "sleep", lambda s: None):
+                new = L.rename(self.project(), "Haze (finale)")
+        finally:
+            L.BEFORE_MOVE.pop()
+        self.assertEqual(new, "Haze (finale) [C# min, 150 BPM] [FFP]")
+        self.assertTrue((self.root / new).is_dir())
+        self.assertEqual(released, [self.name])
+        # toujours refusé : tout est remis et le message dit quoi faire
+        before = sorted(str(p.relative_to(self.d)) for p in self.d.rglob("*"))
+
+        def never(a, b):
+            raise PermissionError(5, "Accès refusé")
+        with mock.patch.object(L.os, "replace", never), mock.patch.object(L.time, "sleep", lambda s: None):
+            with self.assertRaises(L.LibError) as cm:
+                L.rename(self.project(new), "Autre")
+        self.assertIn("ouvert dans un autre programme", str(cm.exception))
+        self.assertIn("FL Studio", str(cm.exception))
+        self.assertEqual(sorted(str(p.relative_to(self.d)) for p in self.d.rglob("*")), before)
+
     def test_prod_supprimee_retelechargee(self):
         st = {"files": {"jNQXAC9IVRw": str(self.wav)}}
         self.assertEqual(mpc.received_file(st, self.cfg, "jNQXAC9IVRw", [self.root]), self.wav)

@@ -550,7 +550,7 @@ function spRegard(dur, seed, camSeed) {
     ph += v * dt;
   }
   // la caméra suit une marche lissée (pas les à-coups)
-  const w = Math.round(0.3 / dt);
+  const w = Math.round(0.12 / dt);  // presque collée : au moment de l’à-coup, la caméra encaisse avec lui
   for (let i = 0; i < n; i++) {
     let s = 0, c = 0;
     for (let j = Math.max(0, i - w); j <= Math.min(n - 1, i + w); j++) { s += Zs[j]; c++; }
@@ -563,7 +563,7 @@ function spRegard(dur, seed, camSeed) {
     serre: [[0.25, 1.35, 1.55], [0, 1.5, 0], 28, -0.01],     // la capuche, au plus près
     cote: [[2.5, 1.05, 0.7], [0, 1.0, 0.3], 40, 0.03],       // travelling latéral
     pieds: [[1.5, 0.34, 1.0], [0, 0.3, 0], 38, -0.04],   // au ras du sol, les pas lourds
-    revers: [[0.45, 1.2, 2.7], [0, 0.9, -6], 42, 0.02],      // devant lui, on regarde en arrière : les chaînes qui partent dans le noir
+    revers: [[0.45, 1.2, 2.7], [0, 0.95, -3.5], 42, 0.02],      // devant lui, on regarde en arrière : les chaînes qui partent dans le noir
     grue: [[1.0, 6.5, 2.6], [0, 0.5, -1.2], 50, 0],          // très haut : les chaînes en éventail derrière lui, les yeux tout autour
     large: [[4.6, 2.4, 4.2], [0, 1.1, -0.5], 50, -0.03],
     bas: [[1.8, 0.5, 2.0], [0, 1.3, 0], 30, 0.04],           // contre-plongée de trois quarts
@@ -571,11 +571,12 @@ function spRegard(dur, seed, camSeed) {
   const keys = [];
   const put = (t, p, l, fov, roll = 0, kk = 1, sx = mir) => keys.push({ t, p: [p[0] * sx, p[1], p[2]], l: [l[0] * sx, l[1], l[2]], fov, roll: roll * sx, k: kk });
   const shot = (t, name, kk = 1) => { const s = shots[name]; put(t, s[0], s[1], s[2], s[3], kk); };
-  const close = (t, at, back) => {  // gros plan sur la partie tirée (du côté de la chaîne)
+  const close = (t, at, ph) => {  // gros plan sur la partie tirée (du côté de la chaîne) : avant, pendant l'à-coup, quand il la reprend
     const a = W3D_REG_ATT[at], sd = a[0] > 0.05 ? 1 : a[0] < -0.05 ? -1 : mir, lo = a[1] < 0.5;
-    const p = [a[0] + sd * (lo ? 1.35 : 1.25) * (back ? 1.1 : 1), Math.max(0.36, a[1] + (lo ? 0.22 : 0.15)), a[2] + (back ? 0.35 : 1.05)];
-    const l = [a[0] * 0.6, a[1] + (lo ? 0.12 : -0.08), a[2] - 0.04];  // le cadre est étroit (vertical) : on vise la partie tirée
-    put(t, p, l, back ? 46 : 40, sd * mir * (back ? -0.04 : 0.03), 0.6, 1);
+    const up = /cou|dos|epaule/.test(at), back = [0, up ? 0.18 : 0, up ? 0.06 : 0][ph];  // la caméra encaisse le recul avec lui ; le haut du corps part en plus en arrière
+    const p = [a[0] + sd * (lo ? 1.35 : 1.25) * [1, 1.15, 1.1][ph], Math.max(0.36, a[1] + (lo ? 0.22 : 0.15)), a[2] + [1.05, 0.55, 0.35][ph]];
+    const l = [a[0] * 0.6, a[1] + (lo ? 0.12 : -0.08), a[2] - 0.04 - back];  // le cadre est étroit (vertical) : on vise la partie tirée
+    put(t, p, l, [42, 48, 48][ph], sd * mir * [0.03, -0.05, -0.03][ph], 0.6, 1);
   };
   const flow = ['cote', 'revers', 'face', 'grue', 'pieds', 'bas', 'serre', 'large'];
   let fi = Math.floor(rc() * 3);
@@ -590,10 +591,10 @@ function spRegard(dur, seed, camSeed) {
   pulls.forEach((p, i) => {
     if (p.t > endT - 0.6) return;
     const cl = i % 3 !== 2;  // deux à-coups sur trois en gros plan, le troisième en plan large
-    const t0 = p.t - 0.2, t1 = p.t + 0.85;
+    const t0 = p.t - 0.25, t1 = p.t + 1.0;
     if (t0 - last < 0.6) return;
     free(last, t0);
-    if (cl) { close(t0, p.at, false); close(t1, p.at, true); } else { shot(t0, 'large', 0.8); shot(t1, 'cote', 0.8); }
+    if (cl) { close(t0, p.at, 0); close(p.t + 0.3, p.at, 1); close(t1, p.at, 2); } else { shot(t0, 'large', 0.8); shot(t1, 'cote', 0.8); }
     last = t1;
   });
   free(last, endT);
@@ -602,7 +603,7 @@ function spRegard(dur, seed, camSeed) {
   put(0.93 * dur, [1.2, 2.4, 6.0], [0, 1.4, 0], 46, -0.02);
   put(1.05 * dur, [1.8, 4.2, 10.5], [0, 1.2, 0], 52, 0);
   keys.sort((a, b) => a.t - b.t);
-  for (let i = 1; i < keys.length; i++) if (keys[i].t - keys[i - 1].t < 0.45) keys.splice(i--, 1);
+  for (let i = 1; i < keys.length; i++) if (keys[i].t - keys[i - 1].t < 0.4) keys.splice(i--, 1);
   pl.keys = spKeys(keys);
   // ---- les yeux : une voûte de part et d'autre de son chemin, qui glisse avec lui
   const zEnd = w3dRegardAt(pl, dur).z, zf = (1 - W3D_EYES.drift) * zEnd;
@@ -615,7 +616,7 @@ function spRegard(dur, seed, camSeed) {
     const up = rnd() ** 1.7, ang = up * 1.0;  // de côté, jusqu'au-dessus de lui
     const x = sd * Math.cos(ang) * r, y = 0.45 + Math.sin(ang) * r * 0.72, s = 0.24 + (r - W3D_EYES.r0) * 0.045 + rnd() * 0.28;
     const p = [x, y, zMin + (zMax - zMin) * rnd()];
-    if (eyes.some((e) => spLen(e.p[0] - p[0], e.p[1] - p[1], e.p[2] - p[2]) < (e.s + s) * 1.5)) continue;
+    if (eyes.some((e) => spLen(e.p[0] - p[0], e.p[1] - p[1], e.p[2] - p[2]) < (e.s + s) * 2.2)) continue;  // chaque œil a sa peau autour
     const at = (t) => [p[0], p[1], p[2] + W3D_EYES.drift * w3dRegardAt(pl, t).zc];
     if (segs.some(([t, ss]) => ss.some(([a, b]) => spCapsD(at(t), a, b)[0] < s * 1.6 + 0.5))) continue;
     eyes.push({ p, s, ph: rnd() * 100, every: 2.2 + rnd() * 4.5, look: rnd(), stg: (0.03 + 0.2 * rnd() ** 1.3) * dur, reach: 9 + rnd() * 6, close: (0.92 + 0.06 * rnd()) * dur });

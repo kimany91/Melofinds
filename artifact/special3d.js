@@ -1853,7 +1853,6 @@ function w3SpRegWalk(w, hits) {
   }
   return P;
 }
-// un œil : globe, iris qui brille (une couronne striée autour de la pupille), deux paupières sombres
 const W3SP_IRIS = 0.52;  // demi-angle de l'iris sur le globe (rad)
 function w3SpRegard(S, cfg, dur) {
   const T = S.T, sc = S.scene, rnd = w3dRng(cfg.seed * 7 + 2);
@@ -1912,27 +1911,110 @@ function w3SpRegard(S, cfg, dur) {
     plate.position.set(c.A[0], c.up ? c.A[1] + 0.04 : 0.01, c.A[2]);
     sc.add(ring, plate);
   }
-  // les yeux
+  // les yeux : un globe (blanc, iris qui brille, pupille), une peau sombre percée d'une amande (les paupières qui
+  // s'ouvrent et se ferment), des cils en haut et en bas. Le globe suit sa cible, l'amande suit avec retard.
   const E = plan.eyes, NE = E.length;
-  const scl = new T.InstancedMesh(new T.SphereGeometry(1, 28, 18), new T.MeshStandardMaterial({ color: 0xb9b0a8, roughness: 0.18, metalness: 0, emissive: col, emissiveIntensity: 0.04 }), NE);
-  const irisGeo = new T.SphereGeometry(1.012, 40, 10, 0, Math.PI * 2, 0, W3SP_IRIS);
-  irisGeo.rotateX(Math.PI / 2);
-  const aGlow = new T.InstancedBufferAttribute(new Float32Array(NE), 1);
-  irisGeo.setAttribute('aGlow', aGlow);
-  const iris = new T.InstancedMesh(irisGeo, new T.ShaderMaterial({ uniforms: { uCol }, fog: false,
+  const aGlow = new T.InstancedBufferAttribute(new Float32Array(NE), 1), aOpen = new T.InstancedBufferAttribute(new Float32Array(NE), 1), aVis = new T.InstancedBufferAttribute(new Float32Array(NE), 1);
+  const ballGeo = new T.SphereGeometry(1, 48, 32);
+  ballGeo.setAttribute('aGlow', aGlow);
+  const ball = new T.InstancedMesh(ballGeo, new T.ShaderMaterial({ uniforms: { uCol }, fog: false,
     vertexShader: `attribute float aGlow; varying vec3 vP; varying float vG; void main(){ vP = position; vG = aGlow; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
     fragmentShader: `uniform vec3 uCol; varying vec3 vP; varying float vG;
-void main(){ vec3 p = normalize(vP); float r = acos(clamp(p.z, -1.0, 1.0)) / ${W3SP_IRIS.toFixed(3)}; float a = atan(p.y, p.x);
+void main(){ vec3 p = normalize(vP); float th = acos(clamp(p.z, -1.0, 1.0)), r = th / ${W3SP_IRIS.toFixed(3)}, a = atan(p.y, p.x);
+  // le blanc : éclairé par sa propre lueur, plus sombre vers les coins, quelques veines
+  float vein = pow(abs(sin(a * 7.0 + sin(th * 13.0 + a * 3.0) * 1.6)), 60.0) * smoothstep(0.7, 1.35, th);
+  vec3 sc = mix(vec3(0.84, 0.78, 0.74), vec3(0.62, 0.12, 0.1), vein * 0.8);
+  sc *= (0.11 + 0.15 * vG) * (1.0 - 0.85 * smoothstep(0.4, 1.25, th));
+  sc += uCol * 0.05 * vG * smoothstep(1.6, 0.6, r);
+  // l'iris : une couronne striée qui brille, un anneau sombre autour, la pupille
   float st = 0.65 + 0.35 * sin(a * 37.0 + sin(a * 7.0) * 2.0) * sin(a * 23.0 + 1.3);
-  float ring = smoothstep(1.0, 0.86, r);
-  vec3 c = uCol * (0.35 + 1.6 * st * smoothstep(0.34, 0.8, r) + 2.4 * smoothstep(0.5, 0.34, r) * smoothstep(0.26, 0.34, r)) * ring;
-  c = mix(c, vec3(0.0), smoothstep(0.31, 0.27, r));
-  c += vec3(1.0) * smoothstep(0.1, 0.0, length(p.xy - vec2(-0.12, 0.14))) * 0.9;
-  gl_FragColor = vec4(c * (0.15 + vG * 2.6), 1.0); }` }), NE);
-  const lidGeo = new T.SphereGeometry(1.055, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2);
-  const lidMat = new T.MeshStandardMaterial({ color: 0x120d0e, roughness: 0.6, side: T.DoubleSide });
-  const lidT = new T.InstancedMesh(lidGeo, lidMat, NE), lidB = new T.InstancedMesh(lidGeo, lidMat, NE);
-  // halos : un billboard doux par œil (additif)
+  vec3 ir = uCol * (0.25 + 0.9 * st * smoothstep(0.34, 0.85, r) + 1.3 * smoothstep(0.5, 0.36, r) * smoothstep(0.3, 0.36, r)) * (0.1 + vG * 1.15);
+  ir *= 1.0 - 0.8 * smoothstep(0.82, 0.98, r);
+  ir = mix(ir, vec3(0.004), smoothstep(0.34, 0.3, r));
+  vec3 c = mix(sc, ir, smoothstep(1.02, 0.97, r));
+  c += vec3(1.0) * smoothstep(0.07, 0.0, length(p.xy - vec2(-0.15, 0.17))) * 0.7 * step(0.0, p.z);  // le reflet
+  gl_FragColor = vec4(c, 1.0); }` }), NE);
+  // la peau autour : une grille en ellipse, bombée sur le globe (les paupières), arcade au-dessus
+  const skinGeo = (() => {
+    const NR = 34, NA = 72, P = [], I = [];
+    for (let i = 0; i <= NR; i++) {
+      const u = i / NR, rr = u < 0.6 ? (u / 0.6) * 1.12 : 1.12 + ((u - 0.6) / 0.4) * 0.78;
+      for (let j = 0; j < NA; j++) {
+        const an = (j / NA) * Math.PI * 2, x = Math.cos(an) * rr * 1.08, y = Math.sin(an) * rr * 0.86, r = Math.hypot(x, y);
+        let z = r < 0.985 ? Math.sqrt(1.092 - r * r) : 0.349 - (r - 0.985) * 0.6;
+        z += 0.1 * Math.exp(-(((y - 0.8) / 0.28) ** 2)) * Math.max(0, 1 - (x / 1.6) ** 2);  // l'arcade
+        P.push(x, y, z);
+      }
+    }
+    for (let i = 0; i < NR; i++) for (let j = 0; j < NA; j++) {
+      const a = i * NA + j, b = i * NA + ((j + 1) % NA), c = a + NA, d = b + NA;
+      I.push(a, c, b, b, c, d);
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(P, 3));
+    g.setIndex(I); g.computeVertexNormals();
+    return g;
+  })();
+  const EYE_GLSL = `const float EW = 0.9;
+float upE(float x){ float q = clamp(x / EW, -1.0, 1.0); return 0.47 * pow(1.0 - q * q, 0.72) * (1.0 + 0.12 * q) - 0.06; }
+float loE(float x){ float q = clamp(x / EW, -1.0, 1.0); return -0.34 * pow(1.0 - q * q, 0.95) - 0.06 + 0.03 * q; }
+float shut(float x){ return mix(loE(x), upE(x), 0.3); }
+float opU(float x, float o){ return mix(shut(x), upE(x), o); }
+float opL(float x, float o){ return mix(shut(x), loE(x), o); }
+float dome(float x, float y){ float r = length(vec2(x, y)); return r < 0.985 ? sqrt(1.092 - r * r) : 0.349 - (r - 0.985) * 0.6; }`;
+  skinGeo.setAttribute('aGlow', aGlow); skinGeo.setAttribute('aOpen', aOpen); skinGeo.setAttribute('aVis', aVis);
+  const skin = new T.InstancedMesh(skinGeo, new T.ShaderMaterial({ uniforms: { uCol }, fog: false, transparent: true, depthWrite: false,
+    vertexShader: `attribute float aGlow, aOpen, aVis; varying vec3 vL, vN; varying float vG, vO, vV;
+void main(){ vL = position; vN = normal; vG = aGlow; vO = aOpen; vV = aVis; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 uCol; varying vec3 vL, vN; varying float vG, vO, vV;
+${EYE_GLSL}
+void main(){
+  float up = opU(vL.x, vO), lo = opL(vL.x, vO), ax = abs(vL.x);
+  if (ax < EW && vL.y < up && vL.y > lo) discard;  // l'ouverture de l'œil
+  float dE = ax < EW ? min(abs(vL.y - up), abs(vL.y - lo)) : length(vec2(ax - EW, vL.y + 0.05));
+  float rr = length(vec2(vL.x / 1.08, vL.y / 0.86));
+  float al = smoothstep(1.55, 1.05, rr) * vV;
+  if (al < 0.02) discard;
+  float l = 0.3 + 0.7 * clamp(dot(normalize(vN), normalize(vec3(0.15, 0.7, 0.7))), 0.0, 1.0);
+  vec3 c = vec3(0.04, 0.027, 0.024) * l * smoothstep(1.6, 0.9, rr);
+  float cr = exp(-pow((vL.y - upE(vL.x) - 0.17) / 0.045, 2.0)) * step(ax, EW);  // le pli de la paupière
+  c *= 1.0 - 0.65 * cr;
+  c = mix(c, vec3(0.3, 0.1, 0.09) * (0.4 + 0.6 * vG), exp(-dE * dE / 0.0008) * 0.85);  // le bord humide
+  c += uCol * vG * (0.28 * exp(-dE * 10.0) + 0.025 * exp(-dE * 2.5));  // la lueur de l'œil sur la peau
+  gl_FragColor = vec4(c, al); }` }), NE);
+  // les cils : des rubans fins plantés sur le bord des paupières, qui suivent l'ouverture
+  const lashGeo = (() => {
+    const L = [], R = [], I = [];
+    let v = 0;
+    const one = (u, low, rr) => {
+      for (let s = 0; s <= 4; s++) for (const sd of [-1, 1]) { L.push(u, s / 4, sd, low); R.push(rr); }
+      for (let s = 0; s < 4; s++) { const a = v + s * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      v += 10;
+    };
+    for (let k = 0; k < 56; k++) one(-1 + (2 * (k + 0.5)) / 56 + (rnd() - 0.5) * 0.025, 0, rnd());
+    for (let k = 0; k < 16; k++) one(-0.8 + (1.6 * (k + 0.5)) / 16 + (rnd() - 0.5) * 0.04, 1, rnd());
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(R.length * 3), 3));
+    g.setAttribute('lp', new T.Float32BufferAttribute(L, 4)); g.setAttribute('lr', new T.Float32BufferAttribute(R, 1));
+    g.setIndex(I);
+    return g;
+  })();
+  lashGeo.setAttribute('aOpen', aOpen); lashGeo.setAttribute('aVis', aVis);
+  const lash = new T.InstancedMesh(lashGeo, new T.ShaderMaterial({ fog: false, side: T.DoubleSide,
+    vertexShader: `attribute vec4 lp; attribute float lr, aOpen, aVis; varying float vA;
+${EYE_GLSL}
+void main(){
+  float q = lp.x, t = lp.y, low = lp.w, o = aOpen, x0 = q * EW * 0.96;
+  float y0 = low > 0.5 ? opL(x0, o) : opU(x0, o), z0 = dome(x0, y0) + 0.012;
+  float len = (low > 0.5 ? 0.09 * (1.0 - 0.6 * q * q) : 0.3 * (1.0 - 0.55 * q * q)) * (0.65 + 0.6 * lr);
+  float ys = low > 0.5 ? -1.0 : mix(-0.5, 1.0, o);
+  // un cil courbé : il part vers l'avant puis remonte (ou descend en bas), un peu écarté vers les coins
+  vec3 p = vec3(x0 + q * 0.45 * t * len + (lr - 0.5) * 0.05 * t * len, y0 + ys * (0.15 * t + 0.85 * t * t) * len, z0 + (1.0 * t - 0.35 * t * t) * len);
+  p.x += lp.z * (low > 0.5 ? 0.008 : 0.012) * (1.0 - 0.9 * t);
+  vA = aVis;
+  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.0); }`,
+    fragmentShader: `varying float vA; void main(){ if (vA < 0.3) discard; gl_FragColor = vec4(0.014, 0.01, 0.01, 1.0); }` }), NE);
+  // halos : une lueur douce par œil (additif), plus discrète que l'œil
   const haloGeo = new T.PlaneGeometry(1, 1);
   const aHal = new T.InstancedBufferAttribute(new Float32Array(NE), 1);
   haloGeo.setAttribute('aGlow', aHal);
@@ -1941,10 +2023,10 @@ void main(){ vec3 p = normalize(vP); float r = acos(clamp(p.z, -1.0, 1.0)) / ${W
 void main(){ vec3 c = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; float s = length(instanceMatrix[0].xyz);
   vec4 mv = modelViewMatrix * vec4(c, 1.0); mv.xy += position.xy * s; mv.z += s * 0.25; gl_Position = projectionMatrix * mv; vUv = uv; vG = aGlow; }`,
     fragmentShader: `uniform vec3 uCol; varying vec2 vUv; varying float vG;
-void main(){ vec2 p = (vUv - 0.5) * 2.0; float d = length(vec2(p.x, p.y * 1.7)); float a = exp(-d * d * 5.0) * 0.5 + exp(-d * d * 30.0) * 0.6 + exp(-abs(p.y) * 30.0) * exp(-p.x * p.x * 3.0) * 0.25;
+void main(){ vec2 p = (vUv - 0.5) * 2.0; float d = length(vec2(p.x, p.y * 1.8)); float a = exp(-d * d * 6.0) * 0.4 + exp(-abs(p.y) * 34.0) * exp(-p.x * p.x * 4.0) * 0.15;
   gl_FragColor = vec4(uCol * a * vG, 1.0); }` }), NE);
-  for (const m of [scl, iris, lidT, lidB, halo]) { m.frustumCulled = false; sc.add(m); }
-  scl.castShadow = false;
+  for (const m of [ball, skin, lash, halo]) { m.frustumCulled = false; sc.add(m); }
+  skin.renderOrder = 1;
   // poussière qui flotte le long de son chemin
   const motes = [];
   for (let k = 0; k < 700; k++) {
@@ -1952,10 +2034,10 @@ void main(){ vec2 p = (vUv - 0.5) * 2.0; float d = length(vec2(p.x, p.y * 1.7));
   }
   const dust = w3SpSparks(T, motes, true, true);
   sc.add(dust);
-  const tmpQ = new T.Quaternion(), tmpM = new T.Matrix4(), v = new T.Vector3(), tgt = new T.Vector3(), Z0 = new T.Vector3(0, 0, 1), sz = new T.Vector3(), rx = new T.Quaternion(), X1 = new T.Vector3(1, 0, 0);
-  const Yv = new T.Vector3(0, 1, 0), q = new T.Quaternion(), tw = new T.Quaternion(), one = new T.Vector3(1, 1, 1), pa = new T.Vector3(), pb = new T.Vector3(), Bw = new T.Vector3(), head = new T.Vector3();
+  const tmpQ = new T.Quaternion(), tmpM = new T.Matrix4(), v = new T.Vector3(), tgt = new T.Vector3(), sz = new T.Vector3();
+  const mk = new T.Vector3(), Yv = new T.Vector3(0, 1, 0), q = new T.Quaternion(), tw = new T.Quaternion(), one = new T.Vector3(1, 1, 1), pa = new T.Vector3(), pb = new T.Vector3(), Bw = new T.Vector3(), head = new T.Vector3();
   const hz = (x) => { const s = Math.sin(x * 127.1) * 43758.5453; return s - Math.floor(s); };
-  const setColor = (hex) => { col.set(hex); uCol.value = col; scl.material.emissive.set(col); for (const l of [...glowL, pullL]) l.color.set(col); };
+  const setColor = (hex) => { col.set(hex); uCol.value = col; for (const l of [...glowL, pullL]) l.color.set(col); };
   return {
     plan,
     setColor,
@@ -2014,36 +2096,35 @@ void main(){ vec2 p = (vUv - 0.5) * 2.0; float d = length(vec2(p.x, p.y * 1.7));
       chainM.count = li;
       chainM.instanceMatrix.needsUpdate = true; aGl.needsUpdate = true;
       pullL.intensity = pullG * 9;
-      // les yeux : ils le suivent du regard (petites saccades), certains se tournent vers la caméra à la fin
+      // les yeux : le globe le suit du regard (petites saccades), l'amande suit avec retard ; certains se tournent vers la caméra à la fin
       man.J.head.localToWorld(head.set(0, 0.08, 0.04));
+      const wl = w3dRegardAt(plan, t - 0.9);
       let sum = 0;
       for (let i = 0; i < NE; i++) {
-        const e = E[i], op = w3dEyeOpen(plan, e, t), ep = w3dEyePos(plan, e, t);
+        const e = E[i], op = w3dEyeOpen(plan, e, t), ep = w3dEyePos(plan, e, t), vis = w3SpC01((t - e.open + 1.2) / 1.0);
         const p = v.set(ep[0], ep[1], ep[2]);
         const per = 1.2 + hz(i) * 1.2, k = Math.floor((t + e.ph) / per), u = w3SpC01(((t + e.ph) % per) / 0.12);
         const j0 = [hz(i * 3 + k) - 0.5, hz(i * 5 + k) - 0.5], j1 = [hz(i * 3 + k + 1) - 0.5, hz(i * 5 + k + 1) - 0.5];
         tgt.set(head.x + (j0[0] + (j1[0] - j0[0]) * u) * 0.4, head.y + (j0[1] + (j1[1] - j0[1]) * u) * 0.3, head.z);
+        mk.set(0, 1.45, wl.z + 0.15);  // l'amande : vers lui, avec un temps de retard
         const watch = e.look > 0.72 ? w3SpEase((t - plan.tl.look - e.look * 0.6) / 0.5) : 0;  // « ils te voient »
-        if (watch > 0) tgt.lerp(cam.position, watch);
+        if (watch > 0) { tgt.lerp(cam.position, watch); mk.lerp(cam.position, watch); }
+        const s = vis < 0.02 ? 1e-4 : e.s * (1 + 0.03 * Math.sin(t * 2 + e.ph));
+        sz.set(s, s, s);
+        tmpM.lookAt(tgt, p, Yv); tmpQ.setFromRotationMatrix(tmpM);
+        ball.setMatrixAt(i, tmpM.compose(p, tmpQ, sz));
         const dir = tgt.clone().sub(p).normalize();
-        tmpQ.setFromUnitVectors(Z0, dir);
-        const s = e.s * (1 + 0.04 * Math.sin(t * 2 + e.ph));
-        tmpM.compose(p, tmpQ, sz.set(s, s, s));
-        scl.setMatrixAt(i, tmpM); iris.setMatrixAt(i, tmpM);
-        // paupières : ouvertes elles se rangent derrière, fermées elles se rejoignent devant
-        const lo = 1 - op;
-        rx.setFromAxisAngle(X1, -1.95 + 1.95 * lo + 0.05);
-        lidT.setMatrixAt(i, tmpM.clone().multiply(new T.Matrix4().makeRotationFromQuaternion(rx)));
-        rx.setFromAxisAngle(X1, Math.PI + 1.75 - 1.75 * lo - 0.05);
-        lidB.setMatrixAt(i, tmpM.clone().multiply(new T.Matrix4().makeRotationFromQuaternion(rx)));
+        tmpM.lookAt(mk, p, Yv); tmpQ.setFromRotationMatrix(tmpM);
+        tmpM.compose(p, tmpQ, sz);
+        skin.setMatrixAt(i, tmpM); lash.setMatrixAt(i, tmpM);
         const g = op * (1 + 0.7 * kick + 0.6 * pullG) * (0.85 + 0.15 * Math.sin(t * 3.1 + e.ph * 2));
-        aGlow.array[i] = g;
-        aHal.array[i] = g * (0.9 + 0.5 * (1 - w3dEyeNear(plan, t)) * 4);
-        halo.setMatrixAt(i, tmpM.compose(p.addScaledVector(dir, s * 0.9), tmpQ.identity(), sz.set(s * 5.2, s * 5.2, s * 5.2)));
+        aGlow.array[i] = g; aOpen.array[i] = op; aVis.array[i] = vis;
+        aHal.array[i] = g * (0.4 + 0.5 * (1 - w3dEyeNear(plan, t)) * 3);
+        halo.setMatrixAt(i, tmpM.compose(p.addScaledVector(dir, -s * 0.6), tmpQ.identity(), sz.set(s * 3.4, s * 3.4, s * 3.4)));  // derrière le globe : la lueur autour, pas sur la pupille
         sum += op;
       }
-      for (const m of [scl, iris, lidT, lidB, halo]) m.instanceMatrix.needsUpdate = true;
-      aGlow.needsUpdate = true; aHal.needsUpdate = true;
+      for (const m of [ball, skin, lash, halo]) m.instanceMatrix.needsUpdate = true;
+      aGlow.needsUpdate = true; aHal.needsUpdate = true; aOpen.needsUpdate = true; aVis.needsUpdate = true;
       const avg = sum / NE;
       for (const l of glowL) l.intensity = avg * (7 + 6 * kick) + pullG * 4;
       top.intensity = 60 + 30 * (1 - avg * 0.5);

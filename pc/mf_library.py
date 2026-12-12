@@ -704,6 +704,61 @@ def apply_key_bpm(item, key=None, bpm=None, found=False, cfg=None, open_fl=False
     return res
 
 
+# avant de déplacer une prod : ce qui pourrait garder un de ses fichiers ouvert dans ce programme
+# (le lecteur du panneau garde le son ouvert même quand il a fini de jouer) le lâche
+BEFORE_MOVE = []
+MOVE_TRIES = 8
+
+
+def _replace(src, dst):
+    """os.replace qui réessaie quelques secondes : l'antivirus ou l'indexation de Windows
+    ouvrent un fichier qui vient d'arriver, juste le temps de le lire (« Accès refusé »)."""
+    for i in range(MOVE_TRIES):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if i == MOVE_TRIES - 1:
+                raise
+            time.sleep(0.12 * (i + 1))
+
+
+def locked_files(folder, limit=3):
+    """Les fichiers du dossier qu'un autre programme garde ouverts (on essaie de les renommer
+    puis on les remet). Seulement sous Windows : ailleurs un fichier ouvert se renomme."""
+    out = []
+    if not C.WINDOWS or not folder or not Path(folder).is_dir():
+        return out
+    for p in sorted(Path(folder).rglob("*")):
+        if not p.is_file():
+            continue
+        t = p.with_name(p.name + ".mf-test")
+        try:
+            os.replace(p, t)
+        except PermissionError:
+            out.append(p.name)
+            if len(out) >= limit:
+                break
+            continue
+        except OSError:
+            continue
+        try:
+            os.replace(t, p)
+        except OSError:
+            pass
+    return out
+
+
+def _refused(e, item):
+    """« Accès refusé » de Windows → ce qu'il faut faire, en clair."""
+    if not isinstance(e, PermissionError):
+        return str(e)
+    held = locked_files(item.folder) if item.folder else []
+    who = f"« {held[0]} »" + (f" (et {len(held) - 1} autre{'s' if len(held) > 2 else ''})" if len(held) > 1 else "") if held else "un de ses fichiers"
+    return (f"Windows refuse : {who} est ouvert dans un autre programme. Ferme le projet dans FL Studio "
+            "(ou tout ce qui lit ce son), ferme l'Explorateur sur ce dossier, puis réessaie.")
+
+
 def rename(item, new_title, cfg=None, suffix=None):
     """Renomme la prod partout. Tout ou rien. Renvoie le nouveau nom."""
     cfg = cfg if cfg is not None else C.load_config()
@@ -711,6 +766,11 @@ def rename(item, new_title, cfg=None, suffix=None):
     new = plan["new"]
     if new == item.name:
         return new
+    for f in BEFORE_MOVE:
+        try:
+            f(item)
+        except Exception:
+            pass
     moves, backups = [], []  # pour tout remettre en cas d'erreur
 
     def move(src, dst):
@@ -721,10 +781,10 @@ def rename(item, new_title, cfg=None, suffix=None):
         tmp = None
         if dst.exists():  # même fichier, autre casse (Windows) : passage par un nom temporaire
             tmp = src.with_name(src.name + ".mf-renommage")
-            os.replace(src, tmp)
-            os.replace(tmp, dst)
+            _replace(src, tmp)
+            _replace(tmp, dst)
         else:
-            os.replace(src, dst)
+            _replace(src, dst)
         moves.append((src, dst))
 
     def forms(p):
@@ -783,10 +843,10 @@ def rename(item, new_title, cfg=None, suffix=None):
                 pass
         for src, dst in reversed(moves):
             try:
-                os.replace(dst, src)
+                _replace(dst, src)
             except OSError:
                 pass
-        raise LibError(f"renommage annulé : {e}") from e
+        raise LibError(f"renommage annulé : {_refused(e, item)}") from e
     # Favori, suivi des fichiers reçus (le PC ne retélécharge pas une prod renommée)
     new_id = f"p:{new.lower()}" if item.kind == "project" else new.lower()
     favs = cfg.get(item.fav_key) or []

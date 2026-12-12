@@ -354,6 +354,21 @@ class Player:
 PLAYER = Player()
 
 
+def _release(item):
+    """Avant de renommer une prod : le lecteur lâche son fichier s'il en joue (ou en a joué) un."""
+    if not PLAYER.path:
+        return
+    p = str(PLAYER.path).lower()
+    for base in (item.folder, item.wav, item.flp):
+        b = str(base).lower().rstrip("\\/") if base else ""
+        if b and (p == b or p.startswith(b + os.sep.lower()) or p.startswith(b + "/")):
+            PLAYER.stop()
+            return
+
+
+L.BEFORE_MOVE.append(_release)
+
+
 def read_progress():
     """Téléchargement en cours (écrit par le programme en ligne), ou None."""
     try:
