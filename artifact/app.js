@@ -3650,7 +3650,26 @@ function syncChips() {
     c.classList.toggle('on', new RegExp(`[^a-z]${w}[^a-z]`).test(txt));
   });
 }
-promptEl.addEventListener('input', () => { syncChips(); onPromptInput(); });
+const promptClear = $('#promptClear');
+const syncClear = () => { promptClear.hidden = !promptEl.value; };
+promptEl.addEventListener('input', () => { syncChips(); onPromptInput(); syncClear(); });
+promptClear.addEventListener('mousedown', (e) => e.preventDefault());
+promptClear.addEventListener('click', () => { promptEl.value = ''; syncChips(); renderRecognized(); hideAc(); syncClear(); promptEl.focus(); });
+// Effacer même quand le clavier (navigateur intégré au logiciel PC) n'envoie pas la touche ⌫ au champ
+promptEl.addEventListener('keydown', (e) => {
+  if (e.key !== 'Backspace' && e.key !== 'Delete') return;
+  const v = promptEl.value, a = promptEl.selectionStart ?? v.length, b = promptEl.selectionEnd ?? a;
+  const before = v;
+  setTimeout(() => {
+    if (promptEl.value !== before || !before) return; // le navigateur a fait son travail
+    let s = a, t = b;
+    if (s === t) { if (e.key === 'Backspace') s = Math.max(0, s - 1); else t = Math.min(v.length, t + 1); }
+    promptEl.value = v.slice(0, s) + v.slice(t);
+    promptEl.setSelectionRange(s, s);
+    promptEl.dispatchEvent(new Event('input'));
+  }, 0);
+});
+setInterval(syncClear, 800);
 
 // ---------------------------------------------------------------------------
 // Rappeurs reconnus (en direct) + autocomplétion

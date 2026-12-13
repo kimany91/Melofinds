@@ -135,6 +135,10 @@ main {
 .sb-ico { color: var(--faint); width: 20px; height: 20px; }
 .searchbar input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font-size: 17px; font-weight: 600; padding: 10px 4px; }
 .searchbar input::placeholder { color: var(--faint); font-weight: 500; }
+.sb-clear { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 8px; background: none; color: var(--faint); cursor: pointer; }
+.sb-clear:hover { color: var(--text, inherit); background: rgba(127,127,127,.12); }
+.sb-clear svg { width: 16px; height: 16px; }
+.sb-clear[hidden] { display: none; }
 .go { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 9px; padding: 12px 20px; font-weight: 700; font-size: 15px; color: var(--on-accent); background: var(--grad); background-size: 150% 100%; transition: background-position .4s, transform .15s, box-shadow .25s; box-shadow: none; }
 .go svg { display: none; }
 .go:hover { background-position: 100% 0; }

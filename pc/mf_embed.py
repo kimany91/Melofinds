@@ -72,7 +72,8 @@ def launch_args(browser, url, x=None, y=None, w=1100, h=760):
     a = [browser, f"--user-data-dir={profile_dir()}", f"--app={url}", "--remote-debugging-port=0",
          "--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble",
          "--disable-session-crashed-bubble", "--lang=fr", "--accept-lang=fr-FR,fr",
-         "--disable-features=Translate,msTranslateOnLoad,msEdgeStartupBoost", *T.NO_BACKGROUND, f"--window-size={max(200, int(w))},{max(200, int(h))}"]
+         "--disable-features=Translate,msTranslateOnLoad,msEdgeStartupBoost,CalculateNativeWinOcclusion",
+         "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", *T.NO_BACKGROUND, f"--window-size={max(200, int(w))},{max(200, int(h))}"]
     if x is not None and y is not None:  # la fenêtre apparaît déjà à la place de la page
         a.append(f"--window-position={int(x)},{int(y)}")
     return a
@@ -141,6 +142,12 @@ if WINDOWS:
     _U.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
     _U.PostMessageW.argtypes = [wintypes.HWND, ctypes.c_uint, wintypes.WPARAM, wintypes.LPARAM]
     _U.SetFocus.argtypes = [wintypes.HWND]
+    _U.GetParent.argtypes = [wintypes.HWND]
+    _U.GetParent.restype = wintypes.HWND
+    _U.RedrawWindow.argtypes = [wintypes.HWND, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
+    _U.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    _K32 = ctypes.WinDLL("kernel32")
+    RDW_ALL = 0x1 | 0x80 | 0x100 | 0x400  # INVALIDATE | ALLCHILDREN | UPDATENOW | FRAME
 
     GWL_STYLE, GWL_EXSTYLE = -16, -20
     WS_CHILD, WS_POPUP, WS_CAPTION, WS_THICKFRAME = 0x40000000, 0x80000000, 0x00C00000, 0x00040000
@@ -442,12 +449,46 @@ class Panel:
             except Exception:
                 pass
 
+    def show(self, host_hwnd, size):
+        """Retour sur la page : la fenêtre du site revient dans son cadre et se redessine
+        (sinon le navigateur, caché un moment, peut rester blanc)."""
+        if not (WINDOWS and self.alive()):
+            return False
+        try:
+            if _U.GetParent(self.hwnd) != host_hwnd:
+                _U.SetParent(self.hwnd, host_hwnd)
+            _U.ShowWindow(self.hwnd, 5)  # SW_SHOW
+            w, h = int(size[0]), int(size[1])
+            self.resize(w + 1, h)  # petit changement de taille : le navigateur repeint tout
+            self.resize(w, h)
+            _U.RedrawWindow(self.hwnd, None, None, RDW_ALL)
+        except Exception as e:
+            log(f"réaffichage impossible : {e}")
+            return False
+        threading.Thread(target=lambda: self._quiet_eval("window.dispatchEvent(new Event('resize')), 1"), daemon=True).start()
+        return True
+
+    def _quiet_eval(self, expr):
+        try:
+            self._eval(expr)
+        except Exception:
+            pass
+
     def focus(self):
-        if WINDOWS and self.alive():
+        """Donne le clavier au site (toutes les touches, ⌫ compris)."""
+        if not (WINDOWS and self.alive()):
+            return
+        try:
+            me = _K32.GetCurrentThreadId()
+            other = _U.GetWindowThreadProcessId(self.hwnd, None)
+            tied = bool(other and other != me and _U.AttachThreadInput(me, other, True))
             try:
                 _U.SetFocus(self.hwnd)
-            except Exception:
-                pass
+            finally:
+                if tied:
+                    _U.AttachThreadInput(me, other, False)
+        except Exception:
+            pass
 
     def navigate(self, url):
         """Ouvre une adresse du site (recherche, lien de prod) dans la page."""

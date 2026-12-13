@@ -1167,8 +1167,10 @@ def manager_window(selftest=False, embedtest=None):
     def open_view(view):
         panel.service.want_view = view  # page encore en chargement : le site la demande en arrivant
         web_start()
+        if panel.alive():
+            root.after(60, lambda: current["page"] == "search" and panel.show(web_host.winfo_id(), body_size()))
         panel.open_view(view)
-        root.after(200, panel.focus)
+        root.after(250, panel.focus)
     on_show["search"] = lambda: open_view(web.pop("next", None) or "search")
 
     # ================= Promo · Studio 3D : le studio du site (WebGL), rangé DANS la page Promo.
