@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-21T21:16:06.003Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-21T21:31:04.697Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1649,7 +1649,7 @@ body.tr-on { overflow: hidden; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 21/12/2026 à 22:16</p>
+    <p class="build-stamp">Version du 21/12/2026 à 22:31</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -8656,7 +8656,9 @@ function refreshFor(key) {
 
 function detectDevice() {
   const ua = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  return ua || window.innerWidth < 760 ? 'mobile' : 'desktop';
+  // largeur réelle de l'écran : un menu trop large ne doit pas faire croire à un ordinateur
+  const w = Math.min(window.innerWidth, screen.width || Infinity, window.visualViewport?.width || Infinity);
+  return ua || w < 760 ? 'mobile' : 'desktop';
 }
 let device = detectDevice();
 function applyDevice() {

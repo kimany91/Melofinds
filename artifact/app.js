@@ -125,7 +125,9 @@ function refreshFor(key) {
 
 function detectDevice() {
   const ua = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  return ua || window.innerWidth < 760 ? 'mobile' : 'desktop';
+  // largeur réelle de l'écran : un menu trop large ne doit pas faire croire à un ordinateur
+  const w = Math.min(window.innerWidth, screen.width || Infinity, window.visualViewport?.width || Infinity);
+  return ua || w < 760 ? 'mobile' : 'desktop';
 }
 let device = detectDevice();
 function applyDevice() {
