@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { rimeFamily, rimeAnchor, rimeIconOf, trainClock, trainPace, trainTapBpm, trainIsBeat } from '../src/core/rimes.js';
 
 test('rimes : familles à plusieurs syllabes, silhouettes, tempo', () => {
-  const fam = rimeFamily('manège', { n: 10, seed: 1 });
+  const fam = rimeFamily('détresse', { n: 10, seed: 1 });
   assert.ok(fam.length >= 8);
-  assert.ok(fam.filter((r) => r.multi >= 2).length >= 4);
+  assert.ok(fam.filter((r) => r.multi >= 2).length >= 2);
+  assert.ok(!fam.some((r) => ['réflexe', 'herpès', 'délai'].includes(r.w)));  // pas de fausses rimes
   assert.ok(rimeFamily('arbre', { n: 8 }).length >= 6);  // mot rare : des assonances
   assert.ok(!rimeFamily('faire', { n: 20 }).some((r) => r.w === 'refaire'));
   for (let i = 0; i < 20; i++) assert.ok(rimeAnchor({ seed: i + 1 }).family.length >= 6);

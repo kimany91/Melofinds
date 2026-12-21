@@ -47,23 +47,38 @@ const rimeBase = (w) => String(w).toLowerCase().normalize('NFD').replace(/[̀-ͯ
 
 /** Score de rime de b sur a (0 = ne rime pas) et nombre de syllabes qui riment (multi). */
 export function rimeScore(a, b) {
-  if (!a?.rev || !b?.rev) return { score: 0, multi: 0 };
-  let score = 0;
-  let multi = 0;
-  const n = Math.min(a.rev.length, b.rev.length);
-  for (let k = 0; k < n; k++) {
+  if (!a?.rev || !b?.rev) return { score: 0, multi: 0, kind: '' };
+  const v0 = rimeSim(a.rev[0], b.rev[0]);
+  if (!v0) return { score: 0, multi: 0, kind: '' };
+  const cs = rimeCodaSim(a.coda, b.coda);
+  // syllabes d'avant qui riment aussi (rime multisyllabique)
+  let prev = 0;
+  let multi = 1;
+  for (let k = 1; k < Math.min(a.rev.length, b.rev.length); k++) {
     const s = rimeSim(a.rev[k], b.rev[k]);
-    if (!s) break;
-    score += s * (1 + 0.45 * k);
+    if (s < 1) break;  // ×2, ×3 : seulement des voyelles identiques
+    prev += 1;
     multi++;
   }
-  if (!score) return { score: 0, multi: 0 };
-  if (a.coda === b.coda) score += a.coda ? 1 : 0.6;
-  else if (a.coda && b.coda && a.coda.slice(-1) === b.coda.slice(-1)) score += 0.45;
-  else if (!a.coda !== !b.coda) score -= 0.55;
-  else score -= 0.2;
-  if (a.appui && a.appui === b.appui) score += 0.3;
-  return { score, multi };
+  if (v0 === 1 && cs >= 0.75) {
+    // vraie rime : même voyelle finale, même son final (« détresse / tendresse »)
+    let score = 3 + cs + prev * 1.4;
+    if (a.appui && b.appui) score += a.appui === b.appui ? 1.2 : rimeVoice(a.appui) === rimeVoice(b.appui) ? 0.6 : 0;
+    return { score, multi, kind: 'rime' };
+  }
+  if (cs >= 0.5 || (v0 < 1 && cs >= 0.75)) return { score: 1.6 + cs + prev * 0.6, multi, kind: 'proche' };
+  return { score: 0.7 + prev * 0.4, multi: 1, kind: 'asso' };
+}
+// consonnes sourdes/sonores : t/d, s/z, ch/j… se répondent
+const RIME_VOICE = { b: 'p', d: 't', g: 'k', v: 'f', z: 's', Z: 'S' };
+const rimeVoice = (c) => String(c || '').replace(/[bdgvzZ]/g, (x) => RIME_VOICE[x]);
+function rimeCodaSim(x, y) {
+  if (x === y) return 1;
+  if (!x || !y) return 0;
+  if (rimeVoice(x) === rimeVoice(y)) return 0.85;
+  if (Math.min(x.length, y.length) >= 2 && (x.endsWith(y) || y.endsWith(x))) return 0.75;  // « texte » (kst) / « reste » (st)
+  if (x.slice(-1) === y.slice(-1)) return 0.5;
+  return 0;
 }
 
 /** Le mot b est-il une variante de a (même mot, « faire »/« refaire », pluriel…) ? */
@@ -102,16 +117,16 @@ export function rimeFamily(word, opts = {}) {
     for (const b of list) {
       if (b === a || avoid.has(b.w) || rimeTooClose(a.w, b.w)) continue;
       const { score, multi } = rimeScore(a, b);
-      if (score < 0.6) continue;
-      const common = 1 - b.tier * 0.07;
+      if (score < 0.7) continue;
+      const common = 1 - b.tier * 0.09;
       pool.push({ e: b, score, multi, w: score * common * (b.kind === 'x' ? 0.85 : 1) });
     }
   }
   // rimes riches d'abord ; un mot rare (« arbre ») se contente d'assonances
-  const min = [1.5, 1.1, 0.6].find((m) => pool.filter((c) => c.score >= m).length >= n * 2) ?? 0.6;
+  const min = [3.7, 3, 1.6].find((m) => pool.filter((c) => c.score >= m).length >= n * 1.5) ?? 0.7;
   for (let i = pool.length - 1; i >= 0; i--) if (pool[i].score < min) pool.splice(i, 1);
   pool.sort((x, y) => y.w - x.w);
-  const top = pool.slice(0, Math.max(n * 7, 40));
+  const top = pool.slice(0, Math.max(n * 4, 24));
   const out = [];
   const tails = new Map();
   const maxPhr = Math.round(n * (opts.phrases ?? 0.3));
@@ -121,10 +136,10 @@ export function rimeFamily(word, opts = {}) {
     while (out.length < want && top.length && tries++ < 400) {
       // tirage pondéré : les meilleures d'abord, avec du hasard
       let sum = 0;
-      for (const c of top) sum += c.w * c.w;
+      for (const c of top) sum += c.w ** 4;
       let r = rnd() * sum;
       let i = 0;
-      for (; i < top.length - 1; i++) { r -= top[i].w * top[i].w; if (r <= 0) break; }
+      for (; i < top.length - 1; i++) { r -= top[i].w ** 4; if (r <= 0) break; }
       const c = top.splice(i, 1)[0];
       const tail = rimeBase(c.e.w).slice(-3);
       if ((tails.get(tail) || 0) >= 2) continue;
@@ -136,7 +151,7 @@ export function rimeFamily(word, opts = {}) {
     }
   };
   // d'abord des rimes à plusieurs syllabes (si le mot en a), puis le reste
-  const multis = top.filter((c) => c.multi >= 2);
+  const multis = top.filter((c) => c.multi >= 2 && c.score >= 3);
   if (multis.length) {
     const keep = top.splice(0, top.length, ...multis);
     take(Math.ceil(n / 2));

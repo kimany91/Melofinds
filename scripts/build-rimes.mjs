@@ -43,7 +43,7 @@ const VOW = /[aeEioOuy29@AIN]/;
 const nVowels = (p) => (p.match(/[aeEioOuy29@AIN]/g) || []).length;
 
 // Insultes visant des groupes de gens : jamais proposées
-const BAN = new Set(['nègre', 'négro', 'bougnoule', 'youpin', 'pédé', 'tapette', 'gouine', 'bicot', 'raton', 'chinetoque', 'bamboula', 'troon', 'enculé', 'tarlouze', 'tafiole', 'travelo', 'mongol', 'trisomique', 'attardé', 'gogol', 'nazi', 'hitler', 'pédophile', 'pédophilie', 'zoophile', 'inceste', 'viol', 'violeur', 'violer', 'romano', 'manouche', 'bridé', 'niakoué', 'macaque', 'sidaïque', 'isabelle', 'satan', 'hitlérien']);
+const BAN = new Set(['nègre', 'négro', 'bougnoule', 'youpin', 'pédé', 'tapette', 'gouine', 'bicot', 'raton', 'chinetoque', 'bamboula', 'troon', 'enculé', 'tarlouze', 'tafiole', 'travelo', 'mongol', 'trisomique', 'attardé', 'gogol', 'nazi', 'hitler', 'pédophile', 'pédophilie', 'zoophile', 'inceste', 'viol', 'violeur', 'violer', 'romano', 'manouche', 'bridé', 'niakoué', 'macaque', 'sidaïque', 'isabelle', 'satan', 'hitlérien', 'macron', 'napoléon', 'mr', 'sms']);
 const SKIP_POS = new Set(['pronoun', 'determiner', 'article', 'preposition', 'conjunction', 'particle', 'contraction', 'character', 'prefix', 'suffix', 'abbrev', 'symbol', 'name', 'punct']);
 const KEEP_POS = { noun: 'n', adjective: 'a', verb: 'v', adverb: 'd' };
 const WORD_RE = /^[a-zàâäçéèêëîïôöùûüÿœæ]{2,16}$/;
@@ -53,7 +53,7 @@ const out = [];
 const seen = new Set();
 const MAX_RANK = 13000;
 freq.slice(0, MAX_RANK).forEach((w, rank) => {
-  if (!WORD_RE.test(w) || BAN.has(w) || seen.has(w)) return;
+  if (!WORD_RE.test(w) || !/[aeiouyàâäéèêëîïôöùûüÿœæ]/.test(w) || BAN.has(w) || seen.has(w)) return;
   const ps = pos[w] || [];
   if (!ps.length || ps.every((p) => SKIP_POS.has(p))) return;
   const keep = ps.map((p) => KEEP_POS[p]).filter(Boolean);
