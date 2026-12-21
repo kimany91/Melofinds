@@ -409,7 +409,7 @@ class Panel:
         par le pont), et le pont est recréé s'il n'est plus là."""
         if not self.alive():
             return False
-        view = view if view in ("search", "promo", "promo3d", "promo3d-pc") else "search"
+        view = view if view in ("search", "train", "promo", "promo3d", "promo3d-pc") else "search"
 
         def go():
             if self.service and not (self.bridge and self.bridge.alive):

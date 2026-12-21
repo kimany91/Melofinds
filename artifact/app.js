@@ -146,7 +146,7 @@ const LIMITS = () => (WEB
 // ---------------------------------------------------------------------------
 // Navigation
 
-const VIEWS = ['search', 'saved', 'history', ...(window.MF_TARGET === 'web' ? ['recs', 'pc', 'phone', 'promo'] : [])];
+const VIEWS = ['search', 'train', 'saved', 'history', ...(window.MF_TARGET === 'web' ? ['recs', 'pc', 'phone', 'promo'] : [])];
 function showView(name) {
   if (!VIEWS.includes(name)) name = 'search';
   $$('.nav-item').forEach((t) => { const on = t.dataset.view === name; t.classList.toggle('active', on); t.setAttribute('aria-selected', on); });
@@ -158,6 +158,7 @@ function showView(name) {
   if (name === 'pc') { listenPc(); renderPcView(); askPcLib(); }
   if (name === 'phone') phoneRefresh();
   if (name === 'promo') renderPromo();
+  if (name === 'train') renderTrain();
   document.body.classList.toggle('pr-on', name === 'promo');
   if (name !== 'promo') document.body.classList.remove('pr-typing');
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1784,6 +1785,7 @@ function msState() {
   } catch { /* position non gérée */ }
 }
 function playNeighbour(dir) {
+  if (trn.on && trn.cur) { if (dir > 0) trainNext(); else seekBeat(0); return true; }
   const view = $('.view.active') || document;
   const vids = $$('.card[data-vid]', view).map((c) => c.dataset.vid);
   const i = vids.indexOf(player.vid);
@@ -1801,6 +1803,7 @@ function onStateChanged(was, st) {
   }
   if (!player.item || player.status === 'blocked' || rec.state !== 'idle' || take.id) return;
   if (st === 0) { // fin de la prod : en boucle on la relance, sinon la suivante de la liste
+    if (trn.on && trn.cur && player.vid === trn.cur.id) { trainNext(); return; }  // Train : instru suivante
     if (loopOn) { ytSend('seekTo', [0, true]); ytSend('playVideo'); return; }
     if (!playNeighbour(1)) { bgPause(); }
     return;
@@ -8409,6 +8412,551 @@ function renderPromoDesc() {
 }
 
 /*__STUDIO3D__*/
+
+// ---------------------------------------------------------------------------
+// Train : des instrus au hasard qui s'enchaînent (sans pub), tu rappes dessus, et l'écran
+// te souffle des rimes (à plusieurs syllabes) qui tombent sur le tempo de la prod. Quand
+// un mot a sa silhouette (l'arbre, l'oiseau, le mec…), elle se dessine derrière.
+
+const trn = {
+  on: false,
+  theme: String(local.get('trainTheme', 'hasard') || 'hasard'),
+  custom: String(local.get('trainCustom', '') || ''),
+  bars: [2, 4, 8].includes(local.get('trainBars', 4)) ? local.get('trainBars', 4) : 4,
+  cap: [0, 60, 120].includes(local.get('trainCap', 0)) ? local.get('trainCap', 0) : 0,
+  queue: [], seen: new Set((local.get('trainSeen', []) || []).filter((x) => typeof x === 'string')),
+  cur: null, bpm: 140, bpmSrc: '', offset: 0, taps: [], fam: -1, data: null, shown: 0, avoid: [],
+  raf: 0, fetching: null, busy: false, wake: null, drums: null, pin: null, err: '', skipT: 0,
+  silName: '', lastBeat: -1, lastPlaying: null, prevTimer: 0,
+};
+const trainMobile = () => device === 'mobile';
+const trainN = () => (trainMobile() ? 6 : 8);
+const trainThemeLabel = () => (trn.theme === 'custom' ? trn.custom : TRAIN_THEMES.find((t) => t.id === trn.theme)?.label) || 'Au hasard';
+
+// Instrus : recherches YouTube (clé YouTube si tu en as mis une, sinon Piped)
+async function trainSearch(q) {
+  const found = [];
+  if (ytKey()) {
+    const b = await ytApi('search', { part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '30', q });
+    for (const it of b.items || []) {
+      if (it.id?.videoId) found.push({ id: it.id.videoId, title: decodeHtml(it.snippet?.title || ''), channel: String(it.snippet?.channelTitle || '').slice(0, 80), text: decodeHtml(it.snippet?.description || '') });
+    }
+    return found;
+  }
+  const { body } = await pipedGet(`/search?q=${encodeURIComponent(q)}&filter=videos`);
+  for (const it of body?.items || []) {
+    const id = pipedId(it);
+    if (!id || it.type !== 'stream' || it.isShort) continue;
+    found.push({ id, title: it.title || '', channel: String(it.uploaderName || '').slice(0, 80), text: it.shortDescription || '', dur: it.duration > 0 ? it.duration : 0 });
+  }
+  return found;
+}
+function trainFill() {
+  if (!WEB || trn.fetching || trn.queue.length >= 4) return trn.fetching || Promise.resolve();
+  const qs = trainQueries(trn.theme === 'custom' ? trn.custom : trn.theme, { artists: FR_ARTISTS.map((a) => a.name), n: 3 });
+  trn.fetching = (async () => {
+    const got = [];
+    await pool(qs, 3, async (q) => {
+      try { got.push(...await trainSearch(q)); } catch (e) { trn.err = String(e?.message || e?.code || e || '').slice(0, 120); }
+    });
+    for (let i = got.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [got[i], got[j]] = [got[j], got[i]]; }
+    const ids = new Set(trn.queue.map((x) => x.id));
+    if (trn.cur) ids.add(trn.cur.id);
+    for (const v of got) {
+      if (ids.has(v.id) || trn.seen.has(v.id) || !trainIsBeat(v.title, v.dur)) continue;
+      ids.add(v.id);
+      trn.queue.push(v);
+    }
+    if (trn.queue.length > 24) trn.queue.length = 24;
+  })().finally(() => { trn.fetching = null; });
+  return trn.fetching;
+}
+async function trainNext() {
+  if (!trn.on || trn.busy) return;
+  if (!WEB) { trainDrumsStart(); return; }
+  trn.busy = true;
+  try {
+    for (let i = 0; i < 3 && !trn.queue.length && trn.on; i++) {
+      trainStatus(i ? 'Je cherche encore des instrus…' : 'Je cherche des instrus…');
+      await trainFill();
+    }
+    if (!trn.on) return;
+    const v = trn.queue.shift();
+    if (!v) {
+      trainStatus(`Pas d’instru trouvée${trn.err ? ` (${trn.err})` : ''}. Le train roule sur la boucle batterie.`, 6000);
+      trainDrumsStart();
+      return;
+    }
+    trainStatus(null);
+    trn.seen.add(v.id);
+    local.set('trainSeen', [...trn.seen].slice(-600));
+    const item = { id: v.id, url: `https://www.youtube.com/watch?v=${v.id}`, title: v.title || 'Instru', channel: v.channel || '', description: v.text || '', foundBy: ['train'], status: 'done' };
+    trn.cur = item;
+    const b = extractBpm(item.title, item.description);
+    trainSetBpm(b || trainDefaultBpm(trn.theme), b ? 'écrit sur la prod' : 'estimé · tape le tempo');
+    trn.offset = 0;
+    trn.taps = [];
+    trn.skipT = 0;
+    trainDrumsStop();
+    playItem(item);
+    trainHud();
+    trainFill();
+    if (trn.queue[0]) setTimeout(() => adFreePrefetch(trn.queue[0].id), 3000);
+  } finally { trn.busy = false; }
+}
+function trainSetBpm(bpm, src) {
+  trn.bpm = Math.max(50, Math.min(220, Number(bpm) || 140));
+  trn.bpmSrc = src;
+  trn.fam = -1;
+  trainHud();
+}
+
+// Boucle batterie (sans instru : version Claude, ou si YouTube ne répond pas)
+function trainDrumsStart() {
+  if (trn.drums) return;
+  if (player.item) stopPlayer();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) { trainStatus('Ton navigateur ne peut pas jouer la boucle batterie.'); return; }
+  const ctx = new AC();
+  const out = ctx.createGain();
+  out.gain.value = 0.75;
+  out.connect(ctx.destination);
+  const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const nd = noise.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  const d = { ctx, out, noise, t0: ctx.currentTime + 0.12, step: 0, on: true, timer: 0 };
+  trn.drums = d;
+  trn.cur = null;
+  if (!trn.bpmSrc || trn.bpmSrc === 'écrit sur la prod') trainSetBpm(trainDefaultBpm(trn.theme), 'boucle batterie');
+  trn.offset = 0;
+  const hit = (when, kind, vol = 1) => {
+    if (kind === 'k') {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.frequency.setValueAtTime(150, when);
+      o.frequency.exponentialRampToValueAtTime(42, when + 0.13);
+      g.gain.setValueAtTime(vol, when);
+      g.gain.exponentialRampToValueAtTime(0.001, when + 0.42);
+      o.connect(g).connect(out);
+      o.start(when);
+      o.stop(when + 0.45);
+      return;
+    }
+    const s = ctx.createBufferSource();
+    s.buffer = noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.value = kind === 's' ? 1400 : 7500;
+    const g = ctx.createGain();
+    const len = kind === 's' ? 0.2 : kind === 'o' ? 0.22 : 0.045;
+    g.gain.setValueAtTime(vol * (kind === 's' ? 0.7 : 0.22), when);
+    g.gain.exponentialRampToValueAtTime(0.001, when + len);
+    s.connect(f).connect(g).connect(out);
+    s.start(when);
+    s.stop(when + len + 0.02);
+    if (kind === 's') {
+      const o = ctx.createOscillator();
+      const og = ctx.createGain();
+      o.frequency.value = 185;
+      og.gain.setValueAtTime(0.35 * vol, when);
+      og.gain.exponentialRampToValueAtTime(0.001, when + 0.12);
+      o.connect(og).connect(out);
+      o.start(when);
+      o.stop(when + 0.14);
+    }
+  };
+  const bass = (when, f, dur) => {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(0.55, when + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, when + dur);
+    o.connect(g).connect(out);
+    o.start(when);
+    o.stop(when + dur + 0.05);
+  };
+  const ROOTS = [55, 55, 49, 41.2];
+  const tick = () => {
+    if (!trn.drums || trn.drums !== d) return;
+    const stepDur = 60 / trainPace(trn.bpm) / 4;
+    while (d.t0 + d.step * stepDur < ctx.currentTime + 0.14) {
+      const when = d.t0 + d.step * stepDur;
+      const s = d.step % 16;
+      if (when >= ctx.currentTime - 0.01) {
+        if (s === 0 || s === 7 || s === 10) { hit(when, 'k', s ? 0.85 : 1); bass(when, ROOTS[Math.floor(d.step / 16) % 4], stepDur * (s === 0 ? 6 : 3)); }
+        if (s === 4 || s === 12) hit(when, 's');
+        if (s % 2 === 0) hit(when, 'h', s % 4 === 0 ? 1 : 0.6);
+        else if (s === 15 || s === 13) hit(when, 'h', 0.35);
+        if (s === 14) hit(when, 'o', 0.7);
+      }
+      d.step++;
+    }
+  };
+  d.timer = setInterval(tick, 25);
+  tick();
+  trainHud();
+}
+function trainDrumsStop() {
+  const d = trn.drums;
+  if (!d) return;
+  trn.drums = null;
+  clearInterval(d.timer);
+  try { d.ctx.close(); } catch { /* rien */ }
+}
+const trainTime = () => (trn.drums ? Math.max(0, trn.drums.ctx.currentTime - trn.drums.t0) : playerNow());
+const trainPlaying = () => (trn.drums ? trn.drums.ctx.state === 'running' : isPlaying());
+function trainToggle() {
+  haptic();
+  if (trn.drums) {
+    const c = trn.drums.ctx;
+    if (c.state === 'running') c.suspend(); else c.resume();
+    return;
+  }
+  if (player.item) togglePlay(); else trainNext();
+}
+function trainSkip() {
+  haptic();
+  if (!WEB) { trainReroll(); return; }
+  trainDrumsStop();
+  trainNext();
+}
+function trainReroll() {
+  haptic();
+  trn.fam = -2;  // nouvelle famille tout de suite
+  trn.forceFam = true;
+}
+function trainBarsCycle() {
+  trn.bars = trn.bars === 4 ? 2 : trn.bars === 2 ? 8 : 4;
+  local.set('trainBars', trn.bars);
+  trn.fam = -1;
+  trainHud();
+  toast(`Nouvelles rimes toutes les ${trn.bars} mesures`);
+}
+function trainTap() {
+  haptic();
+  const now = performance.now() / 1000;
+  const t = trainTime();
+  if (trn.taps.length && now - trn.taps[trn.taps.length - 1].w > 2.5) trn.taps = [];
+  trn.taps.push({ w: now, t });
+  const b = $('#trTap');
+  b?.classList.remove('hit');
+  void b?.offsetWidth;
+  b?.classList.add('hit');
+  const bpm = trainTapBpm(trn.taps.map((x) => x.w));
+  if (!bpm) { if (b) b.lastChild.textContent = trn.taps.length < 3 ? `Encore ${3 - trn.taps.length}…` : 'Régulier !'; return; }
+  const keep = trn.data;
+  trn.bpm = bpm;
+  trn.bpmSrc = 'tapé par toi';
+  // ta dernière tape tombe sur un temps
+  const per = 60 / trainPace(bpm);
+  trn.offset = ((t % per) + per) % per;
+  trn.fam = trainClock(trainTime(), { bpm: trn.bpm, offset: trn.offset, bars: trn.bars }).fam;
+  trn.data = keep;
+  if (b) b.lastChild.textContent = 'Tape le tempo';
+  trainHud();
+}
+function trainNudge(d) {
+  haptic();
+  trainSetBpm(Math.round(trn.bpm) + d, 'réglé à la main');
+  trn.fam = trainClock(trainTime(), { bpm: trn.bpm, offset: trn.offset, bars: trn.bars }).fam;
+}
+function trainPinWord(w) {
+  haptic();
+  trn.pin = w;
+  trn.forceFam = true;
+}
+async function trainFull() {
+  const st = $('#trainStage');
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await st.requestFullscreen({ navigationUI: 'hide' });
+  } catch { toast('Plein écran refusé par le navigateur'); }
+}
+async function trainWake() {
+  if (!trn.on || trn.wake || !navigator.wakeLock || document.hidden) return;
+  try { trn.wake = await navigator.wakeLock.request('screen'); trn.wake.addEventListener('release', () => { trn.wake = null; }); } catch { /* refusé */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) trainWake(); });
+
+function trainStatus(msg, ms = 0) {
+  const s = $('#trStatus');
+  if (!s) return;
+  clearTimeout(trainStatus.t);
+  s.hidden = !msg;
+  if (msg) s.textContent = msg;
+  if (msg && ms) trainStatus.t = setTimeout(() => { s.hidden = true; }, ms);
+}
+function trainHud() {
+  if (!$('#trainStage')) return;
+  $('#trTheme').textContent = trainThemeLabel();
+  $('#trTitle').textContent = trn.drums ? 'Boucle batterie Melofinds' : trn.cur ? displayTitle(trn.cur.title) : '…';
+  $('#trBpm').textContent = `${Math.round(trn.bpm)} BPM`;
+  const half = trainPace(trn.bpm) !== trn.bpm;
+  $('#trBpmSub').textContent = [half ? 'en demi-temps' : '', trn.bpmSrc].filter(Boolean).join(' · ');
+  $('#trBars').lastChild.textContent = `${trn.bars} mesures`;
+}
+
+// Une famille : le mot de départ, ses rimes qui tombent une à une, et la silhouette
+function trainSplit(w, syll) {
+  const i = rimeTailStart(w, Math.min(3, Math.max(1, syll)));
+  return [w.slice(0, i), w.slice(i)];
+}
+const TRAIN_SLOTS = [[17, 24], [83, 24], [11, 50], [89, 50], [19, 75], [81, 75], [36, 15], [64, 84], [64, 15], [36, 84]];
+function trainFamily(fam) {
+  trn.fam = fam;
+  trn.forceFam = false;
+  const n = trainN();
+  const avoid = new Set(trn.avoid);
+  let d = null;
+  if (trn.pin) {
+    const fam2 = rimeFamily(trn.pin, { n, rnd: Math.random, avoid });
+    if (fam2.length >= 3) d = { w: trn.pin, icon: rimeIconOf(trn.pin), family: fam2 };
+    trn.pin = null;
+  }
+  d ||= rimeAnchor({ n, rnd: Math.random, avoid });
+  trn.avoid.push(d.w, ...d.family.map((x) => x.w));
+  if (trn.avoid.length > 500) trn.avoid.splice(0, trn.avoid.length - 500);
+  trn.data = d;
+  trn.shown = 0;
+  trn.slots = TRAIN_SLOTS.slice(0, Math.max(n, 8)).sort(() => Math.random() - 0.5);
+  const anchor = $('#trAnchor');
+  const best = d.family.reduce((m, x) => Math.max(m, x.multi), 1);
+  const [a, b] = trainSplit(d.w, Math.min(2, best));
+  anchor.replaceChildren(h('span', { class: 'tr-a-in' }, a, h('em', {}, b)));
+  anchor.classList.toggle('long', d.w.length > 9);
+  anchor.classList.remove('slam');
+  void anchor.offsetWidth;
+  anchor.classList.add('slam');
+  const words = $('#trWords');
+  for (const el of [...words.children]) {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 700);
+  }
+  const fl = $('#trFlash');
+  fl.classList.remove('go');
+  void fl.offsetWidth;
+  fl.classList.add('go');
+  trainSil(d.icon);
+}
+function trainReveal(i, burst = 0) {
+  const r = trn.data?.family[i];
+  if (!r) return;
+  const [a, b] = trainSplit(r.w, r.multi);
+  const el = h('button', { type: 'button', class: `tr-w${r.multi >= 2 ? ' multi' : ''}${r.phrase ? ' phr' : ''}`, title: 'Faire rimer sur ce mot', onclick: () => trainPinWord(r.w) },
+    a, h('em', {}, b), r.multi >= 2 ? h('sup', {}, `×${r.multi}`) : null);
+  if (!trainMobile()) {
+    const [x, y] = trn.slots[i % trn.slots.length];
+    el.style.left = `${x + (Math.random() * 4 - 2)}%`;
+    el.style.top = `${y + (Math.random() * 4 - 2)}%`;
+    el.style.setProperty('--dx', `${(50 - x) * 0.6}px`);
+    el.style.setProperty('--dy', `${(46 - y) * 0.6}px`);
+    el.style.setProperty('--rot', `${(Math.random() * 6 - 3).toFixed(1)}deg`);
+  }
+  if (burst) el.style.animationDelay = `${burst * 90}ms`;
+  $('#trWords').append(el);
+  if (r.icon) trainSil(r.icon);
+}
+function trainSil(name) {
+  const box = $('#trSil');
+  if (!box || !name || trn.silName === name) return;
+  trn.silName = name;
+  for (const old of [...box.children]) { old.classList.add('out'); setTimeout(() => old.remove(), 1200); }
+  const svg = document.createElementNS(SVGNS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.innerHTML = rimeIconSvg(name);
+  for (const p of svg.querySelectorAll('path, circle, rect, line, polyline, polygon, ellipse')) p.setAttribute('pathLength', '1');
+  box.append(svg);
+}
+
+function trainTick() {
+  trn.raf = requestAnimationFrame(trainTick);
+  const st = $('#trainStage');
+  if (!st || !trn.on) return;
+  const t = trainTime();
+  const c = trainClock(t, { bpm: trn.bpm, offset: trn.offset, bars: trn.bars });
+  if (trn.forceFam || c.fam !== trn.fam || !trn.data) {
+    const forced = trn.forceFam;
+    trainFamily(c.fam);
+    if (forced) trn.base = c.inFam; else trn.base = 0;
+  }
+  const every = Math.max(1, Math.floor(c.famLen / (trainN() + 1)));
+  const want = Math.min(trn.data.family.length, Math.floor(Math.max(0, c.inFam - (trn.base || 0)) / every) + (trn.base ? 1 : 0));
+  let burst = 0;
+  while (trn.shown < want) trainReveal(trn.shown++, burst++);
+  const playing = trainPlaying();
+  st.style.setProperty('--pulse', playing ? ((1 - c.frac) ** 3).toFixed(3) : '0');
+  st.style.setProperty('--prog', (c.inFam / c.famLen).toFixed(4));
+  if (c.beatIn !== trn.lastBeat) {
+    trn.lastBeat = c.beatIn;
+    $$('#trDots i').forEach((d, i) => d.classList.toggle('on', i === c.beatIn && playing));
+    if (playing && c.beatIn === 0) { st.classList.remove('down'); void st.offsetWidth; st.classList.add('down'); }
+  }
+  if (playing !== trn.lastPlaying) {
+    trn.lastPlaying = playing;
+    $('#trPlay').replaceChildren(icon(playing ? 'pause' : 'play'));
+    st.classList.toggle('paused', !playing);
+  }
+  if (!trn.drums && WEB) {
+    $('#trTapPlay').hidden = player.status !== 'tap';
+    if (trn.cap && playing && t > trn.cap) trainNext();
+    if (player.status === 'blocked' && trn.cur) {
+      if (!trn.skipT) { trn.skipT = performance.now(); trainStatus('Cette instru ne se lit pas ici : je passe à la suivante…', 2500); }
+      else if (performance.now() - trn.skipT > 2500) { trn.skipT = 0; trainNext(); }
+    }
+  }
+}
+
+function trainStageEl() {
+  let st = $('#trainStage');
+  if (st) return st;
+  const btn = (attrs, ...kids) => h('button', { type: 'button', ...attrs }, ...kids);
+  st = h('div', { id: 'trainStage', class: 'tr-stage', hidden: true, role: 'dialog', 'aria-label': 'Mode Train' },
+    h('div', { class: 'tr-bg' }), h('div', { class: 'tr-sil', id: 'trSil', 'aria-hidden': 'true' }),
+    h('div', { class: 'tr-grain' }), h('div', { class: 'tr-vig' }), h('div', { class: 'tr-flash', id: 'trFlash' }),
+    h('div', { class: 'tr-top' },
+      h('div', { class: 'tr-brand' }, h('b', {}, 'TRAIN'), h('span', { id: 'trTheme' })),
+      h('div', { class: 'tr-now' },
+        h('span', { class: 'tr-title', id: 'trTitle' }),
+        h('span', { class: 'tr-bpm' },
+          btn({ class: 'tr-nudge', 'aria-label': 'Tempo -1', onclick: () => trainNudge(-1) }, '−'),
+          h('b', { id: 'trBpm' }),
+          btn({ class: 'tr-nudge', 'aria-label': 'Tempo +1', onclick: () => trainNudge(1) }, '+'),
+          h('small', { id: 'trBpmSub' }))),
+      btn({ class: 'tr-x', 'aria-label': 'Quitter le train', onclick: trainStop }, icon('x'))),
+    h('div', { class: 'tr-center' }, h('div', { class: 'tr-anchor', id: 'trAnchor' }), h('div', { class: 'tr-words', id: 'trWords' })),
+    h('div', { class: 'tr-status', id: 'trStatus', hidden: true }),
+    btn({ class: 'tr-tapplay', id: 'trTapPlay', hidden: true, onclick: () => togglePlay() }, icon('play'), h('span', {}, 'Touche pour lancer le son')),
+    h('div', { class: 'tr-bottom' },
+      h('div', { class: 'tr-meter' }, h('div', { class: 'tr-dots', id: 'trDots' }, h('i'), h('i'), h('i'), h('i')), h('div', { class: 'tr-prog' }, h('i'))),
+      h('div', { class: 'tr-ctrl' },
+        btn({ class: 'tr-b', id: 'trTap', onclick: trainTap, title: 'Tape au moins 3 fois sur le temps (touche T)' }, icon('clock'), h('span', {}, 'Tape le tempo')),
+        btn({ class: 'tr-b', onclick: trainReroll, title: 'Autres rimes (touche R)' }, icon('loop'), h('span', {}, 'Autres rimes')),
+        btn({ class: 'tr-big', id: 'trPlay', onclick: trainToggle, 'aria-label': 'Lecture / pause' }, icon('pause')),
+        btn({ class: 'tr-b', onclick: trainSkip, title: WEB ? 'Instru suivante (flèche droite)' : 'Nouvelles rimes' }, icon('arrow'), h('span', {}, WEB ? 'Instru suivante' : 'Suivant')),
+        btn({ class: 'tr-b', id: 'trBars', onclick: trainBarsCycle, title: 'Changer de rimes toutes les 2, 4 ou 8 mesures' }, icon('spark'), h('span', {}, '')),
+        trainMobile() ? null : btn({ class: 'tr-b', onclick: trainFull, title: 'Plein écran (touche F)' }, icon('ext'), h('span', {}, 'Plein écran')))));
+  document.body.append(st);
+  return st;
+}
+window.addEventListener('keydown', (e) => {
+  if (!trn.on || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  const k = e.key.toLowerCase();
+  const act = { ' ': trainToggle, arrowright: trainSkip, t: trainTap, r: trainReroll, f: trainMobile() ? null : trainFull, escape: document.fullscreenElement ? null : trainStop, arrowup: () => trainNudge(1), arrowdown: () => trainNudge(-1) }[k];
+  if (!act) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (!e.repeat || k.startsWith('arrow')) act();
+}, true);
+
+function trainStart() {
+  const st = trainStageEl();
+  st.classList.toggle('m', trainMobile());
+  trn.on = true;
+  trn.fam = -1;
+  trn.data = null;
+  trn.silName = '';
+  trn.lastPlaying = null;
+  st.hidden = false;
+  document.body.classList.add('tr-on');
+  trainSetBpm(trainDefaultBpm(trn.theme), WEB ? 'estimé · tape le tempo' : 'boucle batterie');
+  trainHud();
+  cancelAnimationFrame(trn.raf);
+  trn.raf = requestAnimationFrame(trainTick);
+  trainWake();
+  if (trainMobile() && st.requestFullscreen) st.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  if (WEB) { trn.queue = trn.queue.filter((v) => !trn.seen.has(v.id)); trainNext(); } else trainDrumsStart();
+}
+function trainStop() {
+  trn.on = false;
+  cancelAnimationFrame(trn.raf);
+  trainDrumsStop();
+  if (trn.cur && player.item && player.vid === trn.cur.id) stopPlayer();
+  trn.cur = null;
+  try { trn.wake?.release(); } catch { /* rien */ }
+  trn.wake = null;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  const st = $('#trainStage');
+  if (st) st.hidden = true;
+  document.body.classList.remove('tr-on');
+  $('#trWords')?.replaceChildren();
+  $('#trSil')?.replaceChildren();
+}
+
+// Page Train : réglages + aperçu animé des rimes
+function renderTrain() {
+  const box = $('#trainSetup');
+  if (!box) return;
+  if (!box.dataset.ready) {
+    box.dataset.ready = '1';
+    const chips = h('div', { class: 'tr-chips', role: 'radiogroup', 'aria-label': 'Thème des instrus' });
+    const custom = h('input', { type: 'text', class: 'tr-custom', placeholder: 'Ou un rappeur, une vibe… (Ninho, trap triste)', 'aria-label': 'Thème libre', value: trn.custom, maxlength: '60' });
+    const paint = () => $$('.chip', chips).forEach((c) => c.classList.toggle('on', c.dataset.id === trn.theme));
+    for (const t of TRAIN_THEMES) {
+      chips.append(h('button', { type: 'button', class: 'chip', 'data-id': t.id, onclick: () => { trn.theme = t.id; local.set('trainTheme', t.id); trn.queue = []; paint(); } }, t.label));
+    }
+    custom.addEventListener('input', () => {
+      trn.custom = custom.value.trim();
+      local.set('trainCustom', trn.custom);
+      trn.queue = [];
+      trn.theme = trn.custom ? 'custom' : 'hasard';
+      local.set('trainTheme', trn.theme);
+      paint();
+    });
+    const seg = (label, opts, get, set) => h('div', { class: 'tr-opt' }, h('span', {}, label),
+      h('div', { class: 'tr-seg' }, ...opts.map(([v, txt]) => {
+        const b = h('button', { type: 'button', class: get() === v ? 'on' : null, onclick: () => { set(v); $$('button', b.parentNode).forEach((x) => x.classList.toggle('on', x === b)); } }, txt);
+        return b;
+      })));
+    box.append(
+      h('div', { class: 'tr-hero' },
+        h('p', { class: 'tr-kicker' }, 'Mode entraînement'),
+        h('h1', {}, 'Train'),
+        h('p', { class: 'tr-lead' }, WEB
+          ? 'Des instrus au hasard, à la suite, sans fin et sans pub. Tu rappes, et l’écran te souffle des rimes qui tombent sur le tempo de la prod.'
+          : 'Tu rappes, et l’écran te souffle des rimes qui tombent sur le tempo. Ici le train roule sur une boucle batterie ; les instrus YouTube au hasard sont dans l’appli et sur le site.'),
+        h('div', { class: 'tr-preview', id: 'trPreview', 'aria-live': 'off' })),
+      WEB ? h('div', { class: 'tr-card' }, h('h2', {}, 'Le thème des instrus'), chips, custom) : null,
+      h('div', { class: 'tr-card' }, h('h2', {}, 'Le rythme'),
+        seg('Nouvelles rimes toutes les', [[8, '8 mesures'], [4, '4 mesures'], [2, '2 mesures']], () => trn.bars, (v) => { trn.bars = v; local.set('trainBars', v); }),
+        WEB ? seg('Chaque instru', [[0, 'En entier'], [120, '2 min'], [60, '1 min']], () => trn.cap, (v) => { trn.cap = v; local.set('trainCap', v); }) : null),
+      h('button', { type: 'button', class: 'go tr-go', onclick: trainStart }, h('span', {}, 'Monter dans le train'), icon('arrow')),
+      h('p', { class: 'tr-how' },
+        `Les rimes viennent d’un lexique de ${rimeLexicon().list.length.toLocaleString('fr-FR')} mots et expressions avec leur prononciation : rimes riches, assonances et rimes à plusieurs syllabes (×2, ×3). `,
+        'Le tempo est lu dans le titre de la prod ; sinon tape-le (touche T). Touche un mot pour faire rimer la suite dessus. ',
+        trainMobile() ? 'L’écran reste allumé pendant le train.' : 'Raccourcis : Espace pause, → instru suivante, R autres rimes, F plein écran.'),
+      h('p', { class: 'tr-credit' }, 'Prononciations : Wiktionnaire (CC BY-SA 4.0) via @langle/fr · silhouettes : Lucide (ISC)'));
+    paint();
+  }
+  trainPreview();
+}
+function trainPreview() {
+  clearInterval(trn.prevTimer);
+  const p = $('#trPreview');
+  if (!p) return;
+  const show = () => {
+    if (!$('#view-train')?.classList.contains('active') || trn.on) { clearInterval(trn.prevTimer); return; }
+    const d = rimeAnchor({ n: 5, rnd: Math.random });
+    const [a, b] = trainSplit(d.w, Math.min(2, d.family.reduce((m, x) => Math.max(m, x.multi), 1)));
+    p.replaceChildren(...[
+      d.icon ? h('span', { class: 'tr-p-sil', 'aria-hidden': 'true' }) : null,
+      h('b', {}, a, h('em', {}, b)),
+      h('span', { class: 'tr-p-list' }, ...d.family.map((r, i) => {
+        const [x, y] = trainSplit(r.w, r.multi);
+        return h('span', { style: `animation-delay:${0.35 + i * 0.22}s` }, x, h('em', {}, y));
+      }))].filter(Boolean));
+    if (d.icon) {
+      const svg = document.createElementNS(SVGNS, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.innerHTML = rimeIconSvg(d.icon);
+      for (const q of svg.querySelectorAll('path, circle, rect, line, polyline, polygon, ellipse')) q.setAttribute('pathLength', '1');
+      p.firstChild.append(svg);
+    }
+  };
+  show();
+  trn.prevTimer = setInterval(show, 3600);
+}
 
 applyDevice();
 syncLoopUi();

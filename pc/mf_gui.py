@@ -878,7 +878,7 @@ def manager_window(selftest=False, embedtest=None):
     nav_ind = tk.Frame(side, bg=ACCENT2, width=3, height=24)  # indicateur de la page, il glisse
     pages, nav_items = {}, {}
     current = {"page": None}
-    NAV_ICONS = {"search": "search", "promo": "sparkles", "home": "list-music", "prods": "folder-open", "flmake": "file-music",
+    NAV_ICONS = {"search": "search", "train": "mic-vocal", "promo": "sparkles", "home": "list-music", "prods": "folder-open", "flmake": "file-music",
                  "devices": "smartphone", "settings": "settings"}
 
     def nav_item(key, text, glyph):
@@ -906,7 +906,7 @@ def manager_window(selftest=False, embedtest=None):
         t.configure(fg=FG if (on or hover) else MUTED)
         g.configure(image=ico(NAV_ICONS.get(key, "circle-dot"), 20, "accent" if on else "fg" if hover else "muted"))
 
-    for k, txt, gl in (("search", "Rechercher", ""), ("promo", "Promo", ""), ("home", "File d'attente", ""), ("prods", "Mes projets FL", ""), ("flmake", "FLmake", ""),
+    for k, txt, gl in (("search", "Rechercher", ""), ("train", "Train", ""), ("promo", "Promo", ""), ("home", "File d'attente", ""), ("prods", "Mes projets FL", ""), ("flmake", "FLmake", ""),
                        ("devices", "Appareils", ""), ("settings", "Réglages", "")):
         nav_item(k, txt, gl)
 
@@ -1046,7 +1046,7 @@ def manager_window(selftest=False, embedtest=None):
             if k != key:
                 f.place_forget()
         f, t, s = pages[key]
-        if key in ("search", "promo3d", "promo"):
+        if key in ("search", "train", "promo3d", "promo"):
             head.pack_forget()
         elif not head.winfo_ismapped():
             head.pack(fill="x", before=body)
@@ -1061,7 +1061,7 @@ def manager_window(selftest=False, embedtest=None):
         if slide["job"]:
             root.after_cancel(slide["job"])
             slide["job"] = None
-        t0, start = time.time(), (0 if same or key in ("search", "promo3d", "promo") else 28)
+        t0, start = time.time(), (0 if same or key in ("search", "train", "promo3d", "promo") else 28)
 
         def step():
             k = min(1.0, (time.time() - t0) / 0.18)
@@ -1155,7 +1155,7 @@ def manager_window(selftest=False, embedtest=None):
         if st == "ready" and not panel.alive():  # navigateur fermé : on le relance à la prochaine visite
             panel.state = "idle"
             st = "idle"
-            if current["page"] == "search":
+            if current["page"] in ("search", "train"):
                 web_start()
         if (st, panel.detail) != web["seen"]:
             web["seen"] = (st, panel.detail)
@@ -1168,10 +1168,13 @@ def manager_window(selftest=False, embedtest=None):
         panel.service.want_view = view  # page encore en chargement : le site la demande en arrivant
         web_start()
         if panel.alive():
-            root.after(60, lambda: current["page"] == "search" and panel.show(web_host.winfo_id(), body_size()))
+            root.after(60, lambda: current["page"] in ("search", "train") and panel.show(web_host.winfo_id(), body_size()))
         panel.open_view(view)
         root.after(250, panel.focus)
     on_show["search"] = lambda: open_view(web.pop("next", None) or "search")
+    # Train : le même site (même fenêtre), sur la page Train (instrus au hasard + rimes)
+    pages["train"] = (s_outer, "Train", "")
+    on_show["train"] = lambda: open_view("train")
 
     # ================= Promo · Studio 3D : le studio du site (WebGL), rangé DANS la page Promo.
     # Il part de ton projet en cours (son, extrait) ; « Utiliser ce monde » le filme sur ton son et

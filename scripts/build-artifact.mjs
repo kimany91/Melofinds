@@ -34,6 +34,9 @@ const MODULES = [
   'src/core/world3d.js',
   'src/core/special3d.js',
   'src/core/sculpt.js',
+  'src/core/rimedata.js',
+  'src/core/rimeicons.js',
+  'src/core/rimes.js',
   'src/youtube/demo.js',
 ];
 
