@@ -5,6 +5,7 @@
 import { normalize, hasWord, escapeRe } from './text.js';
 import { MOODS, INSTRUMENTS, GENRES, GENRE_BY_ID } from './genres.js';
 import { findArtists } from './artistmatch.js';
+import { ALBUMS } from './albums.js';
 
 // Profondeur de recherche. Le mobile démarre en « rapide » (moins de requêtes,
 // moins de données), le PC en « normal ». On peut forcer « approfondie ».
@@ -93,6 +94,30 @@ function detectGenres(n) {
 }
 
 const US_GENRES = new Map(ARTISTS.map((a) => [a.name, a.genres]));
+
+// Albums cités (« Yeezus », « Whole Lotta Red »…)
+const ALBUM_INDEX = ALBUMS.map(([names, title, artist, genres, words]) => ({ names: names.map(normalize), title, artist, genres, words }));
+function detectAlbums(n) {
+  return ALBUM_INDEX.map((a) => ({ ...a, said: a.names.find((x) => hasWord(n, x)) })).filter((a) => a.said);
+}
+// Mots qui ne disent rien du son : on les enlève pour garder ce que tu as vraiment cherché
+const FILLER = new Set(('a au aux avec beat beats ce cette comme d de des du en est et facon fait genre il instru instrumental instrumentale '
+  + 'j je l la le les ma mais me mes moi mon mood ou par plus pour prod prods qui quoi ressemble ressemblant sa son sons style sur t ta te '
+  + 'tes ton tu type un une veux vibe vibes cherche cherches trouve trouver album albums truc trucs y free profit for ffp bpm hard')
+  .split(' '));
+
+/** Ce que l'algo n'a pas reconnu dans ta demande (« yeezus », un nom de beatmaker…) */
+function leftoverWords(n, { moods, instruments, found, albums }) {
+  let t = ` ${n} `;
+  const cut = (w) => { if (w) t = t.replace(new RegExp(`(^|[^a-z0-9])${escapeRe(normalize(w))}(?=$|[^a-z0-9])`, 'g'), '$1 '); };
+  for (const a of albums) cut(a.said);
+  for (const f of found) { cut(f.said); cut(f.name); }
+  for (const h of aliasHits(n)) cut(n.slice(h.s, h.e));
+  for (const m of moods) m.matched.forEach(cut);
+  for (const i of NORM_INSTR) if (instruments.includes(i.id)) i.nwords.forEach(cut);
+  t = t.replace(/\b\d{2,3}\s*bpm\b|\bbpm\s*\d{2,3}\b/g, ' ');
+  return t.split(/[^a-z0-9$&']+/).filter((w) => w.length > 1 && !FILLER.has(w)).join(' ').trim();
+}
 // Nom à taper sur YouTube (« Bu$hi » → « Bushi », apostrophes simples)
 const ytName = (name) => name.replace(/[’‘]/g, "'").replace(/\$/g, 's');
 
@@ -118,7 +143,9 @@ export function buildPlan(prompt = '', opts = {}) {
   const instruments = detectInstruments(n);
   const namedGenres = detectGenres(n);
   // Rappeurs cités (FR ou US), même mal écrits : « à la luther », « la feve »…
-  const found = findArtists(prompt);
+  const albums = detectAlbums(n);
+  // l'artiste de l'album cité compte comme cité (« yeezus » → Kanye West)
+  const found = findArtists(albums.length ? `${prompt} ${albums.map((a) => a.artist).join(' ')}` : prompt);
   const namedArtists = found.filter((f) => f.type === 'us').map((f) => ({ name: f.name, genres: US_GENRES.get(f.name) || [f.entry.genre] }));
   const namedFr = found.filter((f) => f.type === 'fr').map((f) => f.entry.fr);
   for (const f of found) if (!f.exact) notes.push(`J’ai compris « ${f.said} » comme ${f.name}.`);
@@ -138,6 +165,8 @@ export function buildPlan(prompt = '', opts = {}) {
       }
     }
     if (namedGenres.includes(g.id)) { score += 8; why.unshift('cité directement'); }
+    const alb = albums.find((a) => a.genres.includes(g.id));
+    if (alb) { score += 10 - alb.genres.indexOf(g.id) * 2; why.unshift(`son de ${alb.title}`); }
     if (namedArtists.some((a) => a.genres.includes(g.id))) { score += 6; why.unshift('artiste cité'); }
     for (const fr of namedFr) {
       const i = fr.styles.indexOf(g.id);
@@ -154,11 +183,14 @@ export function buildPlan(prompt = '', opts = {}) {
 
   let selected;
   const top = scored[0];
+  const free = leftoverWords(n, { moods, instruments, found, albums });
   if (!top || top.score <= 0) {
     selected = [GENRE_BY_ID.trap, GENRE_BY_ID['melodic-trap']].map((g) => ({ id: g.id, label: g.label, score: 0, why: ['par défaut'], bpm: g.bpm }));
-    notes.push('Aucune ambiance reconnue : recherche par défaut en trap / melodic trap. Essaie des mots comme « sombre », « rapide », « mélodique », « drill », « Lil Uzi »…');
+    notes.push(free
+      ? `Je cherche « ${free} » tel quel sur YouTube (avec quelques prods trap en plus).`
+      : 'Aucune ambiance reconnue : recherche par défaut en trap / melodic trap. Essaie des mots comme « sombre », « rapide », « mélodique », « drill », « Lil Uzi »…');
   } else {
-    const forced = scored.filter((g) => namedGenres.includes(g.id));
+    const forced = scored.filter((g) => namedGenres.includes(g.id) || albums.some((a) => a.genres.includes(g.id)));
     const rest = scored.filter((g) => !namedGenres.includes(g.id) && g.score > 0 && g.score >= top.score * 0.6);
     selected = [...forced, ...rest].slice(0, Math.max(depth.genres, forced.length));
   }
@@ -223,6 +255,22 @@ export function buildPlan(prompt = '', opts = {}) {
   const named = artists.filter((a) => a.reason === 'cité dans ta demande');
   const instrumentEn = { piano: 'piano', guitar: 'guitar', synth: 'synth', strings: 'violin', flute: 'flute', bells: 'bells', choir: 'choir', sax: 'sax', '808': '808', orchestra: 'orchestral' };
 
+  // Ta recherche telle quelle d'abord : l'algo ne connaît pas tout (un album, un beatmaker, un mot…)
+  for (const a of albums) {
+    addQuery(`${ytName(a.artist)} ${a.title} type beat${sfx}`, `album ${a.title} (${a.artist})`);
+    addQuery(`${a.title} type beat${sfx}`, `album ${a.title}`);
+    if (a.words) addQuery(`${a.words} ${ytName(a.artist)} type beat${sfx}`, `le son de ${a.title} : ${a.words}`);
+  }
+  const typed = n.replace(/\b(une?|des|la|le|les|prod|prods|instru|style|genre|comme|a la|à la|type ?beats?|beats?)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  if (typed && typed.length <= 60 && free) addQuery(`${typed} type beat${sfx}`, 'ta recherche telle quelle');
+  if (free) {
+    addQuery(`${free} type beat${sfx}`, `« ${free} » tel quel`);
+    if (!top || top.score <= 0 || !found.length) {
+      addQuery(`${free} instrumental${sfx}`, `« ${free} » tel quel`);
+      addQuery(`${free} type beat 2026${sfx}`, `« ${free} » tel quel`);
+    }
+  }
+
   // Les beatmakers FR font aussi des « <rappeur FR> type beat »
   for (const fr of namedFr.slice(0, 2)) addQuery(`${ytName(fr.name)} type beat${sfx}`, `type beats faits pour ${fr.name}`);
   for (const a of named) addQuery(`${a.name} type beat${sfx}`, `artiste que tu as cité`);
@@ -280,6 +328,8 @@ export function buildPlan(prompt = '', opts = {}) {
     recognized: found.map((f) => (f.type === 'fr'
       ? { name: f.name, type: 'fr', said: f.said, exact: f.exact, styles: f.entry.fr.styles.map((id) => GENRE_BY_ID[id]?.label).filter(Boolean), us: f.entry.fr.us, note: f.entry.fr.note }
       : { name: f.name, type: 'us', said: f.said, exact: f.exact, styles: [GENRE_BY_ID[f.entry.genre]?.label].filter(Boolean), us: [] })),
+    // Mots tapés à retrouver dans les titres (album, mot inconnu)
+    terms: [...albums.map((a) => a.title), ...(free ? [free] : [])],
     licenseSuffix: suffix,
     queries: finalQueries,
     notes,

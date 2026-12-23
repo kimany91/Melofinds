@@ -36,6 +36,8 @@ export function analyzeVideo(video, plan) {
   if (plan) {
     if (plan.artists.some((a) => hasWord(nt, normalize(a.name)))) score += 8;
     if (styles.some((s) => plan.genres.some((g) => g.id === s.id))) score += 6;
+    // Ce que tu as tapé et que l'algo ne connaissait pas (« yeezus »…) : en plein dans le titre = très pertinent
+    if ((plan.terms || []).some((t) => hasWord(nt, normalize(t)))) score += 12;
     const wanted = new Set(plan.moods.map((m) => m.id));
     score += moods.filter((m) => wanted.has(m)).length * 3;
     if (bpm && plan.bpmRange) {

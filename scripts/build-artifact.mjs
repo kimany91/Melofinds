@@ -16,6 +16,7 @@ const MODULES = [
   'src/core/genres.js',
   'src/core/frartists.js',
   'src/core/artistmatch.js',
+  'src/core/albums.js',
   'src/core/license.js',
   'src/core/bpm.js',
   'src/core/planner.js',
