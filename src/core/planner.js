@@ -272,8 +272,16 @@ export function buildPlan(prompt = '', opts = {}) {
   }
 
   // Les beatmakers FR font aussi des « <rappeur FR> type beat »
-  for (const fr of namedFr.slice(0, 2)) addQuery(`${ytName(fr.name)} type beat${sfx}`, `type beats faits pour ${fr.name}`);
-  for (const a of named) addQuery(`${a.name} type beat${sfx}`, `artiste que tu as cité`);
+  // L'artiste que tu cites passe avant tout : plusieurs recherches « <artiste> type beat »,
+  // les sons proches ne viennent qu'après.
+  const direct = [...namedFr.slice(0, 2).map((fr) => ({ name: ytName(fr.name), why: `type beats faits pour ${fr.name}`, with: fr.us[0] })),
+    ...named.slice(0, 2).map((a) => ({ name: a.name, why: 'artiste que tu as cité', with: null }))];
+  for (const d of direct) addQuery(`${d.name} type beat${sfx}`, d.why);
+  for (const d of direct) {
+    addQuery(`${d.name} type beat 2026${sfx}`, `${d.why} (récentes)`);
+    addQuery(`type beat ${d.name}${sfx}`, d.why);
+    if (d.with) addQuery(`${d.name} x ${d.with} type beat${sfx}`, `${d.why}, façon ${d.with}`);
+  }
   for (const a of artists.filter((x) => x.reason.startsWith('son proche de'))) addQuery(`${a.name} type beat${sfx}`, `${a.reason} (${a.genreLabel})`);
   for (const a of firstPerGenre) addQuery(`${a.name} type beat${sfx}`, `artiste phare du courant ${a.genreLabel}`);
   if (selected[0]) {
@@ -329,7 +337,7 @@ export function buildPlan(prompt = '', opts = {}) {
       ? { name: f.name, type: 'fr', said: f.said, exact: f.exact, styles: f.entry.fr.styles.map((id) => GENRE_BY_ID[id]?.label).filter(Boolean), us: f.entry.fr.us, note: f.entry.fr.note }
       : { name: f.name, type: 'us', said: f.said, exact: f.exact, styles: [GENRE_BY_ID[f.entry.genre]?.label].filter(Boolean), us: [] })),
     // Mots tapés à retrouver dans les titres (album, mot inconnu)
-    terms: [...albums.map((a) => a.title), ...(free ? [free] : [])],
+    terms: [...albums.map((a) => a.title), ...namedFr.map((fr) => ytName(fr.name)), ...namedArtists.map((a) => a.name), ...(free ? [free] : [])],
     licenseSuffix: suffix,
     queries: finalQueries,
     notes,
