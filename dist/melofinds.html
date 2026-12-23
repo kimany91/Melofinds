@@ -1629,7 +1629,7 @@ body.tr-on { overflow: hidden; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 21/12/2026 à 22:31</p>
+    <p class="build-stamp">Version du 23/12/2026 à 17:26</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -2732,6 +2732,59 @@ function suggestArtists(partial, limit = 6) {
 const ARTIST_COUNT = { fr: FR_ARTISTS.length, us: seenUs.size };
 
 
+// ===== src/core/albums.js =====
+// Albums (et époques) que les gens citent pour décrire un son : « une prod à la Yeezus »,
+// « vibe Whole Lotta Red », « style Ipséité ». Chacun donne l'artiste, les courants et
+// quelques mots (anglais) qui décrivent le son, pour les recherches YouTube.
+//   [noms possibles, titre, artiste, courants, mots]
+const ALBUMS = [
+  [['yeezus'], 'Yeezus', 'Kanye West', ['industrial', 'experimental'], 'industrial distorted'],
+  [['my beautiful dark twisted fantasy', 'mbdtf', 'dark twisted fantasy'], 'MBDTF', 'Kanye West', ['soul-sample', 'experimental'], 'epic orchestral'],
+  [['808s and heartbreak', '808s & heartbreak', '808s'], '808s & Heartbreak', 'Kanye West', ['emo-rap', 'experimental'], 'sad synth'],
+  [['graduation'], 'Graduation', 'Kanye West', ['pop-rap', 'soul-sample'], 'stadium synth'],
+  [['college dropout', 'late registration'], 'College Dropout', 'Kanye West', ['soul-sample', 'boom-bap'], 'soul sample'],
+  [['life of pablo', 'tlop'], 'The Life of Pablo', 'Kanye West', ['soul-sample', 'experimental'], 'gospel'],
+  [['donda'], 'Donda', 'Kanye West', ['experimental', 'cinematic-trap'], 'gospel organ'],
+  [['vultures'], 'Vultures', 'Kanye West', ['experimental', 'trap'], 'dark'],
+  [['rodeo', 'days before rodeo'], 'Rodeo', 'Travis Scott', ['cloud', 'dark-trap'], 'psychedelic'],
+  [['astroworld'], 'Astroworld', 'Travis Scott', ['cloud', 'dark-trap'], 'psychedelic'],
+  [['utopia'], 'Utopia', 'Travis Scott', ['dark-trap', 'experimental'], 'dark psychedelic'],
+  [['whole lotta red', 'wlr'], 'Whole Lotta Red', 'Playboi Carti', ['rage'], 'rage synth'],
+  [['die lit'], 'Die Lit', 'Playboi Carti', ['plugg', 'cloud'], 'pierre bourne'],
+  [['eternal atake'], 'Eternal Atake', 'Lil Uzi Vert', ['melodic-hype'], 'synth'],
+  [['luv is rage'], 'Luv Is Rage', 'Lil Uzi Vert', ['melodic-hype', 'emo-rap'], 'melodic'],
+  [['to pimp a butterfly', 'tpab'], 'To Pimp a Butterfly', 'Kendrick Lamar', ['jazz-chill', 'soul-sample'], 'jazz'],
+  [['good kid maad city', 'good kid m a a d city', 'gkmc'], 'good kid, m.A.A.d city', 'Kendrick Lamar', ['west-coast'], 'west coast'],
+  [['igor'], 'Igor', 'Tyler, The Creator', ['experimental', 'rnb-rap'], 'synth soul'],
+  [['flower boy'], 'Flower Boy', 'Tyler, The Creator', ['jazz-chill'], 'jazzy chill'],
+  [['call me if you get lost', 'cmiygl'], 'Call Me If You Get Lost', 'Tyler, The Creator', ['soul-sample'], 'soul sample'],
+  [['blonde'], 'Blonde', 'Frank Ocean', ['rnb-rap'], 'guitar ambient'],
+  [['after hours', 'starboy'], 'After Hours', 'The Weeknd', ['rnb-rap', 'toronto'], '80s synth'],
+  [['take care', 'nothing was the same', 'nwts'], 'Take Care', 'Drake', ['toronto'], 'ovo ambient'],
+  [['ds2', 'dirty sprite'], 'DS2', 'Future', ['dark-trap', 'trap'], 'dark'],
+  [['heroes and villains', 'heroes villains', 'not all heroes wear capes'], 'Heroes & Villains', '21 Savage', ['cinematic-trap', 'dark-trap'], 'metro boomin dark'],
+  [['savage mode'], 'Savage Mode', '21 Savage', ['dark-trap'], 'metro boomin dark'],
+  [['slime season', 'jeffery'], 'Slime Season', 'Young Thug', ['trap'], 'bouncy'],
+  [['a great chaos'], 'A Great Chaos', 'Ken Carson', ['rage'], 'rage'],
+  [['goodbye and good riddance', 'goodbye & good riddance'], 'Goodbye & Good Riddance', 'Juice WRLD', ['emo-rap'], 'guitar'],
+  [['illmatic'], 'Illmatic', 'Nas', ['boom-bap'], 'old school jazz'],
+  [['the infamous', 'shook ones'], 'The Infamous', 'Mobb Deep', ['hardcore-boom-bap'], 'dark piano'],
+  [['36 chambers', 'enter the wu tang'], '36 Chambers', 'Wu-Tang Clan', ['hardcore-boom-bap'], 'old school'],
+  [['meet the woo'], 'Meet the Woo', 'Pop Smoke', ['ny-drill'], 'brooklyn drill'],
+  [['ipseite', 'lithopedion', 'qalf', 'batterie faible'], 'Ipséité', 'Damso', [], 'dark'],
+  [['dans la legende', 'deux freres', 'que la famille', 'le monde chico'], 'Dans la légende', 'PNL', [], 'cloud'],
+  [['destin', 'comme prevu', 'jefe'], 'Destin', 'Ninho', [], 'melodic'],
+  [['jvlivs', 'a7', 'anarchie'], 'JVLIVS', 'SCH', [], 'cinematic'],
+  [['civilisation', 'la fete est finie'], 'Civilisation', 'Orelsan', [], 'electronic'],
+  [['trinity', 'mr anderson', 'l etrange histoire de mr anderson'], 'Trinity', 'Laylow', [], 'futuristic'],
+  [['la menace fantome', 'lmf', 'riyad sadio'], 'LMF', 'Freeze Corleone', [], 'dark'],
+  [['paradise', 'sincerement'], 'Paradise', 'Hamza', [], 'melodic'],
+  [['or noir'], 'Or Noir', 'Kaaris', [], 'hard'],
+  [['cyborg', 'feu', 'les etoiles vagabondes'], 'Feu', 'Nekfeu', [], 'boom bap'],
+  [['temps mort', 'futur', 'trone', 'ultra'], 'Futur', 'Booba', [], 'hard'],
+];
+
+
 // ===== src/core/license.js =====
 // Analyse de licence : lit le titre + TOUTE la description d'une vidéo et
 // décide si la prod peut être sortie sur Spotify gratuitement.
@@ -3485,6 +3538,30 @@ function detectGenres(n) {
 }
 
 const US_GENRES = new Map(ARTISTS.map((a) => [a.name, a.genres]));
+
+// Albums cités (« Yeezus », « Whole Lotta Red »…)
+const ALBUM_INDEX = ALBUMS.map(([names, title, artist, genres, words]) => ({ names: names.map(normalize), title, artist, genres, words }));
+function detectAlbums(n) {
+  return ALBUM_INDEX.map((a) => ({ ...a, said: a.names.find((x) => hasWord(n, x)) })).filter((a) => a.said);
+}
+// Mots qui ne disent rien du son : on les enlève pour garder ce que tu as vraiment cherché
+const FILLER = new Set(('a au aux avec beat beats ce cette comme d de des du en est et facon fait genre il instru instrumental instrumentale '
+  + 'j je l la le les ma mais me mes moi mon mood ou par plus pour prod prods qui quoi ressemble ressemblant sa son sons style sur t ta te '
+  + 'tes ton tu type un une veux vibe vibes cherche cherches trouve trouver album albums truc trucs y free profit for ffp bpm hard')
+  .split(' '));
+
+/** Ce que l'algo n'a pas reconnu dans ta demande (« yeezus », un nom de beatmaker…) */
+function leftoverWords(n, { moods, instruments, found, albums }) {
+  let t = ` ${n} `;
+  const cut = (w) => { if (w) t = t.replace(new RegExp(`(^|[^a-z0-9])${escapeRe(normalize(w))}(?=$|[^a-z0-9])`, 'g'), '$1 '); };
+  for (const a of albums) cut(a.said);
+  for (const f of found) { cut(f.said); cut(f.name); }
+  for (const h of aliasHits(n)) cut(n.slice(h.s, h.e));
+  for (const m of moods) m.matched.forEach(cut);
+  for (const i of NORM_INSTR) if (instruments.includes(i.id)) i.nwords.forEach(cut);
+  t = t.replace(/\b\d{2,3}\s*bpm\b|\bbpm\s*\d{2,3}\b/g, ' ');
+  return t.split(/[^a-z0-9$&']+/).filter((w) => w.length > 1 && !FILLER.has(w)).join(' ').trim();
+}
 // Nom à taper sur YouTube (« Bu$hi » → « Bushi », apostrophes simples)
 const ytName = (name) => name.replace(/[’‘]/g, "'").replace(/\$/g, 's');
 
@@ -3510,7 +3587,9 @@ function buildPlan(prompt = '', opts = {}) {
   const instruments = detectInstruments(n);
   const namedGenres = detectGenres(n);
   // Rappeurs cités (FR ou US), même mal écrits : « à la luther », « la feve »…
-  const found = findArtists(prompt);
+  const albums = detectAlbums(n);
+  // l'artiste de l'album cité compte comme cité (« yeezus » → Kanye West)
+  const found = findArtists(albums.length ? `${prompt} ${albums.map((a) => a.artist).join(' ')}` : prompt);
   const namedArtists = found.filter((f) => f.type === 'us').map((f) => ({ name: f.name, genres: US_GENRES.get(f.name) || [f.entry.genre] }));
   const namedFr = found.filter((f) => f.type === 'fr').map((f) => f.entry.fr);
   for (const f of found) if (!f.exact) notes.push(`J’ai compris « ${f.said} » comme ${f.name}.`);
@@ -3530,6 +3609,8 @@ function buildPlan(prompt = '', opts = {}) {
       }
     }
     if (namedGenres.includes(g.id)) { score += 8; why.unshift('cité directement'); }
+    const alb = albums.find((a) => a.genres.includes(g.id));
+    if (alb) { score += 10 - alb.genres.indexOf(g.id) * 2; why.unshift(`son de ${alb.title}`); }
     if (namedArtists.some((a) => a.genres.includes(g.id))) { score += 6; why.unshift('artiste cité'); }
     for (const fr of namedFr) {
       const i = fr.styles.indexOf(g.id);
@@ -3546,11 +3627,14 @@ function buildPlan(prompt = '', opts = {}) {
 
   let selected;
   const top = scored[0];
+  const free = leftoverWords(n, { moods, instruments, found, albums });
   if (!top || top.score <= 0) {
     selected = [GENRE_BY_ID.trap, GENRE_BY_ID['melodic-trap']].map((g) => ({ id: g.id, label: g.label, score: 0, why: ['par défaut'], bpm: g.bpm }));
-    notes.push('Aucune ambiance reconnue : recherche par défaut en trap / melodic trap. Essaie des mots comme « sombre », « rapide », « mélodique », « drill », « Lil Uzi »…');
+    notes.push(free
+      ? `Je cherche « ${free} » tel quel sur YouTube (avec quelques prods trap en plus).`
+      : 'Aucune ambiance reconnue : recherche par défaut en trap / melodic trap. Essaie des mots comme « sombre », « rapide », « mélodique », « drill », « Lil Uzi »…');
   } else {
-    const forced = scored.filter((g) => namedGenres.includes(g.id));
+    const forced = scored.filter((g) => namedGenres.includes(g.id) || albums.some((a) => a.genres.includes(g.id)));
     const rest = scored.filter((g) => !namedGenres.includes(g.id) && g.score > 0 && g.score >= top.score * 0.6);
     selected = [...forced, ...rest].slice(0, Math.max(depth.genres, forced.length));
   }
@@ -3615,6 +3699,22 @@ function buildPlan(prompt = '', opts = {}) {
   const named = artists.filter((a) => a.reason === 'cité dans ta demande');
   const instrumentEn = { piano: 'piano', guitar: 'guitar', synth: 'synth', strings: 'violin', flute: 'flute', bells: 'bells', choir: 'choir', sax: 'sax', '808': '808', orchestra: 'orchestral' };
 
+  // Ta recherche telle quelle d'abord : l'algo ne connaît pas tout (un album, un beatmaker, un mot…)
+  for (const a of albums) {
+    addQuery(`${ytName(a.artist)} ${a.title} type beat${sfx}`, `album ${a.title} (${a.artist})`);
+    addQuery(`${a.title} type beat${sfx}`, `album ${a.title}`);
+    if (a.words) addQuery(`${a.words} ${ytName(a.artist)} type beat${sfx}`, `le son de ${a.title} : ${a.words}`);
+  }
+  const typed = n.replace(/\b(une?|des|la|le|les|prod|prods|instru|style|genre|comme|a la|à la|type ?beats?|beats?)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  if (typed && typed.length <= 60 && free) addQuery(`${typed} type beat${sfx}`, 'ta recherche telle quelle');
+  if (free) {
+    addQuery(`${free} type beat${sfx}`, `« ${free} » tel quel`);
+    if (!top || top.score <= 0 || !found.length) {
+      addQuery(`${free} instrumental${sfx}`, `« ${free} » tel quel`);
+      addQuery(`${free} type beat 2026${sfx}`, `« ${free} » tel quel`);
+    }
+  }
+
   // Les beatmakers FR font aussi des « <rappeur FR> type beat »
   for (const fr of namedFr.slice(0, 2)) addQuery(`${ytName(fr.name)} type beat${sfx}`, `type beats faits pour ${fr.name}`);
   for (const a of named) addQuery(`${a.name} type beat${sfx}`, `artiste que tu as cité`);
@@ -3672,6 +3772,8 @@ function buildPlan(prompt = '', opts = {}) {
     recognized: found.map((f) => (f.type === 'fr'
       ? { name: f.name, type: 'fr', said: f.said, exact: f.exact, styles: f.entry.fr.styles.map((id) => GENRE_BY_ID[id]?.label).filter(Boolean), us: f.entry.fr.us, note: f.entry.fr.note }
       : { name: f.name, type: 'us', said: f.said, exact: f.exact, styles: [GENRE_BY_ID[f.entry.genre]?.label].filter(Boolean), us: [] })),
+    // Mots tapés à retrouver dans les titres (album, mot inconnu)
+    terms: [...albums.map((a) => a.title), ...(free ? [free] : [])],
     licenseSuffix: suffix,
     queries: finalQueries,
     notes,
@@ -3747,6 +3849,8 @@ function analyzeVideo(video, plan) {
   if (plan) {
     if (plan.artists.some((a) => hasWord(nt, normalize(a.name)))) score += 8;
     if (styles.some((s) => plan.genres.some((g) => g.id === s.id))) score += 6;
+    // Ce que tu as tapé et que l'algo ne connaissait pas (« yeezus »…) : en plein dans le titre = très pertinent
+    if ((plan.terms || []).some((t) => hasWord(nt, normalize(t)))) score += 12;
     const wanted = new Set(plan.moods.map((m) => m.id));
     score += moods.filter((m) => wanted.has(m)).length * 3;
     if (bpm && plan.bpmRange) {
