@@ -549,8 +549,31 @@ SHIM = r"""(() => {
   };
   window.__mfPcReply = (id, ok, data) => { const w = wait.get(id); if (!w) return; wait.delete(id); if (ok) w.ok(data); else w.no(new Error(String(data || 'erreur'))); };
   window.__mfPcEvent = (e) => { fns.forEach((f) => { try { f(e); } catch (x) { /* rien */ } }); };
+  // Liens externes (YouTube, Tunebat…) : dans ton vrai Chrome, pas dans cette fenêtre
+  // (sinon Google / YouTube demandent « je ne suis pas un robot »).
+  const ext = (u) => { try { const x = new URL(u, location.href); return /^https?:$/.test(x.protocol) && x.origin !== location.origin ? x.href : null; } catch { return null; } };
+  const out = (u) => { try { mfPcBridge(JSON.stringify({ id: ++n, cmd: 'open-url', args: { url: u } })); return true; } catch { return false; } };
+  const onLink = (e) => {
+    if (e.defaultPrevented || (e.type === 'auxclick' && e.button !== 1)) return;
+    const a = e.target.closest && e.target.closest('a[href]');
+    const u = a && ext(a.href);
+    if (u && out(u)) e.preventDefault();
+  };
+  addEventListener('click', onLink); // après les gestionnaires du site (lecture dans la page…)
+  addEventListener('auxclick', onLink);
+  const wopen = window.open.bind(window);
+  window.open = (u, ...r) => { const x = u && ext(String(u)); return x && out(x) ? null : wopen(u, ...r); };
   window.dispatchEvent(new Event('mfpc-ready'));
 })();"""
+
+# Ouvre un lien dans le vrai Chrome de l'utilisateur (donné par mf_gui au démarrage).
+OPEN_URL = None
+
+
+def _open_default(url):
+    import webbrowser
+    webbrowser.open(url)
+
 
 MIME = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska",
         ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".flac": "audio/flac", ".ogg": "audio/ogg",
@@ -686,6 +709,16 @@ class Bridge:
             return
         if not self._page_ok():  # seulement le site Melofinds
             self.js(f"__mfPcReply({rid}, false, {json.dumps('page non autorisée')})")
+            return
+
+        if cmd == "open-url":  # lien externe de la page → le vrai navigateur de l'utilisateur
+            url = str(args.get("url") or "")[:2000]
+            if url.startswith(("https://", "http://")) and not any(c in url for c in "\r\n\"<> "):
+                try:
+                    (OPEN_URL or _open_default)(url)
+                except Exception as e:
+                    self.log(f"lien non ouvert : {e}")
+            self.js(f"__mfPcReply({rid}, true, null)")
             return
 
         def progress(text="", pct=None):

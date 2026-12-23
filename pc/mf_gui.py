@@ -102,6 +102,9 @@ def open_url(url):
     webbrowser.open(url)
 
 
+E.OPEN_URL = open_url  # liens externes du site intégré → ton vrai Chrome
+
+
 def open_site():
     """Ouvre Melofinds Web dans Chrome (sinon le navigateur par défaut)."""
     open_url(SITE_URL)
