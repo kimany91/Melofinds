@@ -892,10 +892,10 @@ function m3Warm() {
   m3.wait = mac.init((k) => { $('#m3Bar').style.width = `${Math.round(k * 100)}%`; }).then(() => {
     m3.mac = mac; m3Size(); mac.setProds(m3Prods());
     mac.e = 1 - m3.p; mac.go(m3.at || 'search'); mac.camera(0, true);
-    m3.pg = new M3Pages(mac); if (!m3.on) return mac;
+    m3.pg = new M3Pages(mac); $('#m3Load').hidden = true; $('#m3').classList.add('ready');
+    if (!m3.on) return mac;  // coupé pendant le chargement : prête pour la prochaine fois
     document.documentElement.classList.add('m3-gl'); m3Dock(); m3Paint(); m3.pg.listen(true);
     if (!m3.menu) { m3Turn(0.999); m3Land(900); } else m3Turn(1);
-    $('#m3Load').hidden = true; $('#m3').classList.add('ready');
     m3Wake(2500);
     return mac;
   }).catch((e) => {
@@ -1028,6 +1028,11 @@ function m3Set(on, start) {
     scrollTo(0, 0);
   }
 }
+// le programme PC (Réglages → « Activer le mode 3D ») lit et change ce réglage par ici
+window.mfMode3d = (v) => {
+  if (typeof v === 'boolean' && v !== m3.on) { if ($('#drawer').classList.contains('open')) closeDrawer(); m3Set(v); }
+  return m3.on;
+};
 // 2D de base ; le mode 3D s'active dans les Paramètres (openSettings) et reste retenu
 function m3Init() {
   $('#brand').addEventListener('click', () => { m3.pg?.endSwap(); m3Open(); });

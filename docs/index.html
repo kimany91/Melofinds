@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-26T13:00:45.989Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-26T13:49:37.978Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1817,7 +1817,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 26/12/2026 à 14:00</p>
+    <p class="build-stamp">Version du 26/12/2026 à 14:49</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -9339,7 +9339,8 @@ function showView(name) {
 }
 $$('.nav-item').forEach((t) => t.addEventListener('click', () => showView(t.dataset.view)));
 // Melofinds PC : le menu du logiciel (Rechercher / Promo) affiche directement la bonne page
-window.mfShowView = (v) => showView(v);
+// (en 3D, « Rechercher » du logiciel laisse la machine à l'écran : c'est le menu principal)
+window.mfShowView = (v) => { if (v === 'search' && m3.on && m3.menu) return; showView(v); };
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v)) showView(v); });
 $('#brand').addEventListener('click', () => showView('search'));
 
@@ -23144,10 +23145,10 @@ function m3Warm() {
   m3.wait = mac.init((k) => { $('#m3Bar').style.width = `${Math.round(k * 100)}%`; }).then(() => {
     m3.mac = mac; m3Size(); mac.setProds(m3Prods());
     mac.e = 1 - m3.p; mac.go(m3.at || 'search'); mac.camera(0, true);
-    m3.pg = new M3Pages(mac); if (!m3.on) return mac;
+    m3.pg = new M3Pages(mac); $('#m3Load').hidden = true; $('#m3').classList.add('ready');
+    if (!m3.on) return mac;  // coupé pendant le chargement : prête pour la prochaine fois
     document.documentElement.classList.add('m3-gl'); m3Dock(); m3Paint(); m3.pg.listen(true);
     if (!m3.menu) { m3Turn(0.999); m3Land(900); } else m3Turn(1);
-    $('#m3Load').hidden = true; $('#m3').classList.add('ready');
     m3Wake(2500);
     return mac;
   }).catch((e) => {
@@ -23280,6 +23281,11 @@ function m3Set(on, start) {
     scrollTo(0, 0);
   }
 }
+// le programme PC (Réglages → « Activer le mode 3D ») lit et change ce réglage par ici
+window.mfMode3d = (v) => {
+  if (typeof v === 'boolean' && v !== m3.on) { if ($('#drawer').classList.contains('open')) closeDrawer(); m3Set(v); }
+  return m3.on;
+};
 // 2D de base ; le mode 3D s'active dans les Paramètres (openSettings) et reste retenu
 function m3Init() {
   $('#brand').addEventListener('click', () => { m3.pg?.endSwap(); m3Open(); });

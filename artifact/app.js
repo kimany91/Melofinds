@@ -168,7 +168,8 @@ function showView(name) {
 }
 $$('.nav-item').forEach((t) => t.addEventListener('click', () => showView(t.dataset.view)));
 // Melofinds PC : le menu du logiciel (Rechercher / Promo) affiche directement la bonne page
-window.mfShowView = (v) => showView(v);
+// (en 3D, « Rechercher » du logiciel laisse la machine à l'écran : c'est le menu principal)
+window.mfShowView = (v) => { if (v === 'search' && m3.on && m3.menu) return; showView(v); };
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v)) showView(v); });
 $('#brand').addEventListener('click', () => showView('search'));
 
