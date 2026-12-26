@@ -60,6 +60,17 @@ si tu peux vraiment sortir ton son sur Spotify sans payer.
    utilisées. ⭐ pour la mettre en favori et la relancer en un clic. 💾 pour
    garder une prod.
 
+## Mode 3D (facultatif)
+
+Le bouton **3D** en haut transforme Melofinds en studio : une machine géante sert de menu principal.
+Chaque poste ouvre une page (la loupe : Rechercher, la machine à cheminée : Promo, le juke-box : Mes sons…).
+La machine reste visible derrière chaque page ; l'onglet **Menu** à droite y ramène. **Version classique** remet
+l'affichage d'avant. Rien de 3D n'est téléchargé tant que le mode n'est pas activé.
+
+- `src/core/machine.js` : les formes sculptées, la place des postes, le passage machine ↔ page (testé par `test/machine.test.js`)
+- `artifact/machine3d.js` : le rendu (Three.js) et l'interface ; `artifact/mode3d.css` : les pages en volume
+- Si une forme ou une couleur change dans `machine.js`, augmenter `M3_SHAPE_V` (les sculptures sont gardées en cache)
+
 ## L'ouvrir dans Claude (sans rien installer)
 
 Une version de Melofinds est publiée comme page dans Claude : elle s'ouvre

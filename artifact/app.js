@@ -164,6 +164,7 @@ function showView(name) {
   document.body.classList.toggle('pr-on', name === 'promo');
   if (name !== 'promo') document.body.classList.remove('pr-typing');
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  window.mfM3?.seen(name);  // mode 3D : la caméra va au bon poste
 }
 $$('.nav-item').forEach((t) => t.addEventListener('click', () => showView(t.dataset.view)));
 // Melofinds PC : le menu du logiciel (Rechercher / Promo) affiche directement la bonne page
@@ -8415,6 +8416,8 @@ function renderPromoDesc() {
 
 /*__STUDIO3D__*/
 
+/*__MACHINE3D__*/
+
 // ---------------------------------------------------------------------------
 // Train : des instrus au hasard qui s'enchaînent (sans pub), tu rappes dessus, et l'écran
 // te souffle des rimes (à plusieurs syllabes) qui tombent sur le tempo de la prod. Quand
@@ -8984,5 +8987,6 @@ showView(location.hash.slice(1) || local.get('view', 'search'));
 setupTarget();
 persist.init();
 promoInit();
+m3Init();
 window.claude?.use?.('sample').then((s) => { sampleFn = s || null; }).catch(() => {});
 })();

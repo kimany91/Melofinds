@@ -35,6 +35,7 @@ const MODULES = [
   'src/core/world3d.js',
   'src/core/special3d.js',
   'src/core/sculpt.js',
+  'src/core/machine.js',
   'src/core/rimedata.js',
   'src/core/rimeicons.js',
   'src/core/rimes.js',
@@ -56,9 +57,9 @@ const core = MODULES.map((m) => stripModule(read(m), m)).join('\n\n');
 const BUILD_ID = new Date().toISOString();
 const html = read('artifact/template.html')
   .replace('__BUILD__', () => new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(' ', ' à '))
-  .replace('/*__STYLE__*/', () => read('artifact/style.css'))
+  .replace('/*__STYLE__*/', () => `${read('artifact/style.css')}\n${read('artifact/mode3d.css')}`)
   .replace('/*__CORE__*/', () => core.replace(/<\/script/gi, '<\\/script'))
-  .replace('/*__APP__*/', () => read('artifact/app.js').replace('/*__STUDIO3D__*/', () => `${read('artifact/studio3d.js')}\n${read('artifact/special3d.js')}`).replace(/<\/script/gi, '<\\/script'));
+  .replace('/*__APP__*/', () => read('artifact/app.js').replace('/*__STUDIO3D__*/', () => `${read('artifact/studio3d.js')}\n${read('artifact/special3d.js')}`).replace('/*__MACHINE3D__*/', () => read('artifact/machine3d.js')).replace(/<\/script/gi, '<\\/script'));
 
 mkdirSync(join(ROOT, 'dist'), { recursive: true });
 writeFileSync(join(ROOT, 'dist/melofinds.html'), html);
