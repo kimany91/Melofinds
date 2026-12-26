@@ -118,6 +118,7 @@ def main():
         return p
 
     def run():
+        nonlocal ox, oy
         t0 = time.time()
         while panel.state not in ("ready", "error") and time.time() - t0 < 60:
             time.sleep(0.3)
@@ -143,6 +144,13 @@ def main():
         tries("alt-tab, sans cliquer", lambda: (panel._eval("document.querySelector('#prompt').focus(),1"), ui(panel.focus), keeps.append(other()), U.keybd_event(0x12, 0, 0, 0), U.SetForegroundWindow(top), U.keybd_event(0x12, 0, 2, 0)), False)
         tries("réduit puis rouvert", lambda: (U.ShowWindow(top, 6), time.sleep(1.5), U.ShowWindow(top, 9), time.sleep(1)))
         tries("page cachée puis montrée", lambda: (ui(host.pack_forget), time.sleep(1), ui(lambda: host.pack(fill="both", expand=True)), ui(root.focus_force)))
+        ui(lambda: root.attributes("-fullscreen", True))
+        time.sleep(1.5)
+        ox, oy = host.winfo_rootx(), host.winfo_rooty()
+        ui(lambda: panel.resize(host.winfo_width(), host.winfo_height()))
+        time.sleep(1)
+        tries("plein écran", lambda: None)
+        tries("plein écran, puis autre appli", lambda: keeps.append(other()))
         for p in keeps:
             p.kill()
         print("clavier rendu", count[0], "fois")
