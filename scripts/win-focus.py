@@ -18,6 +18,11 @@ U, K = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
 U.GetAncestor.restype = U.GetForegroundWindow.restype = U.FindWindowW.restype = wintypes.HWND
 U.GetAncestor.argtypes = [wintypes.HWND, ctypes.c_uint]
 U.SetForegroundWindow.argtypes = U.IsIconic.argtypes = [wintypes.HWND]
+U.IsChild.argtypes = [wintypes.HWND, wintypes.HWND]
+U.IsWindowVisible.argtypes = [wintypes.HWND]
+U.GetAsyncKeyState.restype = ctypes.c_short
+U.WindowFromPoint.argtypes, U.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
+U.MoveWindow.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.BOOL]
 U.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 
 
@@ -56,6 +61,28 @@ def typ(s):
     time.sleep(0.5)
 
 
+def inside(self, h):
+    return bool(h) and (h == self.hwnd or bool(U.IsChild(self.hwnd, h)))
+
+
+def guard(self, typing=False):
+    """PROTOTYPE (ira dans mf_embed.Panel)."""
+    if not self.alive() or not U.IsWindowVisible(self.hwnd):
+        return False
+    keys = [U.GetAsyncKeyState(k) for k in (1, 2)]
+    pressed = any(k & 0x8001 for k in keys)
+    top, g = U.GetAncestor(self.hwnd, 2), GUI()
+    g.cb = ctypes.sizeof(g)
+    if U.GetForegroundWindow() != top or not U.GetGUIThreadInfo(0, ctypes.byref(g)) or g.flags & 0x1E or inside(self, g.focus):
+        return False
+    pt = wintypes.POINT()
+    U.GetCursorPos(ctypes.byref(pt))
+    if (pressed and inside(self, U.WindowFromPoint(pt))) or not (typing or pressed):
+        self.focus()
+        return True
+    return False
+
+
 def main():
     root = tk.Tk()
     root.title("Essai clavier")
@@ -68,6 +95,16 @@ def main():
     panel = E.Panel()
     panel.online = False
     panel.start(host.winfo_id(), (host.winfo_rootx(), host.winfo_rooty()), (host.winfo_width(), host.winfo_height()))
+    count = [0]
+
+    def keep():
+        try:
+            w = root.focus_get()
+        except KeyError:
+            w = None
+        count[0] += bool(guard(panel, bool(w and w.winfo_viewable() and w.winfo_class() == "Entry")))
+        root.after(60, keep)
+    keep()
     out, top = [], U.GetAncestor(root.winfo_id(), 2)
     ox, oy = host.winfo_rootx(), host.winfo_rooty()
 
@@ -97,6 +134,8 @@ def main():
     def other():  # une autre appli passe devant
         p = subprocess.Popen(["notepad.exe"])
         time.sleep(3)
+        U.MoveWindow(U.GetForegroundWindow(), 700, 500, 300, 200, True)  # à côté de la barre de recherche
+        time.sleep(0.5)
         print("devant :", who(U.GetForegroundWindow()), flush=True)
         return p
 
@@ -112,6 +151,14 @@ def main():
         tries("sans cliquer après focus", lambda: (panel._eval("document.querySelector('#prompt').focus(),1"), ui(panel.focus)), False)
         tries("clavier pris par le logiciel", lambda: ui(root.focus_force))
         tries("champ du logiciel", lambda: ui(side.focus_force))
+        typ("abc")  # le champ du logiciel garde le clavier tant qu'on ne clique pas dans la page
+        ui(lambda: side.delete(0, "end"))
+        ui(side.focus_force)
+        typ("abc")
+        got = []
+        ui(lambda: got.append(side.get()))
+        out.append({"cas": "écrire dans un champ du logiciel", "ok": got == ["abc"], "champ": got})
+        print(json.dumps(out[-1], ensure_ascii=False), flush=True)
         tries("autre appli puis barre de titre", lambda: (keeps.append(other()), click(500, 52)))
         tries("autre appli puis clic direct", lambda: (keeps.append(other())))
         tries("autre appli puis retour (alt-tab)", lambda: (keeps.append(other()), U.keybd_event(0x12, 0, 0, 0), U.SetForegroundWindow(top), U.keybd_event(0x12, 0, 2, 0)))
@@ -120,6 +167,7 @@ def main():
         tries("page cachée puis montrée", lambda: (ui(host.pack_forget), time.sleep(1), ui(lambda: host.pack(fill="both", expand=True)), ui(root.focus_force)))
         for p in keeps:
             p.kill()
+        print("clavier rendu", count[0], "fois")
         print("BILAN", sum(o["ok"] for o in out), "/", len(out), flush=True)
         panel.close()
         os._exit(0 if out and all(o["ok"] for o in out) else 1)
