@@ -640,9 +640,30 @@ def run_embedtest(root, show, panel, out):
                 root.after(150, full_check)
                 return
             res["full"] = [bool(wide)]
+            f11(True)
+        full_check()
+
+    def f11(on):  # demandé par la page, comme la touche F11
+        try:
+            panel._eval("mfPc.call('app.do', {do: 'full'}), 1")
+        except Exception as e:
+            res["f11"] = [str(e)[:200]]
+        root.after(2500, lambda: f11_check(on))
+
+    def f11_check(on):
+        try:
+            m = json.loads(panel._eval("JSON.stringify([innerWidth * devicePixelRatio, innerHeight * devicePixelRatio])"))
+            sw, sh, w, h = root.winfo_screenwidth(), root.winfo_screenheight(), root.winfo_width(), root.winfo_height()
+            whole = (w, h) == (sw, sh) and abs(m[0] - w) <= 3 and abs(m[1] - h) <= 3
+            res.setdefault("f11", []).append(bool(whole if on else (w, h) != (sw, sh) and abs(m[0] - w) <= 3))
+            res.setdefault("f11_px", []).append([sw, sh, w, h, *m, panel.alive()])
+        except Exception as e:
+            res.setdefault("f11", []).append(str(e)[:200])
+        if on:
+            f11(False)
+        else:
             panel.mode3d(False)
             root.after(1500, back_2d)
-        full_check()
 
     def back_2d():  # coupé : la barre de gauche revient
         res["full"].append(bool(not root._full["on"] and panel.size[0] < root.winfo_width() - 100))
@@ -1085,6 +1106,12 @@ def manager_window(selftest=False, embedtest=None):
         else:
             side.pack(side="left", fill="y", before=main)
             side_line.pack(side="left", fill="y", before=main)
+
+    def screen_toggle():  # F11 : tout l'écran, sans barre de titre ni barre des tâches ; encore F11 : comme avant
+        on = not root.attributes("-fullscreen")
+        root.attributes("-fullscreen", on)
+        return "Plein écran · F11 pour quitter" if on else ""
+    root.bind("<F11>", lambda e: screen_toggle() and None)
 
     def m3_set(v):
         m3["on"] = bool(v)
@@ -3042,7 +3069,7 @@ def manager_window(selftest=False, embedtest=None):
     panel.service.on_app = {k: in_ui(f) for k, f in {
         "online": app_online, "folder.pick": change_proj_dir, "folder.open": open_folder, "tpl.pick": pick_tpl, "tpl.help": help_tpl,
         "fl.pick": pick_fl, "fl.test": test_make, "script.install": inst_script, "script.help": help_script, "dev.add": add_dev,
-        "tunebat": tb_verify, "youtube": yt_click, "update": upd, "base.open": lambda: _open_path(P.base), "log": lambda: _open_path(P.log),
+        "tunebat": tb_verify, "youtube": yt_click, "update": upd, "full": screen_toggle, "base.open": lambda: _open_path(P.base), "log": lambda: _open_path(P.log),
         "uninstall": lambda: root.after(300, remove) and ""}.items()}
 
     def app_set(k, v):  # réglage changé dans la page : les pages du logiciel montrent la même chose

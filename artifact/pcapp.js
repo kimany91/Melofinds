@@ -62,6 +62,7 @@ function renderApp(v) {
     appOnline(d), folder,
     setRow('Mode 3D', 'Coupé : Melofinds revient à son menu classique, à gauche.', m3.on, (x) => { m3Set(x); }),
     sfxRow(),
+    appCard('Plein écran', 'Ou la touche F11, partout dans Melofinds.', [appBtn('Activer / quitter', appFull)]),
     setRow('Écouter et gérer depuis ton téléphone', 'Ta liste de projets et des copies d’écoute passent par ntfy.sh.', !!d.set?.remote, (x) => appSet('remote', x)),
     setRow('Clé et BPM automatiques', 'La prod est analysée quand sa clé ou son BPM manquent.', !!d.set?.tunebat_analyzer, (x) => appSet('tunebat_analyzer', x)),
     setRow('Analyser sur ce PC', 'Rapide et invisible. Coupé : par tunebat.com.', !!d.set?.analyse_locale, (x) => appSet('analyse_locale', x)),
@@ -113,7 +114,7 @@ function appErr(x) {
 }
 
 // ---------- Mes projets : tout ce que fait la page 2D du logiciel
-const appMsg = (e) => { const t = String(e?.message || e); return /commande inconnue/.test(t) ? 'Mets Melofinds PC à jour pour ça (Réglages → Vérifier maintenant).' : t; };
+const appMsg = (e) => { const t = String(e?.message || e); return /(commande|action) inconnue/.test(t) ? 'Mets Melofinds PC à jour pour ça (Réglages → Vérifier maintenant).' : t; };
 const appProj = (id) => pcProjects().find((x) => x.p === id);
 const appLibCmd = (args) => pcApp().call('lib.cmd', args);
 const appTry = (pr) => pr.catch((e) => toast(appMsg(e)));
@@ -242,10 +243,13 @@ function appRight(e) {
     at([['Couper', go('cut'), !has], ['Copier', go('copy'), !has], ['Coller', () => { ed.focus(); appTry(pcApp().call('paste')); }], ['Tout sélectionner', () => { ed.focus(); ed.select?.(); }, !ed.value]]);
   } else if (String(getSelection())) at([['Copier', () => document.execCommand('copy')]]);
 }
+// F11 : le logiciel prend tout l'écran
+const appFull = () => appTry(pcApp().call('app.do', { do: 'full' }).then((r) => { if (r?.msg) toast(r.msg); }));
 function appKeys(e) {
   if (!pcApp() || ctxKey(e)) return; const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && k === 'f') { e.preventDefault(); const q = $('.view.active input[type="search"], .view.active input[type="text"]'); if (q && !m3.menu) { q.focus(); q.select(); } return; }
-  if (['f1', 'f3', 'f5', 'f6', 'f7', 'f11', 'f12', 'browserback', 'browserforward', 'browserrefresh'].includes(k) || (e.altKey && ['arrowleft', 'arrowright'].includes(k)) || (ctrl && !e.altKey && ('rpsugjhdntwo+-=0'.includes(k) || (e.shiftKey && 'ijcbk'.includes(k))))) e.preventDefault();
+  if (k === 'f11') { e.preventDefault(); if (!e.repeat) appFull(); return; }
+  if (['f1', 'f3', 'f5', 'f6', 'f7', 'f12', 'browserback', 'browserforward', 'browserrefresh'].includes(k) || (e.altKey && ['arrowleft', 'arrowright'].includes(k)) || (ctrl && !e.altKey && ('rpsugjhdntwo+-=0'.includes(k) || (e.shiftKey && 'ijcbk'.includes(k))))) e.preventDefault();
 }
 function appDesk() {
   if (appSt.desk) return; appSt.desk = true;
