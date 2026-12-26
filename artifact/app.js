@@ -1902,15 +1902,14 @@ $('#miniToggle').addEventListener('click', togglePlay);
 $('#miniLoop').addEventListener('click', toggleLoop);
 $('#miniRec').addEventListener('click', () => { if (player.item) openStudio(player.item); });
 $('#miniClose').addEventListener('click', stopPlayer);
-function seekFromBar(clientX) {
+function seekFromBar(k) {
   if (!player.dur || !player.frame) return;
-  const r = $('#miniBar').getBoundingClientRect();
-  const t = Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * player.dur;
+  const t = k * player.dur;
   player.time = t;
   ytSend('seekTo', [t, true]);
   renderMini();
 }
-$('#miniBar').addEventListener('click', (e) => seekFromBar(e.clientX));
+for (const [k, f] of Object.entries(seekable(seekFromBar))) $('#miniBar').addEventListener(k.slice(2), f);
 $('#miniBar').addEventListener('keydown', (e) => {
   if (!player.dur || !player.frame) return;
   const step = e.key === 'ArrowRight' ? 5 : e.key === 'ArrowLeft' ? -5 : 0;
@@ -5423,14 +5422,16 @@ function pcStop(silent) {
   renderPcMini();
   if (!silent) renderPcView();
 }
-function pcSeek(e) {
-  e.stopPropagation();
-  const a = pcPlayer.audio;
-  if (!a?.duration) return;
-  const r = e.currentTarget.getBoundingClientRect();
-  a.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * a.duration;
-  pcProgress();
+// Barre d'avance : un clic ou un glissé, sans jamais toucher à lecture / pause
+function seekable(run) {
+  const at = (e) => { const r = e.currentTarget.getBoundingClientRect(); if (r.width) run(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))); };
+  return {
+    onclick: (e) => e.stopPropagation(),
+    onpointerdown: (e) => { if (e.button) return; e.stopPropagation(); e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* sans glissé */ } at(e); },
+    onpointermove: (e) => { if (e.currentTarget.hasPointerCapture?.(e.pointerId)) at(e); },
+  };
 }
+const pcSeek = seekable((k) => { const a = pcPlayer.audio; if (a?.duration) { a.currentTime = k * a.duration; pcProgress(); } });
 function pcProgress() {
   const a = pcPlayer.audio;
   if (!a) return;
@@ -5502,7 +5503,7 @@ function renderPcMini() {
     h('div', { class: 'pcm-main' },
       h('b', {}, hit ? (hit.f.i ? pcName(hit.p.t) : pcName(hit.f.n)) : 'Son du PC'),
       h('span', {}, hit ? `${hit.f.i ? 'Instru' : hit.f.v || hit.f.e.toUpperCase()} · ${pcName(hit.p.t)}` : ''),
-      h('div', { class: 'pcm-bar', onclick: pcSeek }, h('i'))),
+      h('div', { class: 'pcm-bar', ...pcSeek }, h('i'))),
     h('span', { class: 'pcm-time' }, '0:00'),
     h('button', { type: 'button', class: `loop-btn${loopOn ? ' on' : ''}`, 'aria-label': 'Lire en boucle', 'aria-pressed': loopOn ? 'true' : 'false', title: loopOn ? 'Boucle activée' : 'Lire en boucle', onclick: toggleLoop }, icon('loop')),
     h('button', { type: 'button', class: 'pcm-btn', 'aria-label': a.paused ? 'Lecture' : 'Pause', onclick: () => (a.paused ? a.play().catch(() => {}) : a.pause()) }, icon(a.paused ? 'play' : 'pause')),
@@ -5592,9 +5593,9 @@ function pcFileRow(p, f) {
   const sub = cur ? null : `${state}${f.e && f.e !== 'wav' ? ` · ${f.e.toUpperCase()}` : ''}`;
   return h('div', { class: `pcf${cur ? ' on' : ''}${f.i ? ' instru' : f.v ? ' ver' : ''}`, 'data-f': f.f },
     h('button', { type: 'button', class: `pcf-play${loading ? ' loading' : ''}`, 'aria-label': playing ? 'Pause' : `Écouter ${f.n}`, onclick: () => playPcFile(f) }, icon(playing ? 'pause' : 'play')),
-    h('div', { class: 'pcf-main', onclick: () => playPcFile(f) },
+    h('div', { class: 'pcf-main', onclick: cur ? null : () => playPcFile(f) },
       h('div', { class: 'pcf-line' }, f.v ? h('span', { class: 'pcf-tag' }, f.v) : null, h('b', { title: f.n }, f.i ? 'Instru' : pcName(f.n)), f.l ? h('span', { class: 'pcf-last' }, 'dernière') : null),
-      cur ? h('div', { class: 'pcf-prog', onclick: pcSeek }, h('i')) : null,
+      cur ? h('div', { class: 'pcf-prog', ...pcSeek }, h('i')) : null,
       h('span', { class: 'pcf-sub' }, cur ? h('span', { class: 'pcf-time' }, '0:00') : sub)),
     kept ? h('span', { class: 'pcf-kept', title: 'Écoutable même PC éteint' }) : null);
 }

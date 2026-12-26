@@ -122,9 +122,19 @@ class M3Pages {
     this.dirty = false; this.my = scrollY;
     const old = this.map, seen = new Map(), out = [], menu = m3.menu && this.q >= 1, W = this.W = $('#m3').clientWidth, H = this.H = innerHeight;
     for (const u of old.values()) if (u.moved && !u.old) { u.el.style.transform = 'none'; }
+    // une liste redessinée (lecture, pause, avance, réponse du PC…) : le bloc remplacé garde sa place et son
+    // état, il ne refait pas son entrée. Seul un contenu vraiment nouveau entre en scène.
+    const gone = [], sig = (el) => el.textContent.replace(/[\d\s:]+/g, '').slice(0, 32);
+    for (const u of old.values()) if (!u.old && !u.el.isConnected) { u.sig = sig(u.el); gone.push(u); this.clean(u); }
+    const heir = (el, d, r) => {
+      if (!gone.length) return null; const t = sig(el), card = el.matches('.card, .row-item, .pcp, .pc-card'); let best = -1, bd = 1e9;
+      gone.forEach((g, i) => { const dy = Math.abs(g.r.y - r.y); if (g.d !== d || Math.abs(g.r.x - r.x) > 8 || Math.abs(g.r.w - r.w) > 8 || !(g.sig === t || (!card && dy < 8))) return; const k = dy + (g.sig === t ? 0 : 500); if (k < bd) { bd = k; best = i; } });
+      return best < 0 ? null : gone.splice(best, 1)[0];
+    };
     const add = (el, d, scope, fixed) => {
       const r = this.rect(el, fixed); if (r.w < 2 || r.h < 2) return null;
-      let u = old.get(el);
+      let u = old.get(el); const g = u ? null : heir(el, d, r);
+      if (g) { u = { el, l: g.l, tx: g.tx, ty: g.ty, fx: g.fx, fy: g.fy, fz: g.fz, rnd: g.rnd, born: g.born, wait: g.wait, r: g.r }; if (this.hot === g.el) this.hot = el; }
       if (!u) { u = { el, l: 0, tx: 0, ty: 0, fx: 0, fy: 0, fz: 0, rnd: (Math.sin(this.seq = (this.seq || 0) + 1.7) * 43758.5453) % 1, born: this.settled && scope === 'view' && d ? 1 : 0, wait: 0 }; u.rnd = Math.abs(u.rnd); if (u.born) u.wait = Math.min(0.5, (this.newN = (this.newN || 0) + 1) * 0.045); }
       else if (u.r && scope === 'view' && !fixed && el.matches('.card, .row-item, .pcp, .pc-card') && !u.born) { const dx = u.r.x - r.x, dy = u.r.y - r.y; if (Math.abs(dx) + Math.abs(dy) > 6 && Math.abs(dy) < 1600 && u.r.w === r.w) { u.fx += dx / M3_U; u.fy -= dy / M3_U; u.fz += 0.8; } }
       u.d = d; u.r = r; u.scope = scope; u.fixed = fixed; u.kids = []; if (d) this.look(u); seen.set(el, u); return u;
@@ -202,6 +212,8 @@ class M3Pages {
   cover(k) {  // la pochette : un écran posé dans la carte
     const src = k.el.currentSrc || k.el.src; let c = this.tex.get(k.el);
     if (c?.src === src) return c;
+    // même image dans une liste redessinée : on reprend celle qui est déjà chargée, sans clignoter
+    if (!c) for (const [e, x] of this.tex) if (x.src === src && x.ok && !e.isConnected) { this.tex.delete(e); this.tex.set(k.el, x); k.el.classList.add('m3-tx'); return x; }
     if (c) { c.o.removeFromParent(); c.o.material.dispose(); c.t?.dispose(); }
     const T = this.T, m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.24, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0.42 }), o = new T.Mesh(this.plane ||= new T.PlaneGeometry(1, 1), m);
     o.matrixAutoUpdate = false; o.frustumCulled = false; o.visible = false; o.receiveShadow = true; this.scene.add(o); c = { src, o, ok: false }; this.tex.set(k.el, c);

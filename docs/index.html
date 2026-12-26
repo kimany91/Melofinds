@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-26T13:49:37.978Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-26T14:55:40.967Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -826,6 +826,8 @@ body.mobile .nav-sm { display: inline; }
 .pcf-last { flex: none; padding: 1px 6px; border-radius: 6px; font: 800 10px var(--f-body); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 .pcf-sub { font-size: 12px; color: var(--faint); }
 .pcf-prog { position: relative; height: 6px; border-radius: 3px; background: var(--panel-3); cursor: pointer; margin: 4px 0 1px; }
+.pcf-prog::before, .pcm-bar::before { content: ""; position: absolute; inset: -11px 0; }
+.pcf-prog, .pcm-bar, .mini-bar { touch-action: none; }
 .pcf-prog i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: var(--pc); }
 .pcf-kept { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ffp); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ffp) 20%, transparent); }
 .pcp-more { justify-self: start; border: 0; background: none; padding: 4px 0; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); font-weight: 700; }
@@ -1817,7 +1819,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 26/12/2026 à 14:49</p>
+    <p class="build-stamp">Version du 26/12/2026 à 15:55</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -11073,15 +11075,14 @@ $('#miniToggle').addEventListener('click', togglePlay);
 $('#miniLoop').addEventListener('click', toggleLoop);
 $('#miniRec').addEventListener('click', () => { if (player.item) openStudio(player.item); });
 $('#miniClose').addEventListener('click', stopPlayer);
-function seekFromBar(clientX) {
+function seekFromBar(k) {
   if (!player.dur || !player.frame) return;
-  const r = $('#miniBar').getBoundingClientRect();
-  const t = Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * player.dur;
+  const t = k * player.dur;
   player.time = t;
   ytSend('seekTo', [t, true]);
   renderMini();
 }
-$('#miniBar').addEventListener('click', (e) => seekFromBar(e.clientX));
+for (const [k, f] of Object.entries(seekable(seekFromBar))) $('#miniBar').addEventListener(k.slice(2), f);
 $('#miniBar').addEventListener('keydown', (e) => {
   if (!player.dur || !player.frame) return;
   const step = e.key === 'ArrowRight' ? 5 : e.key === 'ArrowLeft' ? -5 : 0;
@@ -14594,14 +14595,16 @@ function pcStop(silent) {
   renderPcMini();
   if (!silent) renderPcView();
 }
-function pcSeek(e) {
-  e.stopPropagation();
-  const a = pcPlayer.audio;
-  if (!a?.duration) return;
-  const r = e.currentTarget.getBoundingClientRect();
-  a.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * a.duration;
-  pcProgress();
+// Barre d'avance : un clic ou un glissé, sans jamais toucher à lecture / pause
+function seekable(run) {
+  const at = (e) => { const r = e.currentTarget.getBoundingClientRect(); if (r.width) run(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))); };
+  return {
+    onclick: (e) => e.stopPropagation(),
+    onpointerdown: (e) => { if (e.button) return; e.stopPropagation(); e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* sans glissé */ } at(e); },
+    onpointermove: (e) => { if (e.currentTarget.hasPointerCapture?.(e.pointerId)) at(e); },
+  };
 }
+const pcSeek = seekable((k) => { const a = pcPlayer.audio; if (a?.duration) { a.currentTime = k * a.duration; pcProgress(); } });
 function pcProgress() {
   const a = pcPlayer.audio;
   if (!a) return;
@@ -14673,7 +14676,7 @@ function renderPcMini() {
     h('div', { class: 'pcm-main' },
       h('b', {}, hit ? (hit.f.i ? pcName(hit.p.t) : pcName(hit.f.n)) : 'Son du PC'),
       h('span', {}, hit ? `${hit.f.i ? 'Instru' : hit.f.v || hit.f.e.toUpperCase()} · ${pcName(hit.p.t)}` : ''),
-      h('div', { class: 'pcm-bar', onclick: pcSeek }, h('i'))),
+      h('div', { class: 'pcm-bar', ...pcSeek }, h('i'))),
     h('span', { class: 'pcm-time' }, '0:00'),
     h('button', { type: 'button', class: `loop-btn${loopOn ? ' on' : ''}`, 'aria-label': 'Lire en boucle', 'aria-pressed': loopOn ? 'true' : 'false', title: loopOn ? 'Boucle activée' : 'Lire en boucle', onclick: toggleLoop }, icon('loop')),
     h('button', { type: 'button', class: 'pcm-btn', 'aria-label': a.paused ? 'Lecture' : 'Pause', onclick: () => (a.paused ? a.play().catch(() => {}) : a.pause()) }, icon(a.paused ? 'play' : 'pause')),
@@ -14763,9 +14766,9 @@ function pcFileRow(p, f) {
   const sub = cur ? null : `${state}${f.e && f.e !== 'wav' ? ` · ${f.e.toUpperCase()}` : ''}`;
   return h('div', { class: `pcf${cur ? ' on' : ''}${f.i ? ' instru' : f.v ? ' ver' : ''}`, 'data-f': f.f },
     h('button', { type: 'button', class: `pcf-play${loading ? ' loading' : ''}`, 'aria-label': playing ? 'Pause' : `Écouter ${f.n}`, onclick: () => playPcFile(f) }, icon(playing ? 'pause' : 'play')),
-    h('div', { class: 'pcf-main', onclick: () => playPcFile(f) },
+    h('div', { class: 'pcf-main', onclick: cur ? null : () => playPcFile(f) },
       h('div', { class: 'pcf-line' }, f.v ? h('span', { class: 'pcf-tag' }, f.v) : null, h('b', { title: f.n }, f.i ? 'Instru' : pcName(f.n)), f.l ? h('span', { class: 'pcf-last' }, 'dernière') : null),
-      cur ? h('div', { class: 'pcf-prog', onclick: pcSeek }, h('i')) : null,
+      cur ? h('div', { class: 'pcf-prog', ...pcSeek }, h('i')) : null,
       h('span', { class: 'pcf-sub' }, cur ? h('span', { class: 'pcf-time' }, '0:00') : sub)),
     kept ? h('span', { class: 'pcf-kept', title: 'Écoutable même PC éteint' }) : null);
 }
@@ -23416,9 +23419,19 @@ class M3Pages {
     this.dirty = false; this.my = scrollY;
     const old = this.map, seen = new Map(), out = [], menu = m3.menu && this.q >= 1, W = this.W = $('#m3').clientWidth, H = this.H = innerHeight;
     for (const u of old.values()) if (u.moved && !u.old) { u.el.style.transform = 'none'; }
+    // une liste redessinée (lecture, pause, avance, réponse du PC…) : le bloc remplacé garde sa place et son
+    // état, il ne refait pas son entrée. Seul un contenu vraiment nouveau entre en scène.
+    const gone = [], sig = (el) => el.textContent.replace(/[\d\s:]+/g, '').slice(0, 32);
+    for (const u of old.values()) if (!u.old && !u.el.isConnected) { u.sig = sig(u.el); gone.push(u); this.clean(u); }
+    const heir = (el, d, r) => {
+      if (!gone.length) return null; const t = sig(el), card = el.matches('.card, .row-item, .pcp, .pc-card'); let best = -1, bd = 1e9;
+      gone.forEach((g, i) => { const dy = Math.abs(g.r.y - r.y); if (g.d !== d || Math.abs(g.r.x - r.x) > 8 || Math.abs(g.r.w - r.w) > 8 || !(g.sig === t || (!card && dy < 8))) return; const k = dy + (g.sig === t ? 0 : 500); if (k < bd) { bd = k; best = i; } });
+      return best < 0 ? null : gone.splice(best, 1)[0];
+    };
     const add = (el, d, scope, fixed) => {
       const r = this.rect(el, fixed); if (r.w < 2 || r.h < 2) return null;
-      let u = old.get(el);
+      let u = old.get(el); const g = u ? null : heir(el, d, r);
+      if (g) { u = { el, l: g.l, tx: g.tx, ty: g.ty, fx: g.fx, fy: g.fy, fz: g.fz, rnd: g.rnd, born: g.born, wait: g.wait, r: g.r }; if (this.hot === g.el) this.hot = el; }
       if (!u) { u = { el, l: 0, tx: 0, ty: 0, fx: 0, fy: 0, fz: 0, rnd: (Math.sin(this.seq = (this.seq || 0) + 1.7) * 43758.5453) % 1, born: this.settled && scope === 'view' && d ? 1 : 0, wait: 0 }; u.rnd = Math.abs(u.rnd); if (u.born) u.wait = Math.min(0.5, (this.newN = (this.newN || 0) + 1) * 0.045); }
       else if (u.r && scope === 'view' && !fixed && el.matches('.card, .row-item, .pcp, .pc-card') && !u.born) { const dx = u.r.x - r.x, dy = u.r.y - r.y; if (Math.abs(dx) + Math.abs(dy) > 6 && Math.abs(dy) < 1600 && u.r.w === r.w) { u.fx += dx / M3_U; u.fy -= dy / M3_U; u.fz += 0.8; } }
       u.d = d; u.r = r; u.scope = scope; u.fixed = fixed; u.kids = []; if (d) this.look(u); seen.set(el, u); return u;
@@ -23496,6 +23509,8 @@ class M3Pages {
   cover(k) {  // la pochette : un écran posé dans la carte
     const src = k.el.currentSrc || k.el.src; let c = this.tex.get(k.el);
     if (c?.src === src) return c;
+    // même image dans une liste redessinée : on reprend celle qui est déjà chargée, sans clignoter
+    if (!c) for (const [e, x] of this.tex) if (x.src === src && x.ok && !e.isConnected) { this.tex.delete(e); this.tex.set(k.el, x); k.el.classList.add('m3-tx'); return x; }
     if (c) { c.o.removeFromParent(); c.o.material.dispose(); c.t?.dispose(); }
     const T = this.T, m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.24, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0.42 }), o = new T.Mesh(this.plane ||= new T.PlaneGeometry(1, 1), m);
     o.matrixAutoUpdate = false; o.frustumCulled = false; o.visible = false; o.receiveShadow = true; this.scene.add(o); c = { src, o, ok: false }; this.tex.set(k.el, c);

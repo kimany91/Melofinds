@@ -799,6 +799,8 @@ body.mobile .nav-sm { display: inline; }
 .pcf-last { flex: none; padding: 1px 6px; border-radius: 6px; font: 800 10px var(--f-body); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 .pcf-sub { font-size: 12px; color: var(--faint); }
 .pcf-prog { position: relative; height: 6px; border-radius: 3px; background: var(--panel-3); cursor: pointer; margin: 4px 0 1px; }
+.pcf-prog::before, .pcm-bar::before { content: ""; position: absolute; inset: -11px 0; }
+.pcf-prog, .pcm-bar, .mini-bar { touch-action: none; }
 .pcf-prog i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: var(--pc); }
 .pcf-kept { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ffp); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ffp) 20%, transparent); }
 .pcp-more { justify-self: start; border: 0; background: none; padding: 4px 0; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); font-weight: 700; }
