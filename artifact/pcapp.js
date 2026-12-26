@@ -61,6 +61,7 @@ function renderApp(v) {
   if (v === 'settings') box.replaceChildren(
     appOnline(d), folder,
     setRow('Mode 3D', 'Coupé : Melofinds revient à son menu classique, à gauche.', m3.on, (x) => { m3Set(x); }),
+    sfxRow(),
     setRow('Écouter et gérer depuis ton téléphone', 'Ta liste de projets et des copies d’écoute passent par ntfy.sh.', !!d.set?.remote, (x) => appSet('remote', x)),
     setRow('Clé et BPM automatiques', 'La prod est analysée quand sa clé ou son BPM manquent.', !!d.set?.tunebat_analyzer, (x) => appSet('tunebat_analyzer', x)),
     setRow('Analyser sur ce PC', 'Rapide et invisible. Coupé : par tunebat.com.', !!d.set?.analyse_locale, (x) => appSet('analyse_locale', x)),
@@ -191,7 +192,7 @@ function ctxOpen(x, y, items, title) {
   m.remove(); m = h('div', { class: 'ctx', id: 'ctx', role: 'menu' }, title ? h('b', { class: 'ctx-t' }, title) : null,
     items.map((i) => (i ? h('button', { type: 'button', class: 'ctx-item', role: 'menuitem', disabled: !!i[2], onclick: () => { ctxClose(); i[1](); }, onpointerenter: (e) => ctxHot(e.currentTarget) }, i[0]) : h('hr'))));
   document.body.append(m); const r = m.getBoundingClientRect(), W = document.documentElement.clientWidth;
-  m.style.left = `${Math.max(10, Math.min(x, W - r.width - 10))}px`; m.style.top = `${Math.max(10, Math.min(y, innerHeight - r.height - 10))}px`; m3.pg && m3Paint(); m3Wake?.(700);
+  m.style.left = `${Math.max(10, Math.min(x, W - r.width - 10))}px`; m.style.top = `${Math.max(10, Math.min(y, innerHeight - r.height - 10))}px`; m3.pg && m3Paint(); m3Wake?.(700); sfxPlay('ctx', { x: x / innerWidth, big: true });
 }
 const ctxHot = (b) => { for (const x of $$('#ctx .ctx-item')) x.classList.toggle('hot', x === b); };
 function ctxKey(e) {
@@ -208,18 +209,18 @@ function dragDown(e) {
 }
 function dragMove(e) {
   const D = appDrag; if (!D.el) return; if (!e.buttons) { dragUp(); return; }
-  if (!D.on) { if (Math.abs(e.clientX - D.x) + Math.abs(e.clientY - D.y) < 10) return; D.on = true; D.el.classList.add('drag'); document.documentElement.classList.add('dragging'); if (m3.on && m3.pg) m3.pg.grab = { el: D.el, dx: D.dx, dy: D.dy }; D.tm = setInterval(dragScroll, 16); }
+  if (!D.on) { if (Math.abs(e.clientX - D.x) + Math.abs(e.clientY - D.y) < 10) return; D.on = true; sfxPlay('lift', { x: e.clientX / innerWidth, big: true }); D.el.classList.add('drag'); document.documentElement.classList.add('dragging'); if (m3.on && m3.pg) m3.pg.grab = { el: D.el, dx: D.dx, dy: D.dy }; D.tm = setInterval(dragScroll, 16); }
   const g = m3.pg?.grab; if (g) { g.vx = (g.vx || 0) + (e.clientX - (g.x ?? e.clientX)); g.x = e.clientX; g.y = e.clientY; } D.x = e.clientX; D.y = e.clientY; m3Wake?.(500); dragPlace();
 }
 function dragPlace() {  // les places de la page, sans les mouvements en cours
   const D = appDrag, grid = $('#pcLibGrid'), b = grid.getBoundingClientRect(), x = D.x - b.left + grid.offsetLeft, y = D.y - b.top + grid.offsetTop;
   const t = [...grid.children].find((c) => c !== D.el && x >= c.offsetLeft && x < c.offsetLeft + c.offsetWidth && y >= c.offsetTop && y < c.offsetTop + c.offsetHeight); if (!t) return;
   const one = t.offsetWidth > grid.offsetWidth * 0.7, after = one ? y > t.offsetTop + t.offsetHeight / 2 : x > t.offsetLeft + t.offsetWidth / 2, ref = after ? t.nextElementSibling : t;
-  if (ref === D.el || (ref ? ref.previousElementSibling : grid.lastElementChild) === D.el) return; grid.insertBefore(D.el, ref); D.moved = true;
+  if (ref === D.el || (ref ? ref.previousElementSibling : grid.lastElementChild) === D.el) return; grid.insertBefore(D.el, ref); D.moved = true; sfxPlay('slide', { x: D.x / innerWidth });
 }
 function dragScroll() { const D = appDrag, v = D.y < 110 ? -(110 - D.y) / 6 : D.y > innerHeight - 90 ? (D.y - innerHeight + 90) / 6 : 0; if (v) { scrollBy({ top: Math.max(-16, Math.min(16, v)), behavior: 'instant' }); m3Wake?.(300); dragPlace(); } }
 async function dragUp() {
-  const D = appDrag, el = D.el; D.el = null; if (!el || !D.on) return; clearInterval(D.tm); if (m3.pg) m3.pg.grab = null; el.classList.remove('drag'); document.documentElement.classList.remove('dragging'); m3Wake?.(900);
+  const D = appDrag, el = D.el; D.el = null; if (!el || !D.on) return; clearInterval(D.tm); if (m3.pg) m3.pg.grab = null; el.classList.remove('drag'); document.documentElement.classList.remove('dragging'); m3Wake?.(900); sfxPlay('drop', { x: D.x / innerWidth, big: true });
   const no = (e) => { e.stopPropagation(); e.preventDefault(); }; addEventListener('click', no, true); await new Promise((r) => { setTimeout(r, 0); }); removeEventListener('click', no, true);  // lâcher n'est pas cliquer
   if (D.moved) {
     const ids = $$('#pcLibGrid .pcp').map((x) => x.dataset.p), by = new Map(pcLib.data.projects.map((p) => [p.p, p])), set = new Set(ids); let i = 0;

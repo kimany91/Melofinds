@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-26T20:20:04.352Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-26T21:05:56.347Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1854,7 +1854,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 26/12/2026 à 21:20</p>
+    <p class="build-stamp">Version du 26/12/2026 à 22:05</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -9552,6 +9552,7 @@ function haptic(kind = 'tap') {
   const now = performance.now();
   if (kind === 'tap' && now - hapticAt < 70) return;
   hapticAt = now;
+  if (kind !== 'tap') sfxPlay(kind === 'warn' ? 'err' : 'send');
   const n = mfn();
   if (n) { n.haptic({ kind }).catch(() => {}); return; }
   try { navigator.vibrate?.(kind === 'success' ? [12, 70, 18] : kind === 'warn' ? [28, 50, 28] : 7); } catch { /* pas de vibreur */ }
@@ -11941,6 +11942,7 @@ async function renderRecs() {
 let drawerOnClose = null; // nettoyage du panneau ouvert (ex. arrêter un enregistrement)
 function runDrawerCleanup() { const f = drawerOnClose; drawerOnClose = null; try { f?.(); } catch (e) { console.error(e); } }
 function openDrawer(title, nodes) {
+  if (!$('#drawer').classList.contains('open')) sfxPlay('open', { big: true });
   runDrawerCleanup();
   delete $('#drawer').dataset.item;
   lastFocus = document.activeElement;
@@ -11953,6 +11955,7 @@ function openDrawer(title, nodes) {
   setTimeout(() => $('#drawerClose').focus(), 60);
 }
 function closeDrawer() {
+  if ($('#drawer').classList.contains('open')) sfxPlay('close', { big: true });
   runDrawerCleanup();
   $('#drawer').classList.remove('open');
   $('#drawer').setAttribute('aria-hidden', 'true');
@@ -13797,6 +13800,7 @@ function setRow(title, sub, on, change) {
   b.addEventListener('click', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); change(v); });
   return b;
 }
+const sfxRow = () => setRow('Bruitages', 'Un petit son au survol et au clic, selon l’objet. Jamais pendant qu’une musique joue.', local.get('sfx', true) !== false, (v) => { if (!v) sfxPlay('off', { big: true }); local.set('sfx', v); if (v) sfxLoad(); });
 function openSettings() {
   if (pcApp() && m3.on) { showView('settings'); return; }  // Melofinds PC : une page de la machine
   openDrawer('Paramètres', [
@@ -13805,6 +13809,7 @@ function openSettings() {
       m3Set(v);
       toast(v ? 'Mode 3D activé' : 'Mode 3D désactivé');
     }),
+    m3.on ? sfxRow() : null,
     h('p', { class: 'hint' }, 'Ton choix est gardé sur cet appareil.'),
   ]);
 }
@@ -23358,6 +23363,7 @@ function m3Loop(t) {
 // devant la machine (menu principal)
 function m3Open() {
   if (!m3.on || m3.menu || m3.going) return;
+  sfxPlay('menu', { big: true });
   m3.menu = true; m3.pg?.endSwap(); if (m3.pg) m3.pg.peekTo = 0;
   if ($('#drawer').classList.contains('open')) closeDrawer();
   m3Warm();
@@ -23371,6 +23377,7 @@ function m3Paint() { if (m3.pg) m3.pg.dirty = true; }
 function m3Go(id) {
   if (m3.going || !m3.menu) return;
   haptic();
+  sfxEnter(id);
   m3.at = id; m3.mac?.go(id); m3Paint(); m3.hold = true;
   if (id === 'verify') m3Land(1300, openVerify); else { m3Page(id); m3Land(); }
   m3.hold = false;
@@ -23385,8 +23392,8 @@ function m3Seen(view) {
   const was = m3.view, at = m3.at;
   m3.view = $(`#view-${view}`); m3.at = snd ? 'sounds' : view;
   if (m3.hold) { m3Paint(); return; }
-  if (m3.menu) { m3.mac?.go(m3.at); m3Paint(); m3Land(); return; }
-  if (m3.pg && m3.p <= 0 && at !== m3.at) { if ($('#drawer').classList.contains('open')) closeDrawer(); m3.mac.go(m3.at); m3.pg.begin(was && was !== m3.view ? was : null); }
+  if (m3.menu) { sfxEnter(m3.at); m3.mac?.go(m3.at); m3Paint(); m3Land(); return; }
+  if (m3.pg && m3.p <= 0 && at !== m3.at) { sfxPlay('swap', { big: true }); if ($('#drawer').classList.contains('open')) closeDrawer(); m3.mac.go(m3.at); m3.pg.begin(was && was !== m3.view ? was : null); }
   else { m3.mac?.go(m3.at); m3Paint(); }
   m3Wake();
 }
@@ -23405,7 +23412,7 @@ function m3SoundsHead() {
 
 function m3Pointer(cv) {
   let d = null, pinch = 0; const pts = new Map(), tip = () => $('#m3Tip');
-  const hover = (x, y) => { const M = m3.mac; if (!M || !m3.menu) return; const k = M.pick(x, y), t = tip(); M.hot = k?.station?.id || null; M.hotItem = k?.item || null; cv.style.cursor = k ? 'pointer' : 'grab'; const s = k?.item ? displayTitle(k.item.data.title) : k?.station ? k.station.hint : ''; t.textContent = s; t.classList.toggle('on', Boolean(s)); };
+  const hover = (x, y) => { const M = m3.mac; if (!M || !m3.menu) return; const k = M.pick(x, y), t = tip(); const was = M.hot, wasItem = M.hotItem; M.hot = k?.station?.id || null; M.hotItem = k?.item || null; if (M.hotItem) { if (M.hotItem !== wasItem) sfxStation('search', x / innerWidth); } else if (M.hot && M.hot !== was && !wasItem) sfxStation(M.hot, x / innerWidth); cv.style.cursor = k ? 'pointer' : 'grab'; const s = k?.item ? displayTitle(k.item.data.title) : k?.station ? k.station.hint : ''; t.textContent = s; t.classList.toggle('on', Boolean(s)); };
   const calm = () => { if (m3.mac) { m3.mac.hot = null; m3.mac.hotItem = null; } tip().classList.remove('on'); };
   cv.addEventListener('pointermove', (e) => {
     const M = m3.mac; if (!M || m3.p < 1) return;
@@ -23420,6 +23427,7 @@ function m3Pointer(cv) {
     pts.delete(e.pointerId); pinch = 0; const was = d; if (!pts.size) d = null;
     const M = m3.mac, k = was && M && !was.moved && e.type === 'pointerup' && m3.p === 1 ? M.pick(e.clientX, e.clientY) : null;
     calm();
+    if (k?.station) k.station.sfxX = e.clientX / innerWidth;
     if (k?.item) k.item.data.open(); else if (k?.station) m3Go(k.station.id);
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -23441,7 +23449,7 @@ function m3Set(on, start) {
     m3Seen(view); m3.hold = false;
     if (m3.pg) { document.documentElement.classList.add('m3-gl'); m3Size(); m3Dock(); m3.pg.listen(true); m3Paint(); }
     if (m3.menu) m3Turn(1);
-    m3Warm();
+    m3Warm(); if (sfxOn()) sfxLoad();
   } else {
     m3.menu = false; m3.going = false; cancelAnimationFrame(m3.anim); m3.pg?.listen(false); m3Turn(0); document.documentElement.classList.remove('m3-gl', 'm3-lock');
     $('#view-pc').classList.remove('m3-sounds', 'm3-file');
@@ -23894,6 +23902,7 @@ function renderApp(v) {
   if (v === 'settings') box.replaceChildren(
     appOnline(d), folder,
     setRow('Mode 3D', 'Coupé : Melofinds revient à son menu classique, à gauche.', m3.on, (x) => { m3Set(x); }),
+    sfxRow(),
     setRow('Écouter et gérer depuis ton téléphone', 'Ta liste de projets et des copies d’écoute passent par ntfy.sh.', !!d.set?.remote, (x) => appSet('remote', x)),
     setRow('Clé et BPM automatiques', 'La prod est analysée quand sa clé ou son BPM manquent.', !!d.set?.tunebat_analyzer, (x) => appSet('tunebat_analyzer', x)),
     setRow('Analyser sur ce PC', 'Rapide et invisible. Coupé : par tunebat.com.', !!d.set?.analyse_locale, (x) => appSet('analyse_locale', x)),
@@ -24024,7 +24033,7 @@ function ctxOpen(x, y, items, title) {
   m.remove(); m = h('div', { class: 'ctx', id: 'ctx', role: 'menu' }, title ? h('b', { class: 'ctx-t' }, title) : null,
     items.map((i) => (i ? h('button', { type: 'button', class: 'ctx-item', role: 'menuitem', disabled: !!i[2], onclick: () => { ctxClose(); i[1](); }, onpointerenter: (e) => ctxHot(e.currentTarget) }, i[0]) : h('hr'))));
   document.body.append(m); const r = m.getBoundingClientRect(), W = document.documentElement.clientWidth;
-  m.style.left = `${Math.max(10, Math.min(x, W - r.width - 10))}px`; m.style.top = `${Math.max(10, Math.min(y, innerHeight - r.height - 10))}px`; m3.pg && m3Paint(); m3Wake?.(700);
+  m.style.left = `${Math.max(10, Math.min(x, W - r.width - 10))}px`; m.style.top = `${Math.max(10, Math.min(y, innerHeight - r.height - 10))}px`; m3.pg && m3Paint(); m3Wake?.(700); sfxPlay('ctx', { x: x / innerWidth, big: true });
 }
 const ctxHot = (b) => { for (const x of $$('#ctx .ctx-item')) x.classList.toggle('hot', x === b); };
 function ctxKey(e) {
@@ -24041,18 +24050,18 @@ function dragDown(e) {
 }
 function dragMove(e) {
   const D = appDrag; if (!D.el) return; if (!e.buttons) { dragUp(); return; }
-  if (!D.on) { if (Math.abs(e.clientX - D.x) + Math.abs(e.clientY - D.y) < 10) return; D.on = true; D.el.classList.add('drag'); document.documentElement.classList.add('dragging'); if (m3.on && m3.pg) m3.pg.grab = { el: D.el, dx: D.dx, dy: D.dy }; D.tm = setInterval(dragScroll, 16); }
+  if (!D.on) { if (Math.abs(e.clientX - D.x) + Math.abs(e.clientY - D.y) < 10) return; D.on = true; sfxPlay('lift', { x: e.clientX / innerWidth, big: true }); D.el.classList.add('drag'); document.documentElement.classList.add('dragging'); if (m3.on && m3.pg) m3.pg.grab = { el: D.el, dx: D.dx, dy: D.dy }; D.tm = setInterval(dragScroll, 16); }
   const g = m3.pg?.grab; if (g) { g.vx = (g.vx || 0) + (e.clientX - (g.x ?? e.clientX)); g.x = e.clientX; g.y = e.clientY; } D.x = e.clientX; D.y = e.clientY; m3Wake?.(500); dragPlace();
 }
 function dragPlace() {  // les places de la page, sans les mouvements en cours
   const D = appDrag, grid = $('#pcLibGrid'), b = grid.getBoundingClientRect(), x = D.x - b.left + grid.offsetLeft, y = D.y - b.top + grid.offsetTop;
   const t = [...grid.children].find((c) => c !== D.el && x >= c.offsetLeft && x < c.offsetLeft + c.offsetWidth && y >= c.offsetTop && y < c.offsetTop + c.offsetHeight); if (!t) return;
   const one = t.offsetWidth > grid.offsetWidth * 0.7, after = one ? y > t.offsetTop + t.offsetHeight / 2 : x > t.offsetLeft + t.offsetWidth / 2, ref = after ? t.nextElementSibling : t;
-  if (ref === D.el || (ref ? ref.previousElementSibling : grid.lastElementChild) === D.el) return; grid.insertBefore(D.el, ref); D.moved = true;
+  if (ref === D.el || (ref ? ref.previousElementSibling : grid.lastElementChild) === D.el) return; grid.insertBefore(D.el, ref); D.moved = true; sfxPlay('slide', { x: D.x / innerWidth });
 }
 function dragScroll() { const D = appDrag, v = D.y < 110 ? -(110 - D.y) / 6 : D.y > innerHeight - 90 ? (D.y - innerHeight + 90) / 6 : 0; if (v) { scrollBy({ top: Math.max(-16, Math.min(16, v)), behavior: 'instant' }); m3Wake?.(300); dragPlace(); } }
 async function dragUp() {
-  const D = appDrag, el = D.el; D.el = null; if (!el || !D.on) return; clearInterval(D.tm); if (m3.pg) m3.pg.grab = null; el.classList.remove('drag'); document.documentElement.classList.remove('dragging'); m3Wake?.(900);
+  const D = appDrag, el = D.el; D.el = null; if (!el || !D.on) return; clearInterval(D.tm); if (m3.pg) m3.pg.grab = null; el.classList.remove('drag'); document.documentElement.classList.remove('dragging'); m3Wake?.(900); sfxPlay('drop', { x: D.x / innerWidth, big: true });
   const no = (e) => { e.stopPropagation(); e.preventDefault(); }; addEventListener('click', no, true); await new Promise((r) => { setTimeout(r, 0); }); removeEventListener('click', no, true);  // lâcher n'est pas cliquer
   if (D.moved) {
     const ids = $$('#pcLibGrid .pcp').map((x) => x.dataset.p), by = new Map(pcLib.data.projects.map((p) => [p.p, p])), set = new Set(ids); let i = 0;
@@ -24099,6 +24108,117 @@ async function appCmd(msg, label) {
   await appLib().catch(() => {});
 }
 const appOpenFl = (p) => pcApp().call('lib.open', { p: p.p }).then((r) => { toast(r?.msg || 'Ouverture dans FL Studio…'); if (!p.fl) askPcLib(true); }).catch((e) => toast(appMsg(e)));
+
+// ---------------------------------------------------------------------------
+// Bruitages du mode 3D : chaque objet a le son de sa matière (verre de la loupe, vapeur de Promo, ressort de
+// l'horloge…). De vrais enregistrements, montés par scripts/sfx/mix.py.
+// Règle d'or : jamais par-dessus un son. Dès que quelque chose joue (ou que le micro écoute), silence ; et rien sur
+// les boutons de lecture ni sur les barres d'avancement.
+const SFX_MAP = {"h_search":[[0.03,0.292],[0.35197,0.2566]],"c_search":[[0.63855,0.5246]],"h_promo":[[1.19317,0.3165],[1.53966,0.2966]],"c_promo":[[1.86628,0.9803]],"h_sounds":[[2.87658,0.2247],[3.13125,0.2069]],"c_sounds":[[3.36812,0.3293]],"h_saved":[[3.72741,0.329]],"c_saved":[[4.08646,0.6066]],"h_recs":[[4.72302,0.2667],[5.01968,0.4086]],"c_recs":[[5.4583,0.3822]],"h_train":[[5.87052,0.3276]],"c_train":[[6.22807,0.7361]],"h_verify":[[6.99415,0.2344]],"c_verify":[[7.25853,0.4573]],"h_history":[[7.74578,0.288],[8.06374,0.3293]],"c_history":[[8.42304,0.897]],"h_pc":[[9.35005,0.1993],[9.5793,0.2951]],"c_pc":[[9.9044,0.5437]],"h_phone":[[10.47805,0.2805]],"c_phone":[[10.7885,0.4893]],"h_flmake":[[11.30778,0.2186],[11.55639,0.2235],[11.80986,0.259]],"c_flmake":[[12.09882,0.5699]],"h_settings":[[12.69875,0.2412],[12.96995,0.2146]],"c_settings":[[13.21458,0.9763]],"h_devices":[[14.22086,0.3192]],"c_devices":[[14.57009,0.4292]],"h_door":[[15.02927,0.3154]],"go":[[15.37472,1.3967]],"menu":[[16.80141,1.5207]],"swap":[[18.35209,0.8505],[19.23256,0.8102]],"hov":[[20.07272,0.2303],[20.33306,0.2067],[20.56977,0.2136],[20.81333,0.2011]],"hov_card":[[21.04444,0.3111],[21.38556,0.2377],[21.65324,0.296]],"tap":[[21.97923,0.2288],[22.238,0.2152],[22.48324,0.2073],[22.7205,0.2245]],"tap_big":[[22.97501,0.2845],[23.28955,0.2849]],"chip":[[23.60449,0.1627],[23.79721,0.2583],[24.08556,0.2969]],"tab":[[24.41249,0.2538]],"on":[[24.69628,0.2496]],"off":[[24.97592,0.2454]],"fav":[[25.25132,0.3189]],"unfav":[[25.60018,0.304]],"open":[[25.93417,0.4935]],"close":[[26.45771,0.2731]],"ctx":[[26.76084,0.3026]],"lift":[[27.09345,0.3086]],"slide":[[27.43206,0.3471],[27.80921,0.3629]],"drop":[[28.20206,0.3456]],"send":[[28.57766,0.5255]],"trash":[[29.13313,0.5168]],"err":[[29.67998,0.5629]]};
+const sfx = window.mfSfx = { ctx: null, buf: null, load: null, out: null, live: new Set(), last: 0, lastHover: 0, big: 0, turn: {}, media: new Set(), nodes: new Set(), log: null, idle: 0 };
+const sfxOn = () => m3.on && local.get('sfx', true) !== false;
+
+// ---------- ce qui joue : tout lecteur de la page, même créé hors de la page (new Audio)
+if (window.HTMLMediaElement) {
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (...a) { sfx.media.add(this); if (sfxHeard(this)) sfxHush(); return play.apply(this, a); };
+  document.addEventListener('play', (e) => { sfx.media.add(e.target); if (sfxHeard(e.target)) sfxHush(); }, true);
+}
+if (window.AudioBufferSourceNode) {  // prises de voix, prods découpées
+  const start = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (...a) {
+    if (this.context !== sfx.ctx && !(this.context instanceof OfflineAudioContext)) { sfx.nodes.add(this); this.addEventListener('ended', () => sfx.nodes.delete(this)); sfxHush(); }
+    return start.apply(this, a);
+  };
+}
+function sfxHeard(el) { return !el.muted && el.volume > 0 && el.currentSrc !== SILENT_WAV && el.src !== SILENT_WAV; }
+// quelque chose joue, va jouer, ou le micro enregistre
+function sfxBusy() {
+  for (const el of sfx.media) if (el.paused || el.ended) sfx.media.delete(el); else if (sfxHeard(el)) return true;
+  for (const n of sfx.nodes) if (n.context.state === 'running') return true; else if (n.context.state === 'closed') sfx.nodes.delete(n);
+  return isPlaying() || (!!player.item && player.status === 'loading') || rec.state !== 'idle' || !!take.id || !!phone.state?.playing || ['sent', 'loading', 'playing'].includes(phonePc.s);
+}
+
+// ---------- jouer
+function sfxLoad() {
+  if (sfx.load || !WEB || !window.AudioContext) return sfx.load;
+  return (sfx.load = (async () => {
+    const r = await fetch(`sfx.flac?${encodeURIComponent(window.MF_BUILD || '')}`);
+    if (!r.ok) throw new Error('bruitages absents');
+    sfx.ctx ||= new AudioContext({ latencyHint: 'interactive' });
+    sfx.out ||= new GainNode(sfx.ctx, { gain: 1 }); sfx.out.connect(sfx.ctx.destination);
+    sfx.buf = await sfx.ctx.decodeAudioData(await r.arrayBuffer());
+    sfxRest();
+  })().catch(() => { sfx.load = null; }));
+}
+// au repos, la sortie audio est rendue à l'appareil (batterie, enceintes Bluetooth)
+function sfxRest() { clearTimeout(sfx.idle); sfx.idle = setTimeout(() => { if (!sfx.live.size) sfx.ctx?.suspend().catch(() => {}); else sfxRest(); }, 20000); }
+function sfxHush() { for (const v of sfx.live) { v.g.gain.setTargetAtTime(0, sfx.ctx.currentTime, 0.02); try { v.s.stop(sfx.ctx.currentTime + 0.12); } catch { /* déjà fini */ } } }
+// name : son de scripts/sfx/mix.py ; x : place à l'écran (0 gauche, 1 droite) ; wait : retard en secondes
+function sfxPlay(name, { x = 0.5, wait = 0, big = false } = {}) {
+  const vs = SFX_MAP[name];
+  if (!vs || !sfxOn() || document.hidden || sfxBusy()) return false;
+  if (big) { const now = performance.now(); if (!wait && now - sfx.big < 60) return false; sfx.big = now; }  // la page qui change ferme aussi son panneau : un seul bruit
+  sfx.log?.push(name);
+  if (!sfx.buf) { sfxLoad(); return false; }
+  const c = sfx.ctx;
+  if (c.state !== 'running') { if (!navigator.userActivation?.hasBeenActive) return false; c.resume().catch(() => {}); }
+  // trois sons à la fois au plus : leur somme ne peut pas saturer (crêtes à −11 dB)
+  if (sfx.live.size >= 3) { const o = sfx.live.values().next().value; o.g.gain.setTargetAtTime(0, c.currentTime, 0.01); try { o.s.stop(c.currentTime + 0.06); } catch { /* déjà fini */ } sfx.live.delete(o); }
+  const i = sfx.turn[name] = ((sfx.turn[name] ?? -1) + 1) % vs.length, [at, len] = vs[i], r = 0.97 + Math.random() * 0.06;
+  const s = new AudioBufferSourceNode(c, { buffer: sfx.buf, playbackRate: r }), g = new GainNode(c, { gain: 0.86 + Math.random() * 0.14 }), v = { s, g };
+  const pan = c.createStereoPanner?.(); if (pan) pan.pan.value = Math.max(-0.35, Math.min(0.35, (x - 0.5) * 0.7));
+  s.connect(g); if (pan) g.connect(pan).connect(sfx.out); else g.connect(sfx.out);
+  sfx.live.add(v); s.onended = () => sfx.live.delete(v);
+  s.start(c.currentTime + wait, at, len); sfxRest();
+  return true;
+}
+
+// ---------- quel son pour quoi
+// lecteurs, barres d'avancement, boutons qui lancent un son : toujours muets
+const SFX_MUTE = '.mini, .pc-mini, .pp, #phonePlayBar, .cover, .pcf-main, .pcf-play, .pcf-prog, .pcm-bar, .seek, .take-seek, .take-play, .take-bar, .pr-playbtn, .pr-wave, .pr-loupe, .pr-trim-listen, .pr-stage, .ph-pc, .tr-tapplay, .tr-go, .tr-prog, .tr-meter, .tr-big, #trPlay, .loop-btn, .rec-btn, video, audio, input[type="range"]';
+const SFX_ACT = 'button, a[href], [role="button"], [role="switch"], [role="tab"], select, summary, label.pr-file, input[type="checkbox"], input[type="color"]';
+const SFX_CARD = '.card, .pcp, .plan-card, .ph-row, .row-item, .app-card, .rec-group, .pcq, .m3-src > button';
+const sfxPlays = (b) => !b.matches('[role="switch"]') && (!!b.querySelector('use[href="#i-play"], use[href="#i-pause"]') || /^\s*(lire|écouter|réécouter|pause|lecture)/i.test(b.getAttribute('aria-label') || b.textContent || ''));
+const sfxMute = (el, act) => !!el.closest(SFX_MUTE) || !!(act && sfxPlays(act));
+const sfxX = (e) => e.clientX / innerWidth;
+function sfxKind(b, was) {  // juste après le clic : was = déjà en favori avant
+  if (b.matches('[role="switch"]')) return b.getAttribute('aria-checked') === 'true' ? 'on' : 'off';
+  if (b.matches('input[type="checkbox"]')) return b.checked ? 'on' : 'off';
+  if (b.matches('.heart, .star, .pcp-star, .ph-heart, .fav')) return was ? 'unfav' : 'fav';
+  if (b.matches('.danger-btn, .danger') || /^\s*(supprimer|retirer|effacer|vider)/i.test(b.getAttribute('aria-label') || b.textContent || '')) return 'trash';
+  if (b.matches('.seg-btn, .pr-tab, [role="tab"], .tr-seg button')) return 'tab';
+  if (b.matches('.go, .primary, .verify-btn')) return 'tap_big';
+  if (b.matches('.chip, .pill, .tool-pill, .pr-chip, .lic-chip, .pcp-chip, .pr-sw, [aria-pressed]')) return 'chip';
+  return 'tap';
+}
+let sfxOver = null, sfxCard = null, sfxAt = [-1, -1];
+addEventListener('pointermove', (e) => { sfxAt = [e.clientX, e.clientY]; }, { capture: true, passive: true });
+document.addEventListener('pointerover', (e) => {
+  if (!m3.on || e.pointerType !== 'mouse' || m3.going || e.buttons) return;
+  const t = e.target, act = t.closest?.(SFX_ACT), card = t.closest?.(SFX_CARD) || null, el = act || card, was = sfxOver, wasCard = sfxCard;
+  sfxOver = el; sfxCard = card;
+  if (!el || el === was || (!act && card === wasCard)) return;
+  const now = performance.now();
+  // la page qui défile sous une souris immobile n'est pas un survol ; et pas de rafale en traversant l'écran
+  if ((e.clientX === sfxAt[0] && e.clientY === sfxAt[1]) || now - sfx.lastHover < 75 || act?.disabled || sfxMute(t, act)) return;
+  sfx.lastHover = now;
+  sfxPlay(act?.id === 'm3Door' ? 'h_door' : act && act !== card ? 'hov' : 'hov_card', { x: sfxX(e) });
+}, { passive: true });
+addEventListener('click', (e) => {
+  if (!m3.on || !e.isTrusted) return;
+  const b = e.target.closest?.(SFX_ACT) || e.target.closest?.('.ctx-item'), t0 = performance.now();
+  if (!b || b.disabled || sfxMute(e.target, b) || (b.matches('.ph-row') && !e.target.closest('button')) || sfxBusy()) return;
+  const x = e.clientX ? sfxX(e) : 0.5, was = b.classList.contains('on') || b.getAttribute('aria-pressed') === 'true';
+  // après l'action : si elle a lancé un son ou déjà fait son bruit (page, panneau, menu…), rien de plus
+  setTimeout(() => { if (sfx.big < t0) sfxPlay(sfxKind(b, was), { x }); }, 0);
+}, true);
+// la machine : le poste sous la souris
+function sfxStation(id, x) {
+  const now = performance.now(); if (!id || now - sfx.lastHover < 75) return;
+  sfx.lastHover = now; sfxPlay(`h_${id}`, { x });
+}
+function sfxEnter(id) { const s = m3.mac?.stations?.find((q) => q.id === id); if (sfxPlay(SFX_MAP[`c_${id}`] ? `c_${id}` : 'tap_big', { x: s?.sfxX ?? 0.5, big: true })) sfxPlay('go', { wait: 0.1, big: true }); }
 
 
 // ---------------------------------------------------------------------------

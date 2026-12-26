@@ -68,6 +68,9 @@ On clique, et la caméra **entre dans l'objet** (le verre de la loupe, l'écran 
 Le grand écran montre le dernier son modifié sur le PC, puis les autres, en boucle. L'onglet **Menu** à droite ramène au
 menu. Le même interrupteur remet l'affichage d'avant. Dans le programme PC (**Réglages** → **Activer le mode 3D**), la machine remplace tout le menu : elle remplit la fenêtre, lit tes projets directement sur le disque, et **FLmake**, **Réglages** et **Appareils** sont des postes de plus (`pc/mf_app.py`, `artifact/pcapp.js`). Tout ce que fait la 2D y est : clic droit sur un projet ou un son (ouvrir dans FL, renommer, clé / BPM, icône, favori, sons, dossier, vidéo), double-clic, cartes à glisser pour les ranger, téléchargement en direct. Le menu et les raccourcis du navigateur y sont coupés. Rien de 3D n'est téléchargé tant que le mode n'est pas activé.
 
+**Bruitages** : en 3D, chaque objet a son bruit au survol et au clic (verre pour la loupe, vapeur pour Promo, ressort pour l'horloge…), et les pages aussi. De vrais enregistrements CC0 (`scripts/sfx/SOURCES.md`), réglés bas et sans saturation. Rien pendant qu'un son joue ou que le micro enregistre, ni sur les boutons de lecture et les barres d'avancement. Interrupteur **Bruitages** dans Paramètres / Réglages.
+
+- `artifact/sfx.js` : quel bruit pour quoi, et le silence ; `scripts/sfx/mix.py` : le montage → `artifact/sfx.flac`, `artifact/sfx.json`
 - `src/core/machine.js` : formes sculptées, plan du meuble, palette, mouvements (testé par `test/machine.test.js`)
 - `artifact/machine3d.js` : la scène, les portes (`gate`), la caméra et l'interface
 - `artifact/pages3d.js` : les pages ; chaque carte, bouton et titre est un vrai volume placé pile sous son texte

@@ -991,6 +991,7 @@ function m3Loop(t) {
 // devant la machine (menu principal)
 function m3Open() {
   if (!m3.on || m3.menu || m3.going) return;
+  sfxPlay('menu', { big: true });
   m3.menu = true; m3.pg?.endSwap(); if (m3.pg) m3.pg.peekTo = 0;
   if ($('#drawer').classList.contains('open')) closeDrawer();
   m3Warm();
@@ -1004,6 +1005,7 @@ function m3Paint() { if (m3.pg) m3.pg.dirty = true; }
 function m3Go(id) {
   if (m3.going || !m3.menu) return;
   haptic();
+  sfxEnter(id);
   m3.at = id; m3.mac?.go(id); m3Paint(); m3.hold = true;
   if (id === 'verify') m3Land(1300, openVerify); else { m3Page(id); m3Land(); }
   m3.hold = false;
@@ -1018,8 +1020,8 @@ function m3Seen(view) {
   const was = m3.view, at = m3.at;
   m3.view = $(`#view-${view}`); m3.at = snd ? 'sounds' : view;
   if (m3.hold) { m3Paint(); return; }
-  if (m3.menu) { m3.mac?.go(m3.at); m3Paint(); m3Land(); return; }
-  if (m3.pg && m3.p <= 0 && at !== m3.at) { if ($('#drawer').classList.contains('open')) closeDrawer(); m3.mac.go(m3.at); m3.pg.begin(was && was !== m3.view ? was : null); }
+  if (m3.menu) { sfxEnter(m3.at); m3.mac?.go(m3.at); m3Paint(); m3Land(); return; }
+  if (m3.pg && m3.p <= 0 && at !== m3.at) { sfxPlay('swap', { big: true }); if ($('#drawer').classList.contains('open')) closeDrawer(); m3.mac.go(m3.at); m3.pg.begin(was && was !== m3.view ? was : null); }
   else { m3.mac?.go(m3.at); m3Paint(); }
   m3Wake();
 }
@@ -1038,7 +1040,7 @@ function m3SoundsHead() {
 
 function m3Pointer(cv) {
   let d = null, pinch = 0; const pts = new Map(), tip = () => $('#m3Tip');
-  const hover = (x, y) => { const M = m3.mac; if (!M || !m3.menu) return; const k = M.pick(x, y), t = tip(); M.hot = k?.station?.id || null; M.hotItem = k?.item || null; cv.style.cursor = k ? 'pointer' : 'grab'; const s = k?.item ? displayTitle(k.item.data.title) : k?.station ? k.station.hint : ''; t.textContent = s; t.classList.toggle('on', Boolean(s)); };
+  const hover = (x, y) => { const M = m3.mac; if (!M || !m3.menu) return; const k = M.pick(x, y), t = tip(); const was = M.hot, wasItem = M.hotItem; M.hot = k?.station?.id || null; M.hotItem = k?.item || null; if (M.hotItem) { if (M.hotItem !== wasItem) sfxStation('search', x / innerWidth); } else if (M.hot && M.hot !== was && !wasItem) sfxStation(M.hot, x / innerWidth); cv.style.cursor = k ? 'pointer' : 'grab'; const s = k?.item ? displayTitle(k.item.data.title) : k?.station ? k.station.hint : ''; t.textContent = s; t.classList.toggle('on', Boolean(s)); };
   const calm = () => { if (m3.mac) { m3.mac.hot = null; m3.mac.hotItem = null; } tip().classList.remove('on'); };
   cv.addEventListener('pointermove', (e) => {
     const M = m3.mac; if (!M || m3.p < 1) return;
@@ -1053,6 +1055,7 @@ function m3Pointer(cv) {
     pts.delete(e.pointerId); pinch = 0; const was = d; if (!pts.size) d = null;
     const M = m3.mac, k = was && M && !was.moved && e.type === 'pointerup' && m3.p === 1 ? M.pick(e.clientX, e.clientY) : null;
     calm();
+    if (k?.station) k.station.sfxX = e.clientX / innerWidth;
     if (k?.item) k.item.data.open(); else if (k?.station) m3Go(k.station.id);
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -1074,7 +1077,7 @@ function m3Set(on, start) {
     m3Seen(view); m3.hold = false;
     if (m3.pg) { document.documentElement.classList.add('m3-gl'); m3Size(); m3Dock(); m3.pg.listen(true); m3Paint(); }
     if (m3.menu) m3Turn(1);
-    m3Warm();
+    m3Warm(); if (sfxOn()) sfxLoad();
   } else {
     m3.menu = false; m3.going = false; cancelAnimationFrame(m3.anim); m3.pg?.listen(false); m3Turn(0); document.documentElement.classList.remove('m3-gl', 'm3-lock');
     $('#view-pc').classList.remove('m3-sounds', 'm3-file');

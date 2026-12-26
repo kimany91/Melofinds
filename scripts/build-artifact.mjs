@@ -59,7 +59,7 @@ const html = read('artifact/template.html')
   .replace('__BUILD__', () => new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(' ', ' à '))
   .replace('/*__STYLE__*/', () => `${read('artifact/style.css')}\n${read('artifact/mode3d.css')}`)
   .replace('/*__CORE__*/', () => core.replace(/<\/script/gi, '<\\/script'))
-  .replace('/*__APP__*/', () => read('artifact/app.js').replace('/*__STUDIO3D__*/', () => `${read('artifact/studio3d.js')}\n${read('artifact/special3d.js')}`).replace('/*__MACHINE3D__*/', () => `${read('artifact/machine3d.js')}\n${read('artifact/pages3d.js')}\n${read('artifact/pcapp.js')}`).replace(/<\/script/gi, '<\\/script'));
+  .replace('/*__APP__*/', () => read('artifact/app.js').replace('/*__STUDIO3D__*/', () => `${read('artifact/studio3d.js')}\n${read('artifact/special3d.js')}`).replace('/*__MACHINE3D__*/', () => `${read('artifact/machine3d.js')}\n${read('artifact/pages3d.js')}\n${read('artifact/pcapp.js')}\n${read('artifact/sfx.js').replace('/*__SFX__*/{}', () => read('artifact/sfx.json').trim())}`).replace(/<\/script/gi, '<\\/script'));
 
 mkdirSync(join(ROOT, 'dist'), { recursive: true });
 writeFileSync(join(ROOT, 'dist/melofinds.html'), html);
@@ -94,6 +94,7 @@ mkdirSync(join(ROOT, 'docs'), { recursive: true });
 writeFileSync(join(ROOT, 'docs/index.html'), web);
 writeFileSync(join(ROOT, 'docs/.nojekyll'), '');
 writeFileSync(join(ROOT, 'docs/build.txt'), `${BUILD_ID}\n`);
+copyFileSync(join(ROOT, 'artifact/sfx.flac'), join(ROOT, 'docs/sfx.flac'));  // bruitages : lus seulement en mode 3D
 for (const f of ['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'manifest.webmanifest']) {
   copyFileSync(join(ROOT, 'public', f), join(ROOT, 'docs', f));
 }

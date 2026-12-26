@@ -290,6 +290,7 @@ function haptic(kind = 'tap') {
   const now = performance.now();
   if (kind === 'tap' && now - hapticAt < 70) return;
   hapticAt = now;
+  if (kind !== 'tap') sfxPlay(kind === 'warn' ? 'err' : 'send');
   const n = mfn();
   if (n) { n.haptic({ kind }).catch(() => {}); return; }
   try { navigator.vibrate?.(kind === 'success' ? [12, 70, 18] : kind === 'warn' ? [28, 50, 28] : 7); } catch { /* pas de vibreur */ }
@@ -2679,6 +2680,7 @@ async function renderRecs() {
 let drawerOnClose = null; // nettoyage du panneau ouvert (ex. arrêter un enregistrement)
 function runDrawerCleanup() { const f = drawerOnClose; drawerOnClose = null; try { f?.(); } catch (e) { console.error(e); } }
 function openDrawer(title, nodes) {
+  if (!$('#drawer').classList.contains('open')) sfxPlay('open', { big: true });
   runDrawerCleanup();
   delete $('#drawer').dataset.item;
   lastFocus = document.activeElement;
@@ -2691,6 +2693,7 @@ function openDrawer(title, nodes) {
   setTimeout(() => $('#drawerClose').focus(), 60);
 }
 function closeDrawer() {
+  if ($('#drawer').classList.contains('open')) sfxPlay('close', { big: true });
   runDrawerCleanup();
   $('#drawer').classList.remove('open');
   $('#drawer').setAttribute('aria-hidden', 'true');
@@ -4535,6 +4538,7 @@ function setRow(title, sub, on, change) {
   b.addEventListener('click', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); change(v); });
   return b;
 }
+const sfxRow = () => setRow('Bruitages', 'Un petit son au survol et au clic, selon l’objet. Jamais pendant qu’une musique joue.', local.get('sfx', true) !== false, (v) => { if (!v) sfxPlay('off', { big: true }); local.set('sfx', v); if (v) sfxLoad(); });
 function openSettings() {
   if (pcApp() && m3.on) { showView('settings'); return; }  // Melofinds PC : une page de la machine
   openDrawer('Paramètres', [
@@ -4543,6 +4547,7 @@ function openSettings() {
       m3Set(v);
       toast(v ? 'Mode 3D activé' : 'Mode 3D désactivé');
     }),
+    m3.on ? sfxRow() : null,
     h('p', { class: 'hint' }, 'Ton choix est gardé sur cet appareil.'),
   ]);
 }
