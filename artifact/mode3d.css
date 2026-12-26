@@ -8,11 +8,7 @@
 /* un bouton de plus dans l'en-tête : le menu se serre un peu pour que rien ne passe sur trois lignes */
 @media (min-width: 901px) and (max-width: 1420px) { body.desktop .top { gap: 12px; } body.desktop .nav { gap: 0; } body.desktop .nav-item { padding: 8px 9px; gap: 6px; font-size: 14px; white-space: nowrap; } body.desktop .verify-btn { padding: 8px 11px; } }
 @media (min-width: 901px) and (max-width: 1320px) { body.desktop .pc-head span { display: none; } }
-@media (min-width: 901px) and (max-width: 1180px) { body.desktop.m3-ui .top { gap: 8px; } body.desktop.m3-ui .nav-item { padding: 8px 6px; gap: 5px; font-size: 13px; } body.desktop.m3-ui :is(.brand, #brand) > :not(svg):not(img):not(.mark):not(i):not(.logo), body.desktop.m3-ui #openVerify span { display: none; } }
-.m3-btn b { font: 800 14px/1 var(--f-mono); letter-spacing: -.02em; }
-.m3-btn[aria-pressed="true"] { color: var(--on-accent); background: var(--accent-strong); border-color: transparent; }
-body.mobile .m3-btn { margin-left: auto; min-width: 38px; justify-content: center; }
-body.mobile .m3-btn ~ .verify-btn { margin-left: 0; }
+@media (min-width: 901px) and (max-width: 1180px) { body.desktop .top { gap: 8px; } body.desktop .nav-item { padding: 8px 6px; gap: 5px; font-size: 13px; } body.desktop #brand > :not(.logo), body.desktop #openVerify span { display: none; } }
 
 :root.m3-on.m3-on.m3-on, .m3-on body.m3-ui.pr-on {
   --bg: #0a121c; --bg-2: #101a26; --panel: #1c2938; --panel-2: #243446; --panel-3: #30445a;
@@ -85,7 +81,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
 .m3-gl .m3-ui.m3-ui.m3-ui .verdict { column-rule-color: color-mix(in srgb, var(--c, #888) 22%, #1c2a3b); }
 .m3-gl .m3-ui.m3-ui.m3-ui .verdict-ico { column-rule-color: var(--c, #888); color: #0a121c; }
 .m3-gl .m3-ui.m3-ui.m3-ui :is(.secondary, .ghost, .chip, .pill.on, .tool-pill, .verify-btn, .seg-btn, .icon-btn, .pc-btn, .yt-link, .mini-rec, .mini-ext, .loop-btn, .pcf-play, .pcp-star, .rec-btn, .tr-seg button.on, .pr-chip, .pr-tab, .m3-key, .to-top) { column-rule-color: #f6eedc; color: #15202d; }
-.m3-gl .m3-ui.m3-ui.m3-ui :is(.go, .primary, .tr-go, .tr-seg button.on, .mini-toggle, .ph-playall, .chip.on, .tool-pill.on, .seg-btn.active, .pr-tab.on, .pr-chip.on, .pcf.on .pcf-play, .pcp-star.on, .m3-btn[aria-pressed="true"], .m3-door) { column-rule-color: #f59a1c; color: #1a1206; }
+.m3-gl .m3-ui.m3-ui.m3-ui :is(.go, .primary, .tr-go, .tr-seg button.on, .mini-toggle, .ph-playall, .chip.on, .tool-pill.on, .seg-btn.active, .pr-tab.on, .pr-chip.on, .pcf.on .pcf-play, .pcp-star.on, .m3-door) { column-rule-color: #f59a1c; color: #1a1206; }
 .m3-gl .m3-ui.m3-ui.m3-ui :is(.secondary, .ghost, .chip, .pill, .tool-pill, .verify-btn, .seg-btn, .icon-btn, .pc-btn, .yt-link, .go, .primary, .pr-tab, .tr-seg button.on, .m3-key, .pr-chip) :is(span, em, b, i, small) { color: inherit; opacity: 1; }
 .m3-gl .m3-ui .pill.on::before { background: color-mix(in srgb, var(--c) 82%, #000); }
 .m3-gl .m3-ui .tr-seg button:not(.on) { color: #e9e4d8; }
@@ -97,6 +93,9 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
 .m3-gl .m3-ui .ac { background: #1c2938; z-index: 20; }
 .m3-gl .m3-ui :is(.pcp-tt span, .pcf-sub, .pcp-sec h5) { color: #c9d1d9; }
 
+.m3-gl .m3-ui.m3-ui.m3-ui .set-row { background: none; border-color: transparent; column-rule-color: #24405f; }
+.m3-gl .m3-ui.m3-ui.m3-ui .set-sw { background: none; column-rule-color: #101a26; } .m3-gl .m3-ui.m3-ui.m3-ui .set-row[aria-checked="true"] .set-sw { column-rule-color: #b86d10; }
+.m3-gl .m3-ui.m3-ui.m3-ui .set-sw i { background: none; column-rule-color: #f6eedc; transition: none; }
 /* fenêtres fixes : leur mouvement est fait par la 3D */
 .m3-over { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; z-index: 39; }
 #m3OverB { z-index: 79; }
@@ -146,7 +145,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
 .m3 .m3-key { flex: none; border: 0; border-radius: 9px; padding: 12px 15px; font: 700 15px/1 var(--f-body); color: #15202d; background: #f6eedc; cursor: pointer; }
 .m3 .m3-dock .m3-key { width: 1px; height: 1px; padding: 0; overflow: hidden; opacity: 0; }
 .m3-hint { margin: 7px 0 0; font-size: 15px; font-weight: 500; color: #d3d7da; text-shadow: 0 1px 6px #000; }
-@media (max-aspect-ratio: 1/1) { .m3-hint { font-size: 14px; white-space: nowrap; } .m3-top #m3Off { font-size: 13px; padding: 9px 11px; white-space: nowrap; } }
+@media (max-aspect-ratio: 1/1) { .m3-hint { font-size: 14px; white-space: nowrap; } .m3-top #m3Gear { font-size: 13px; padding: 9px 11px; white-space: nowrap; } }
 .m3-key em { margin-left: 8px; font: 700 12px var(--f-mono); color: var(--accent); }
 .m3-tip { position: absolute; left: 50%; bottom: 26px; width: max-content; max-width: calc(100vw - 32px); transform: translateX(-50%); padding: 10px 16px; border-radius: 9px; background: #1c2938; font-size: 15px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .15s; }
 .m3-tip.on { opacity: 1; }

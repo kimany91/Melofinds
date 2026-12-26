@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-26T12:27:55.521Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-26T13:00:45.989Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1522,6 +1522,15 @@ body.tr-on { overflow: hidden; }
 .tr-stage.m .tr-tapplay { top: 72%; }
 @media (prefers-reduced-motion: reduce) { .tr-bg, .tr-grain, .tr-sil svg { animation: none !important; } .tr-sil svg { opacity: .3; } }
 
+/* Paramètres */
+.set-btn { padding: 8px; }
+body.mobile #openVerify ~ .set-btn { margin-left: 0; }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 16px; text-align: left; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px; cursor: pointer; }
+.set-txt { display: grid; gap: 4px; } .set-txt b { font-size: 16px; } .set-txt small { font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+.set-sw { flex: none; display: flex; align-items: center; width: 52px; height: 30px; padding: 3px; border-radius: 15px; background: var(--line-2); transition: background .2s; }
+.set-sw i { width: 24px; height: 24px; border-radius: 12px; background: #fff; transition: transform .2s; }
+.set-row[aria-checked="true"] .set-sw { background: var(--accent-strong); } .set-row[aria-checked="true"] .set-sw i { transform: translateX(22px); }
+
 /* =========================================================
    MODE 3D (en option) : tout est sous .m3-on / .m3-ui / .m3-gl, l'interface classique ne change pas.
    Les volumes sont faits en vraie 3D (artifact/pages3d.js) : ici, pas de fausse épaisseur ni de fausse
@@ -1532,11 +1541,7 @@ body.tr-on { overflow: hidden; }
 /* un bouton de plus dans l'en-tête : le menu se serre un peu pour que rien ne passe sur trois lignes */
 @media (min-width: 901px) and (max-width: 1420px) { body.desktop .top { gap: 12px; } body.desktop .nav { gap: 0; } body.desktop .nav-item { padding: 8px 9px; gap: 6px; font-size: 14px; white-space: nowrap; } body.desktop .verify-btn { padding: 8px 11px; } }
 @media (min-width: 901px) and (max-width: 1320px) { body.desktop .pc-head span { display: none; } }
-@media (min-width: 901px) and (max-width: 1180px) { body.desktop.m3-ui .top { gap: 8px; } body.desktop.m3-ui .nav-item { padding: 8px 6px; gap: 5px; font-size: 13px; } body.desktop.m3-ui :is(.brand, #brand) > :not(svg):not(img):not(.mark):not(i):not(.logo), body.desktop.m3-ui #openVerify span { display: none; } }
-.m3-btn b { font: 800 14px/1 var(--f-mono); letter-spacing: -.02em; }
-.m3-btn[aria-pressed="true"] { color: var(--on-accent); background: var(--accent-strong); border-color: transparent; }
-body.mobile .m3-btn { margin-left: auto; min-width: 38px; justify-content: center; }
-body.mobile .m3-btn ~ .verify-btn { margin-left: 0; }
+@media (min-width: 901px) and (max-width: 1180px) { body.desktop .top { gap: 8px; } body.desktop .nav-item { padding: 8px 6px; gap: 5px; font-size: 13px; } body.desktop #brand > :not(.logo), body.desktop #openVerify span { display: none; } }
 
 :root.m3-on.m3-on.m3-on, .m3-on body.m3-ui.pr-on {
   --bg: #0a121c; --bg-2: #101a26; --panel: #1c2938; --panel-2: #243446; --panel-3: #30445a;
@@ -1609,7 +1614,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
 .m3-gl .m3-ui.m3-ui.m3-ui .verdict { column-rule-color: color-mix(in srgb, var(--c, #888) 22%, #1c2a3b); }
 .m3-gl .m3-ui.m3-ui.m3-ui .verdict-ico { column-rule-color: var(--c, #888); color: #0a121c; }
 .m3-gl .m3-ui.m3-ui.m3-ui :is(.secondary, .ghost, .chip, .pill.on, .tool-pill, .verify-btn, .seg-btn, .icon-btn, .pc-btn, .yt-link, .mini-rec, .mini-ext, .loop-btn, .pcf-play, .pcp-star, .rec-btn, .tr-seg button.on, .pr-chip, .pr-tab, .m3-key, .to-top) { column-rule-color: #f6eedc; color: #15202d; }
-.m3-gl .m3-ui.m3-ui.m3-ui :is(.go, .primary, .tr-go, .tr-seg button.on, .mini-toggle, .ph-playall, .chip.on, .tool-pill.on, .seg-btn.active, .pr-tab.on, .pr-chip.on, .pcf.on .pcf-play, .pcp-star.on, .m3-btn[aria-pressed="true"], .m3-door) { column-rule-color: #f59a1c; color: #1a1206; }
+.m3-gl .m3-ui.m3-ui.m3-ui :is(.go, .primary, .tr-go, .tr-seg button.on, .mini-toggle, .ph-playall, .chip.on, .tool-pill.on, .seg-btn.active, .pr-tab.on, .pr-chip.on, .pcf.on .pcf-play, .pcp-star.on, .m3-door) { column-rule-color: #f59a1c; color: #1a1206; }
 .m3-gl .m3-ui.m3-ui.m3-ui :is(.secondary, .ghost, .chip, .pill, .tool-pill, .verify-btn, .seg-btn, .icon-btn, .pc-btn, .yt-link, .go, .primary, .pr-tab, .tr-seg button.on, .m3-key, .pr-chip) :is(span, em, b, i, small) { color: inherit; opacity: 1; }
 .m3-gl .m3-ui .pill.on::before { background: color-mix(in srgb, var(--c) 82%, #000); }
 .m3-gl .m3-ui .tr-seg button:not(.on) { color: #e9e4d8; }
@@ -1621,6 +1626,9 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
 .m3-gl .m3-ui .ac { background: #1c2938; z-index: 20; }
 .m3-gl .m3-ui :is(.pcp-tt span, .pcf-sub, .pcp-sec h5) { color: #c9d1d9; }
 
+.m3-gl .m3-ui.m3-ui.m3-ui .set-row { background: none; border-color: transparent; column-rule-color: #24405f; }
+.m3-gl .m3-ui.m3-ui.m3-ui .set-sw { background: none; column-rule-color: #101a26; } .m3-gl .m3-ui.m3-ui.m3-ui .set-row[aria-checked="true"] .set-sw { column-rule-color: #b86d10; }
+.m3-gl .m3-ui.m3-ui.m3-ui .set-sw i { background: none; column-rule-color: #f6eedc; transition: none; }
 /* fenêtres fixes : leur mouvement est fait par la 3D */
 .m3-over { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; z-index: 39; }
 #m3OverB { z-index: 79; }
@@ -1670,7 +1678,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
 .m3 .m3-key { flex: none; border: 0; border-radius: 9px; padding: 12px 15px; font: 700 15px/1 var(--f-body); color: #15202d; background: #f6eedc; cursor: pointer; }
 .m3 .m3-dock .m3-key { width: 1px; height: 1px; padding: 0; overflow: hidden; opacity: 0; }
 .m3-hint { margin: 7px 0 0; font-size: 15px; font-weight: 500; color: #d3d7da; text-shadow: 0 1px 6px #000; }
-@media (max-aspect-ratio: 1/1) { .m3-hint { font-size: 14px; white-space: nowrap; } .m3-top #m3Off { font-size: 13px; padding: 9px 11px; white-space: nowrap; } }
+@media (max-aspect-ratio: 1/1) { .m3-hint { font-size: 14px; white-space: nowrap; } .m3-top #m3Gear { font-size: 13px; padding: 9px 11px; white-space: nowrap; } }
 .m3-key em { margin-left: 8px; font: 700 12px var(--f-mono); color: var(--accent); }
 .m3-tip { position: absolute; left: 50%; bottom: 26px; width: max-content; max-width: calc(100vw - 32px); transform: translateX(-50%); padding: 10px 16px; border-radius: 9px; background: #1c2938; font-size: 15px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .15s; }
 .m3-tip.on { opacity: 1; }
@@ -1715,6 +1723,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
   <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9L12 3.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" fill="currentColor"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M10.3 3h3.4l.5 2.5 1.7.9 2.4-.8 1.7 2.9-1.9 1.7v1.9l1.9 1.7-1.7 2.9-2.4-.8-1.7.9-.5 2.5h-3.4l-.5-2.5-1.7-.9-2.4.8L4 13.8l1.9-1.7v-1.9L4 8.5l1.7-2.9 2.4.8 1.7-.9Z" transform="translate(0 .85)" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 
@@ -1731,6 +1740,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
     <button class="nav-item" type="button" data-view="promo" role="tab" id="navPromo" hidden><svg><use href="#i-spark"/></svg><span>Promo</span></button>
   </nav>
   <button type="button" class="verify-btn" id="openVerify" title="Vérifier la licence d’une prod"><svg><use href="#i-shield"/></svg><span>Vérifier une prod</span></button>
+  <button type="button" class="verify-btn set-btn" id="openSettings" title="Paramètres" aria-label="Paramètres"><svg aria-hidden="true"><use href="#i-gear"/></svg></button>
 </header>
 
 <main>
@@ -1807,7 +1817,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 26/12/2026 à 13:27</p>
+    <p class="build-stamp">Version du 26/12/2026 à 14:00</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -13689,6 +13699,24 @@ function updateDots() {
 
 const EXAMPLES = [['Titre trompeur', 'demo-baby1'], ['Up to 5K', 'demo-uzi2'], ['Vraiment free', 'demo-uzi3']];
 $('#openVerify').addEventListener('click', openVerify);
+// Paramètres : une ligne = un interrupteur (comme dans le programme PC), retenu d'une fois sur l'autre
+function setRow(title, sub, on, change) {
+  const b = h('button', { type: 'button', class: 'set-row', role: 'switch', 'aria-checked': String(on), 'aria-label': title }, h('span', { class: 'set-txt' }, h('b', {}, title), h('small', {}, sub)), h('span', { class: 'set-sw', 'aria-hidden': 'true' }, h('i', {})));
+  b.addEventListener('click', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); change(v); });
+  return b;
+}
+function openSettings() {
+  openDrawer('Paramètres', [
+    setRow('Activer le mode 3D', 'Melofinds devient un studio en 3D : une machine géante sert de menu. Demande un appareil assez puissant.', m3.on, (v) => {
+      if (v) closeDrawer();
+      m3Set(v);
+      toast(v ? 'Mode 3D activé' : 'Mode 3D désactivé');
+    }),
+    h('p', { class: 'hint' }, 'Ton choix est gardé sur cet appareil.'),
+  ]);
+}
+$('#openSettings').addEventListener('click', openSettings);
+
 function openVerify() {
   const url = h('input', { id: 'vUrl', type: 'url', placeholder: 'https://www.youtube.com/watch?v=…', inputmode: 'url' });
   const title = h('input', { id: 'vTitle', type: 'text', placeholder: 'Titre de la vidéo' });
@@ -23063,12 +23091,12 @@ function m3Dom() {
     h('section', { class: 'm3', id: 'm3', 'aria-label': 'Menu principal', hidden: true }, cv,
       h('div', { class: 'm3-tip', id: 'm3Tip', 'aria-hidden': 'true' }),
       h('div', { class: 'm3-load', id: 'm3Load', role: 'status' }, h('b', {}, 'La machine s’allume…'), h('i', {}, h('u', { id: 'm3Bar' }))),
-      h('div', { class: 'm3-top' }, h('div', {}, h('span', { class: 'm3-name' }, 'Melofinds'), h('p', { class: 'm3-hint' }, 'Choisis où tu veux aller')), h('button', { type: 'button', class: 'm3-key', id: 'm3Off' }, 'Version classique')),
+      h('div', { class: 'm3-top' }, h('div', {}, h('span', { class: 'm3-name' }, 'Melofinds'), h('p', { class: 'm3-hint' }, 'Choisis où tu veux aller')), h('button', { type: 'button', class: 'm3-key', id: 'm3Gear', title: 'Paramètres' }, 'Paramètres')),
       h('nav', { class: 'm3-dock', id: 'm3Dock', 'aria-label': 'Menu principal' })),
     h('button', { type: 'button', class: 'm3-door', id: 'm3Door', 'aria-label': 'Revenir au menu principal (la machine)', title: 'Revenir au menu' }, h('span', {}, 'Menu')));
   // « Mes sons » dans la barre des pages (seulement en 3D)
   $('#navPc').before(h('button', { class: 'nav-item m3-nav', type: 'button', id: 'm3NavSounds', role: 'tab', 'aria-selected': 'false', onclick: () => m3Page('sounds') }, icon('music'), h('span', {}, 'Mes sons')));
-  $('#m3Off').addEventListener('click', () => m3Set(false));
+  $('#m3Gear').addEventListener('click', openSettings);
   m3Pointer(cv);
   // la porte sur le côté : on s'en approche, les lames du mur s'entrouvrent sur la machine ; on clique, ou on tire
   const door = $('#m3Door'), peek = (v) => { if (m3.pg) { m3.pg.peekTo = v; m3Wake(); } };
@@ -23124,7 +23152,8 @@ function m3Warm() {
     return mac;
   }).catch((e) => {
     console.error(e); m3.wait = null;
-    toast(/WebGL|context/i.test(String(e?.message || e)) ? 'Ce navigateur ne sait pas afficher la 3D : le menu du haut reste là' : 'La machine n’a pas pu se charger : vérifie ta connexion');
+    if (/WebGL|context/i.test(String(e?.message || e))) { m3Set(false); toast('Cet appareil ne sait pas afficher la 3D : Melofinds reste en 2D'); return; }
+    toast('La machine n’a pas pu se charger : vérifie ta connexion');
     if (m3.menu) m3Land();
   });
   return m3.wait;
@@ -23237,7 +23266,6 @@ function m3Set(on, start) {
   document.documentElement.classList.toggle('m3-on', on);
   document.body.classList.toggle('m3-ui', on);
   $('#m3').hidden = !on;
-  const b = $('#m3Btn'); b.setAttribute('aria-pressed', String(on)); b.title = on ? 'Revenir à la version classique' : 'Passer Melofinds en 3D';
   const view = $('.view.active')?.id.slice(5) || 'search';
   if (on) {
     if (start !== 'page') { m3.menu = true; m3.hold = true; }
@@ -23252,10 +23280,8 @@ function m3Set(on, start) {
     scrollTo(0, 0);
   }
 }
-// le bouton « 3D » de l'en-tête, et le mode retenu d'une fois sur l'autre
+// 2D de base ; le mode 3D s'active dans les Paramètres (openSettings) et reste retenu
 function m3Init() {
-  const b = h('button', { type: 'button', class: 'verify-btn m3-btn', id: 'm3Btn', 'aria-pressed': 'false', title: 'Passer Melofinds en 3D', onclick: () => m3Set(!m3.on) }, h('b', {}, '3D'));
-  ($('#pcHead') || $('#openVerify')).before(b);
   $('#brand').addEventListener('click', () => { m3.pg?.endSwap(); m3Open(); });
   if (local.get('mode3d', false)) m3Set(true, location.hash.slice(1) || mfStartQ ? 'page' : 'boot');
 }
@@ -23274,6 +23300,7 @@ const M3_SOLID = [
   ['.searchbar', 'tray', 0.6, 0, { r: 0.34, rim: 0.08, d: 0.3, m: 0.15 }],
   ['.card', 'box', 0.58, 0, { r: 0.4 }], ['.skel', 'box', 0.4, 0, { r: 0.45 }],
   ['.nav-item.active', 'tray', 0.1, 0.05, { r: 0.4, rim: 0.015, d: 0.07 }],
+  ['.set-row', 'box', 0.3, 0.06, { r: 0.42 }], ['.set-sw', 'tray', 0.16, 0.06, { r: 0.4, rim: 0.02, d: 0.1 }], ['.set-sw i', 'box', 0.16, 0.06, { r: 0.3 }],
   [':is(.find, select, .bpm-pop input, .dur-pop input, .field input, .field textarea, .pc-input, .pr-in, textarea, .status-bar, .pcs-bar, .tr-custom input)', 'tray', 0.18, 0.08, { r: 0.4, rim: 0.02, d: 0.12 }],
   [':is(.seg, .tr-seg)', 'tray', 0.24, 0.05, { r: 0.4, rim: 0.03, d: 0.12 }],
   [':is(.go, .primary, .secondary, .ghost, .chip, .pill, .tool-pill, .verify-btn, .seg-btn, .chan-tag, .m3-key, .icon-btn, .pc-btn, .yt-link, .mini-toggle, .mini-rec, .mini-ext, .loop-btn, .ph-playall, .ph-shuffle, .pcf-play, .pcp-star, .rec-btn, .tr-go, .tr-seg button.on, .pr-tab, .pr-chip)', 'box', 0.17, 0.12, { r: 0.3, key: 1 }],
@@ -23392,7 +23419,8 @@ class M3Pages {
     };
     const root = (el, scope, fixed) => { const u = add(el, this.def(el), scope, fixed); if (u) { this.kids(u, seen, add); out.push(u); } return u; };
     this.newN = 0;
-    if (menu) { root($('#m3Off'), 'menu', true); for (const b of $('#m3Dock').children) root(b, 'menu', true); }
+    const sheet = () => { if ($('#drawer').classList.contains('open') || this.dk > 0.01) root($('#drawer'), 'drawer', true); };
+    if (menu) { root($('#m3Gear'), 'menu', true); for (const b of $('#m3Dock').children) root(b, 'menu', true); sheet(); }
     else {
       const mob = document.body.classList.contains('mobile');
       root($('header.top'), 'top', !mob);
@@ -23408,7 +23436,7 @@ class M3Pages {
       };
       const v = $('.view.active'); if (v) for (const c of v.children) if (c.getClientRects().length) walk(c);
       this.viewTop = v ? v.getBoundingClientRect().top + scrollY : 0; this.viewEl = v;
-      if ($('#drawer').classList.contains('open') || this.dk > 0.01) root($('#drawer'), 'drawer', true);
+      sheet();
     }
     for (const [el, u] of old) if (!seen.has(el) && !u.old) this.clean(u);
     this.map = seen; if (this.swap) for (const u of this.swap.units) out.push(u);
@@ -23419,7 +23447,7 @@ class M3Pages {
     for (const el of u.el.querySelectorAll(`${M3_ALL}, img.thumb`)) {
       if (!el.getClientRects().length || (u.scope === 'top' && el.closest('.nav') && document.body.classList.contains('mobile') && !el.matches('.x')) || el.matches('.nav')) continue;
       const img = el.tagName === 'IMG', d = img ? null : this.def(el); if (!img && !d) continue;
-      const k = add(el, d, 'kid', u.fixed); if (!k) continue; if (k.born) k.born = 0; k.img = img; k.hidden = !img && getComputedStyle(el).opacity < 0.3;
+      const k = add(el, d, 'kid', u.fixed); if (!k) continue; k.dr = u.scope === 'drawer'; if (k.born) k.born = 0; k.img = img; k.hidden = !img && getComputedStyle(el).opacity < 0.3;
       let p = el.parentElement, lv = 0; while (p && p !== u.el) { const w = seen.get(p); if (w && w.d) { k.up = w; lv = 1; break; } p = p.parentElement; } if (!lv) k.up = u;
       k.fz0 = undefined; if (!k.hidden) u.kids.push(k);
     }
@@ -23570,7 +23598,7 @@ class M3Pages {
     if (hx < 0.02 || hy < 0.01) return;
     D.makeTranslation(((r.x + r.w / 2 - W / 2) * k) / M3_U, ((H / 2 - y0 - (r.h + grow) / 2) * k) / M3_U, zf - th / 2).premultiply(M);
     const b = Math.min(up ? 0.028 : 0.045, hy * 0.6), e = u.el.classList.contains('playing') ? 0.5 : o.key && u.c.r > 0.55 && u.c.b < 0.2 ? 0.12 : 0;
-    this.put(tray ? this.tray : u.scope === 'top' ? this.slats : this.box, D, hx, hy, th / 2, (u.rad * k) / M3_U, b, o.rim || 0, o.d ? Math.min(o.d, th * 0.8) : 0, u.c, u.c, o.m || 0, u.off ? 0.8 : o.r, (u.rnd || 0) * 0.9, u.fixed && !u.old ? (u.scope === 'drawer' ? -2 : -1) : e);
+    this.put(tray ? this.tray : u.scope === 'top' ? this.slats : this.box, D, hx, hy, th / 2, (u.rad * k) / M3_U, b, o.rim || 0, o.d ? Math.min(o.d, th * 0.8) : 0, u.c, u.c, o.m || 0, u.off ? 0.8 : o.r, (u.rnd || 0) * 0.9, u.fixed && !u.old ? (u.scope === 'drawer' || u.dr ? -2 : -1) : e);
   }
   plate(c, M, { W, H, sy, Pz }) {
     const t = this.cover(c); if (!t.ok) return; const r = c.r, y0 = r.y - (c.fixed ? 0 : sy), z = (c.up.zf || 0) + 0.012, k = (Pz - z) / Pz, m = 6, w = r.w - m * 2, h = r.h - m, a = w / h, D = this.DM, tx = t.t;

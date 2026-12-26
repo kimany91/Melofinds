@@ -839,12 +839,12 @@ function m3Dom() {
     h('section', { class: 'm3', id: 'm3', 'aria-label': 'Menu principal', hidden: true }, cv,
       h('div', { class: 'm3-tip', id: 'm3Tip', 'aria-hidden': 'true' }),
       h('div', { class: 'm3-load', id: 'm3Load', role: 'status' }, h('b', {}, 'La machine s’allume…'), h('i', {}, h('u', { id: 'm3Bar' }))),
-      h('div', { class: 'm3-top' }, h('div', {}, h('span', { class: 'm3-name' }, 'Melofinds'), h('p', { class: 'm3-hint' }, 'Choisis où tu veux aller')), h('button', { type: 'button', class: 'm3-key', id: 'm3Off' }, 'Version classique')),
+      h('div', { class: 'm3-top' }, h('div', {}, h('span', { class: 'm3-name' }, 'Melofinds'), h('p', { class: 'm3-hint' }, 'Choisis où tu veux aller')), h('button', { type: 'button', class: 'm3-key', id: 'm3Gear', title: 'Paramètres' }, 'Paramètres')),
       h('nav', { class: 'm3-dock', id: 'm3Dock', 'aria-label': 'Menu principal' })),
     h('button', { type: 'button', class: 'm3-door', id: 'm3Door', 'aria-label': 'Revenir au menu principal (la machine)', title: 'Revenir au menu' }, h('span', {}, 'Menu')));
   // « Mes sons » dans la barre des pages (seulement en 3D)
   $('#navPc').before(h('button', { class: 'nav-item m3-nav', type: 'button', id: 'm3NavSounds', role: 'tab', 'aria-selected': 'false', onclick: () => m3Page('sounds') }, icon('music'), h('span', {}, 'Mes sons')));
-  $('#m3Off').addEventListener('click', () => m3Set(false));
+  $('#m3Gear').addEventListener('click', openSettings);
   m3Pointer(cv);
   // la porte sur le côté : on s'en approche, les lames du mur s'entrouvrent sur la machine ; on clique, ou on tire
   const door = $('#m3Door'), peek = (v) => { if (m3.pg) { m3.pg.peekTo = v; m3Wake(); } };
@@ -900,7 +900,8 @@ function m3Warm() {
     return mac;
   }).catch((e) => {
     console.error(e); m3.wait = null;
-    toast(/WebGL|context/i.test(String(e?.message || e)) ? 'Ce navigateur ne sait pas afficher la 3D : le menu du haut reste là' : 'La machine n’a pas pu se charger : vérifie ta connexion');
+    if (/WebGL|context/i.test(String(e?.message || e))) { m3Set(false); toast('Cet appareil ne sait pas afficher la 3D : Melofinds reste en 2D'); return; }
+    toast('La machine n’a pas pu se charger : vérifie ta connexion');
     if (m3.menu) m3Land();
   });
   return m3.wait;
@@ -1013,7 +1014,6 @@ function m3Set(on, start) {
   document.documentElement.classList.toggle('m3-on', on);
   document.body.classList.toggle('m3-ui', on);
   $('#m3').hidden = !on;
-  const b = $('#m3Btn'); b.setAttribute('aria-pressed', String(on)); b.title = on ? 'Revenir à la version classique' : 'Passer Melofinds en 3D';
   const view = $('.view.active')?.id.slice(5) || 'search';
   if (on) {
     if (start !== 'page') { m3.menu = true; m3.hold = true; }
@@ -1028,10 +1028,8 @@ function m3Set(on, start) {
     scrollTo(0, 0);
   }
 }
-// le bouton « 3D » de l'en-tête, et le mode retenu d'une fois sur l'autre
+// 2D de base ; le mode 3D s'active dans les Paramètres (openSettings) et reste retenu
 function m3Init() {
-  const b = h('button', { type: 'button', class: 'verify-btn m3-btn', id: 'm3Btn', 'aria-pressed': 'false', title: 'Passer Melofinds en 3D', onclick: () => m3Set(!m3.on) }, h('b', {}, '3D'));
-  ($('#pcHead') || $('#openVerify')).before(b);
   $('#brand').addEventListener('click', () => { m3.pg?.endSwap(); m3Open(); });
   if (local.get('mode3d', false)) m3Set(true, location.hash.slice(1) || mfStartQ ? 'page' : 'boot');
 }

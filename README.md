@@ -62,11 +62,11 @@ si tu peux vraiment sortir ton son sur Spotify sans payer.
 
 ## Mode 3D (facultatif)
 
-Le bouton **3D** en haut transforme Melofinds en studio : un grand meuble-machine sert de menu principal.
+Melofinds s'ouvre en 2D. **Paramètres** (la roue en haut) → **Activer le mode 3D** : le choix est retenu sur l'appareil. Un grand meuble-machine sert de menu principal.
 Chaque objet a sa niche et son nom (la loupe : Rechercher, la machine à cheminée : Promo, le grand écran : Mes sons…).
 On clique, et la caméra **entre dans l'objet** (le verre de la loupe, l'écran de Promo, le cœur, le cadran…) : la page y est déjà.
 Le grand écran montre le dernier son modifié sur le PC, puis les autres, en boucle. L'onglet **Menu** à droite ramène au
-menu. **Version classique** remet l'affichage d'avant. Rien de 3D n'est téléchargé tant que le mode n'est pas activé.
+menu. Le même interrupteur remet l'affichage d'avant. Rien de 3D n'est téléchargé tant que le mode n'est pas activé.
 
 - `src/core/machine.js` : formes sculptées, plan du meuble, palette, mouvements (testé par `test/machine.test.js`)
 - `artifact/machine3d.js` : la scène, les portes (`gate`), la caméra et l'interface

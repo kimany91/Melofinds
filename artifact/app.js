@@ -4528,6 +4528,24 @@ function updateDots() {
 
 const EXAMPLES = [['Titre trompeur', 'demo-baby1'], ['Up to 5K', 'demo-uzi2'], ['Vraiment free', 'demo-uzi3']];
 $('#openVerify').addEventListener('click', openVerify);
+// Paramètres : une ligne = un interrupteur (comme dans le programme PC), retenu d'une fois sur l'autre
+function setRow(title, sub, on, change) {
+  const b = h('button', { type: 'button', class: 'set-row', role: 'switch', 'aria-checked': String(on), 'aria-label': title }, h('span', { class: 'set-txt' }, h('b', {}, title), h('small', {}, sub)), h('span', { class: 'set-sw', 'aria-hidden': 'true' }, h('i', {})));
+  b.addEventListener('click', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); change(v); });
+  return b;
+}
+function openSettings() {
+  openDrawer('Paramètres', [
+    setRow('Activer le mode 3D', 'Melofinds devient un studio en 3D : une machine géante sert de menu. Demande un appareil assez puissant.', m3.on, (v) => {
+      if (v) closeDrawer();
+      m3Set(v);
+      toast(v ? 'Mode 3D activé' : 'Mode 3D désactivé');
+    }),
+    h('p', { class: 'hint' }, 'Ton choix est gardé sur cet appareil.'),
+  ]);
+}
+$('#openSettings').addEventListener('click', openSettings);
+
 function openVerify() {
   const url = h('input', { id: 'vUrl', type: 'url', placeholder: 'https://www.youtube.com/watch?v=…', inputmode: 'url' });
   const title = h('input', { id: 'vTitle', type: 'text', placeholder: 'Titre de la vidéo' });

@@ -12,6 +12,7 @@ const M3_SOLID = [
   ['.searchbar', 'tray', 0.6, 0, { r: 0.34, rim: 0.08, d: 0.3, m: 0.15 }],
   ['.card', 'box', 0.58, 0, { r: 0.4 }], ['.skel', 'box', 0.4, 0, { r: 0.45 }],
   ['.nav-item.active', 'tray', 0.1, 0.05, { r: 0.4, rim: 0.015, d: 0.07 }],
+  ['.set-row', 'box', 0.3, 0.06, { r: 0.42 }], ['.set-sw', 'tray', 0.16, 0.06, { r: 0.4, rim: 0.02, d: 0.1 }], ['.set-sw i', 'box', 0.16, 0.06, { r: 0.3 }],
   [':is(.find, select, .bpm-pop input, .dur-pop input, .field input, .field textarea, .pc-input, .pr-in, textarea, .status-bar, .pcs-bar, .tr-custom input)', 'tray', 0.18, 0.08, { r: 0.4, rim: 0.02, d: 0.12 }],
   [':is(.seg, .tr-seg)', 'tray', 0.24, 0.05, { r: 0.4, rim: 0.03, d: 0.12 }],
   [':is(.go, .primary, .secondary, .ghost, .chip, .pill, .tool-pill, .verify-btn, .seg-btn, .chan-tag, .m3-key, .icon-btn, .pc-btn, .yt-link, .mini-toggle, .mini-rec, .mini-ext, .loop-btn, .ph-playall, .ph-shuffle, .pcf-play, .pcp-star, .rec-btn, .tr-go, .tr-seg button.on, .pr-tab, .pr-chip)', 'box', 0.17, 0.12, { r: 0.3, key: 1 }],
@@ -130,7 +131,8 @@ class M3Pages {
     };
     const root = (el, scope, fixed) => { const u = add(el, this.def(el), scope, fixed); if (u) { this.kids(u, seen, add); out.push(u); } return u; };
     this.newN = 0;
-    if (menu) { root($('#m3Off'), 'menu', true); for (const b of $('#m3Dock').children) root(b, 'menu', true); }
+    const sheet = () => { if ($('#drawer').classList.contains('open') || this.dk > 0.01) root($('#drawer'), 'drawer', true); };
+    if (menu) { root($('#m3Gear'), 'menu', true); for (const b of $('#m3Dock').children) root(b, 'menu', true); sheet(); }
     else {
       const mob = document.body.classList.contains('mobile');
       root($('header.top'), 'top', !mob);
@@ -146,7 +148,7 @@ class M3Pages {
       };
       const v = $('.view.active'); if (v) for (const c of v.children) if (c.getClientRects().length) walk(c);
       this.viewTop = v ? v.getBoundingClientRect().top + scrollY : 0; this.viewEl = v;
-      if ($('#drawer').classList.contains('open') || this.dk > 0.01) root($('#drawer'), 'drawer', true);
+      sheet();
     }
     for (const [el, u] of old) if (!seen.has(el) && !u.old) this.clean(u);
     this.map = seen; if (this.swap) for (const u of this.swap.units) out.push(u);
@@ -157,7 +159,7 @@ class M3Pages {
     for (const el of u.el.querySelectorAll(`${M3_ALL}, img.thumb`)) {
       if (!el.getClientRects().length || (u.scope === 'top' && el.closest('.nav') && document.body.classList.contains('mobile') && !el.matches('.x')) || el.matches('.nav')) continue;
       const img = el.tagName === 'IMG', d = img ? null : this.def(el); if (!img && !d) continue;
-      const k = add(el, d, 'kid', u.fixed); if (!k) continue; if (k.born) k.born = 0; k.img = img; k.hidden = !img && getComputedStyle(el).opacity < 0.3;
+      const k = add(el, d, 'kid', u.fixed); if (!k) continue; k.dr = u.scope === 'drawer'; if (k.born) k.born = 0; k.img = img; k.hidden = !img && getComputedStyle(el).opacity < 0.3;
       let p = el.parentElement, lv = 0; while (p && p !== u.el) { const w = seen.get(p); if (w && w.d) { k.up = w; lv = 1; break; } p = p.parentElement; } if (!lv) k.up = u;
       k.fz0 = undefined; if (!k.hidden) u.kids.push(k);
     }
@@ -308,7 +310,7 @@ class M3Pages {
     if (hx < 0.02 || hy < 0.01) return;
     D.makeTranslation(((r.x + r.w / 2 - W / 2) * k) / M3_U, ((H / 2 - y0 - (r.h + grow) / 2) * k) / M3_U, zf - th / 2).premultiply(M);
     const b = Math.min(up ? 0.028 : 0.045, hy * 0.6), e = u.el.classList.contains('playing') ? 0.5 : o.key && u.c.r > 0.55 && u.c.b < 0.2 ? 0.12 : 0;
-    this.put(tray ? this.tray : u.scope === 'top' ? this.slats : this.box, D, hx, hy, th / 2, (u.rad * k) / M3_U, b, o.rim || 0, o.d ? Math.min(o.d, th * 0.8) : 0, u.c, u.c, o.m || 0, u.off ? 0.8 : o.r, (u.rnd || 0) * 0.9, u.fixed && !u.old ? (u.scope === 'drawer' ? -2 : -1) : e);
+    this.put(tray ? this.tray : u.scope === 'top' ? this.slats : this.box, D, hx, hy, th / 2, (u.rad * k) / M3_U, b, o.rim || 0, o.d ? Math.min(o.d, th * 0.8) : 0, u.c, u.c, o.m || 0, u.off ? 0.8 : o.r, (u.rnd || 0) * 0.9, u.fixed && !u.old ? (u.scope === 'drawer' || u.dr ? -2 : -1) : e);
   }
   plate(c, M, { W, H, sy, Pz }) {
     const t = this.cover(c); if (!t.ok) return; const r = c.r, y0 = r.y - (c.fixed ? 0 : sy), z = (c.up.zf || 0) + 0.012, k = (Pz - z) / Pz, m = 6, w = r.w - m * 2, h = r.h - m, a = w / h, D = this.DM, tx = t.t;

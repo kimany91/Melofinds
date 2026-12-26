@@ -1494,3 +1494,12 @@ body.tr-on { overflow: hidden; }
 .tr-stage.m .tr-status { bottom: 160px; }
 .tr-stage.m .tr-tapplay { top: 72%; }
 @media (prefers-reduced-motion: reduce) { .tr-bg, .tr-grain, .tr-sil svg { animation: none !important; } .tr-sil svg { opacity: .3; } }
+
+/* Paramètres */
+.set-btn { padding: 8px; }
+body.mobile #openVerify ~ .set-btn { margin-left: 0; }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 16px; text-align: left; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px; cursor: pointer; }
+.set-txt { display: grid; gap: 4px; } .set-txt b { font-size: 16px; } .set-txt small { font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+.set-sw { flex: none; display: flex; align-items: center; width: 52px; height: 30px; padding: 3px; border-radius: 15px; background: var(--line-2); transition: background .2s; }
+.set-sw i { width: 24px; height: 24px; border-radius: 12px; background: #fff; transition: transform .2s; }
+.set-row[aria-checked="true"] .set-sw { background: var(--accent-strong); } .set-row[aria-checked="true"] .set-sw i { transform: translateX(22px); }
