@@ -1505,3 +1505,14 @@ body.mobile #openVerify ~ .set-btn { margin-left: 0; }
 .set-sw { flex: none; display: flex; align-items: center; width: 52px; height: 30px; padding: 3px; border-radius: 15px; background: var(--line-2); transition: background .2s; }
 .set-sw i { width: 24px; height: 24px; border-radius: 12px; background: #fff; transition: transform .2s; }
 .set-row[aria-checked="true"] .set-sw { background: var(--accent-strong); } .set-row[aria-checked="true"] .set-sw i { transform: translateX(22px); }
+
+/* Melofinds PC : pages FLmake, Appareils, Réglages (artifact/pcapp.js) */
+.app-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 22px; align-items: stretch; }
+.app-list > :is(.app-add, .muted) { grid-column: 1 / -1; }
+.app-card { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 18px 20px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line-2); }
+.app-txt { display: grid; gap: 5px; min-width: 0; } .app-txt b { font-size: 17px; } .app-txt span { font-size: 14px; color: var(--muted); }
+.app-txt code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 13px/1.5 var(--f-mono, monospace); color: var(--text); opacity: .85; }
+.app-txt em { font-style: normal; font-size: 13.5px; font-weight: 600; color: #f0b255; } .app-txt em.ok { color: #7fd6a0; }
+.app-btns { display: flex; flex-wrap: wrap; gap: 12px; }
+#pcLive .app-card { flex-direction: row; align-items: center; flex-wrap: wrap; }
+.pc-app #pcSetupBtn, .pc-app #pcHead { display: none; }

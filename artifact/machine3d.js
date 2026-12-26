@@ -10,7 +10,7 @@ const M3_TIERS = [
   { h: 0.052, shadow: 2048, refl: 0.5, ao: true, dpr: 1.75, samples: 4, phys: true },
 ];
 const M3_METAL = { l: MACHINE_MAT.l[0], s: MACHINE_MAT.s[0] };
-const M3_SHAPE_V = 'v5';  // à changer quand les formes changent : les anciennes gardées sont oubliées
+const M3_SHAPE_V = 'v6';  // à changer quand les formes changent : les anciennes gardées sont oubliées
 
 const M3_NOISE = `
 float m3h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -241,6 +241,16 @@ class M3Machine {
     progress(1);
     this.camera(0, true);
     return this;
+  }
+  // des postes arrivés après coup (le logiciel PC vient de se relier à la page) : sculptés et posés à leur place
+  sync() {
+    return (this.syncing = (this.syncing || Promise.resolve()).then(async () => {
+      const add = MACHINE_STATIONS.filter((s) => (!s.need || ($(s.need) && !$(s.need).hidden)) && !this.stations.some((x) => x.id === s.id)); if (!add.length || this.lost) return;
+      const geo = await Promise.all(add.map((s) => this.sculpt(s.id, s))); m3WorkEnd();
+      add.forEach((s, i) => { this.geo[s.id] = geo[i]; this.station(s); });
+      const o = (s) => MACHINE_STATIONS.findIndex((x) => x.id === s.id); this.stations.sort((a, b) => o(a) - o(b));
+      this.layout(this.portrait); this.W = 0; m3Size(); m3Dock(); m3Paint(); m3Wake(1500);
+    }));
   }
   // une pièce sculptée → géométrie (gardée dans le navigateur)
   async sculpt(id, st) {
@@ -667,6 +677,48 @@ class M3Machine {
     this.ups.push((t) => { m.uniforms.uT.value = t; m.uniforms.uHot.value = S.hot; });
     this.gate(S, new T.PlaneGeometry(1.3, 2.46), 0, 0, 0.175, (a) => Math.min(1.2, 0.64 / a), o);
   }
+  // FLmake : le séquenceur défile sur l'écran, les curseurs de la console suivent le rythme
+  mk_flmake(S, g) {
+    const T = this.T, W = 1024, H = 318, cols = ['#ffa53a', '#8fb8e8', '#f2e6cf', '#d9682a'], hit = (r, i) => ((i * (r + 3) + r * 5) % (r + 4)) < 2;
+    const tx = this.tex(W, H, (c) => { c.fillStyle = '#0c1724'; c.fillRect(0, 0, W, H); for (let r = 0; r < 4; r++) { c.fillStyle = '#24384f'; c.fillRect(24, 28 + r * 68, 150, 48); c.fillStyle = cols[r]; c.fillRect(24, 28 + r * 68, 10, 48); for (let i = 0; i < 16; i++) { c.fillStyle = hit(r, i) ? cols[r] : (i >> 2) % 2 ? '#1b2c40' : '#22364d'; c.fillRect(196 + i * 50, 28 + r * 68, 40, 48); } } });
+    const m = new T.MeshBasicMaterial({ map: tx, color: 0xffffff }); this.mesh(new T.PlaneGeometry(5.66, 1.75), m, 0, 2.5, -0.555, g, false).receiveShadow = false;
+    const hd = this.glow(0xffc070, 2.6), bar = this.mesh(new T.BoxGeometry(0.035, 1.66, 0.02), hd, 0, 2.5, -0.53, g, false);
+    const pl = new T.PointLight(0xffb45a, 8, 6, 2); pl.position.set(0, 2.5, 1.2); g.add(pl);
+    const d = new T.Object3D(), n = 13, x = (i) => -2.64 + i * 0.44, up = new T.Group(); up.position.set(0, 1.31, 0.3); up.rotation.x = 0.2; g.add(up);
+    this.inst(this.slab(0.05, 0.03, 1.2, 0.008, 0.01), this.M.rubber, Array.from({ length: n }, (_, i) => [x(i), 0, 0]), up, false);
+    const fd = this.inst(this.slab(0.24, 0.13, 0.17, 0.03, 0.03), this.M.cream, Array.from({ length: n }, (_, i) => [x(i), 0.08, 0]), up);
+    this.inst(new T.CylinderGeometry(0.085, 0.1, 0.12, 18), this.M.brass, Array.from({ length: n }, (_, i) => [x(i), 0.06, -0.72]), up);
+    this.ups.push((t, dt, B) => {
+      const k = (this.phase % 4) / 4; bar.position.x = (196 / W - 0.5 + k * ((16 * 50) / W)) * 5.66; bar.visible = this.into(S) < 0.6;
+      for (let i = 0; i < n; i++) { d.position.set(x(i), 0.08, 0.32 - 0.62 * (0.5 + 0.5 * Math.sin(i * 1.9 + t * 0.35)) - 0.1 * B * (i % 3)); d.updateMatrix(); fd.setMatrixAt(i, d.matrix); } fd.instanceMatrix.needsUpdate = true;
+      m.color.setScalar(1.1 + 0.25 * B + 0.5 * S.hot); pl.intensity = (7 + 5 * B + 9 * S.hot) * (1 - 0.85 * this.into(S));
+    });
+    this.gate(S, new T.PlaneGeometry(5.66, 1.75), 0, 2.5, -0.5, (a) => Math.min(0.86, 2.8 / a));
+  }
+  // Réglages : trois roues dentées qui s'entraînent ; on entre par le moyeu de la grande
+  mk_settings(S, g) {
+    const T = this.T, gs = [[0, 2.2, 1.24, 20, 1], [-1.93, 1.62, 0.78, 13, -20 / 13], [1.93, 2.78, 0.78, 13, -20 / 13], [-2.2, 3.1, 0.44, 8, 20 / 8], [2.2, 1.3, 0.44, 8, 20 / 8]].map(([x, y, r, n, k]) => [this.mesh(this.gear(r, n, 0.2), k < 0 ? this.M.steel : this.M.brass, x, y, k === 1 ? 0.02 : 0.0, g), k]);
+    const hub = this.glow(0xffb04a, 1.6); S.glowM.push([hub, new T.Color(0xffb04a), 1.6]); this.mesh(new T.CylinderGeometry(0.3, 0.3, 0.1, 40).rotateX(Math.PI / 2), hub, 0, 2.2, 0.26, g, false); this.mesh(new T.TorusGeometry(0.33, 0.05, 10, 48), this.M.brass, 0, 2.2, 0.28, g);
+    this.inst(new T.SphereGeometry(0.07, 14, 10), this.glow(0xffc070, 2.4), [-0.9, -0.45, 0, 0.45, 0.9].map((x) => [x, 0.62, 0.92]), g, false);
+    const lv = [-2, 2].map((x) => { const o = new T.Group(); o.position.set(x, 0.8, 0.45); g.add(o); this.mesh(new T.CylinderGeometry(0.045, 0.045, 0.6, 10).translate(0, 0.3, 0), this.M.steel, 0, 0, 0, o); this.mesh(new T.SphereGeometry(0.12, 18, 12), this.M.cream, 0, 0.62, 0, o); return o; });
+    const pl = new T.PointLight(0xffb45a, 6, 6, 2); pl.position.set(0, 2.2, 1.7); g.add(pl);
+    let a = 0; this.ups.push((t, dt) => { const go = this.into(S); a += dt * (this.hooks.still ? 0 : 0.35 + 1.5 * S.hot) ; for (const [o, k] of gs) o.rotation.z = (a + go * 2.4) * k; lv.forEach((o, i) => { o.rotation.x = Math.sin(t * 0.7 + i * 2) * 0.35 - go * 0.8; }); pl.intensity = (6 + 10 * S.hot) * (1 - 0.85 * go); });
+    this.gate(S, new T.CircleGeometry(0.3, 48), 0, 2.2, 0.33, (r) => 0.29 / Math.hypot(1, r));
+  }
+  // Appareils : le PC au milieu ; des points de lumière vont et viennent entre lui et les téléphones
+  mk_devices(S, g) {
+    const T = this.T, ms = [], sc = this.tex(512, 330, (c, W, H) => { c.fillStyle = '#0d1826'; c.fillRect(0, 0, W, H); c.strokeStyle = '#ffa53a'; c.lineWidth = 15; c.lineCap = 'round'; for (let i = 1; i < 4; i++) { c.beginPath(); c.arc(W / 2, 236, i * 52, -Math.PI * 0.78, -Math.PI * 0.22); c.stroke(); } c.fillStyle = '#fff4dc'; c.beginPath(); c.arc(W / 2, 236, 17, 0, 7); c.fill(); });
+    const mm = new T.MeshBasicMaterial({ map: sc }); this.mesh(new T.PlaneGeometry(2.86, 1.78), mm, 0, 2.35, 0.13, g, false).receiveShadow = false;
+    for (const s of [-1, 1]) { const o = new T.Group(); o.position.set(2.55 * s, 1.85, 0.05); o.rotation.x = -0.12; g.add(o); ms.push(this.screen(3, 0xffb45a, 1.0, 2.02, o, 0, 0, 0.23)); }
+    const n = 14, bm = this.glow(0xffc070, 2.6), bb = this.inst(new T.SphereGeometry(0.05, 10, 8), bm, Array.from({ length: n }, () => [0, 0, 0]), g, false), d = new T.Object3D();
+    const pl = new T.PointLight(0xffb45a, 7, 6, 2); pl.position.set(0, 2.4, 1.6); g.add(pl);
+    this.ups.push((t, dt, B) => {
+      const go = this.into(S); ms.forEach((m, i) => { m.uniforms.uT.value = t + i * 3; m.uniforms.uHot.value = S.hot; }); mm.color.setScalar(1.05 + 0.25 * B + 0.5 * S.hot);
+      for (let i = 0; i < n; i++) { const s = i % 2 ? 1 : -1, k = (t * (0.22 + 0.2 * S.hot) + i / n) % 1; d.position.set(s * (2.2 - 1.2 * k), 3.05 + 0.75 * Math.sin(Math.PI * k), 0.15); d.scale.setScalar(Math.sin(Math.PI * k) * (1 - Math.min(1, go * 4)) + 0.001); d.updateMatrix(); bb.setMatrixAt(i, d.matrix); }
+      bb.instanceMatrix.needsUpdate = true; pl.intensity = (7 + 10 * S.hot) * (1 - 0.85 * go);
+    });
+    this.gate(S, new T.PlaneGeometry(2.86, 1.78), 0, 2.35, 0.15, (a) => Math.min(0.87, 1.41 / a));
+  }
   // ---------- caméra
   size(w, h, dpr = Math.min(window.devicePixelRatio || 1, this.q.dpr)) {
     const T = this.T, W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr));
@@ -890,7 +942,7 @@ function m3Warm() {
     lost: () => { m3.pg?.listen(false); m3.mac = null; m3.pg = null; m3.wait = null; $('#m3').classList.remove('ready'); document.documentElement.classList.remove('m3-gl'); $$('.m3-over').forEach((x) => x.remove()); const c = Object.assign(document.createElement('canvas'), { id: 'm3Canvas' }); $('#m3Canvas').replaceWith(c); m3Pointer(c); if (m3.menu) m3Land(); },
   });
   m3.wait = mac.init((k) => { $('#m3Bar').style.width = `${Math.round(k * 100)}%`; }).then(() => {
-    m3.mac = mac; m3Size(); mac.setProds(m3Prods());
+    m3.mac = mac; m3Size(); mac.setProds(m3Prods()); mac.sync().catch(() => { /* la machine garde ses postes */ });
     mac.e = 1 - m3.p; mac.go(m3.at || 'search'); mac.camera(0, true);
     m3.pg = new M3Pages(mac); $('#m3Load').hidden = true; $('#m3').classList.add('ready');
     if (!m3.on) return mac;  // coupé pendant le chargement : prête pour la prochaine fois
@@ -977,7 +1029,7 @@ function m3SoundsHead() {
   const beats = state.beats?.length || 0, recs = h('span', {}, 'Tes voix enregistrées');
   $('#m3SoundsHead').replaceChildren(h('h2', {}, 'Mes sons'), h('p', {}, n ? 'Tes projets sont juste en dessous. Tes prises et tes prods gardées sont ici :' : 'Tout ce que tu peux écouter, au même endroit.'),
     h('div', { class: 'm3-src' },
-      n ? null : go('pc', 'Projets de mon PC', pc.info ? 'La liste arrive quand le PC est allumé' : 'Relie ton PC pour les voir ici', () => openPcSetup()),
+      n || pcApp() ? null : go('pc', 'Projets de mon PC', pc.info ? 'La liste arrive quand le PC est allumé' : 'Relie ton PC pour les voir ici', () => openPcSetup()),
       h('button', { type: 'button', onclick: () => showView('recs') }, icon('mic'), h('b', {}, 'Mes prises de voix'), recs),
       go('heart', 'Mes prods gardées', beats ? `${beats} prod${beats > 1 ? 's' : ''}` : 'Touche le cœur d’une prod', () => showView('saved')),
       $('#navPhone').hidden ? null : go('phone', 'Sur mon téléphone', 'Écoutables sans internet', () => showView('phone'))));
@@ -1011,6 +1063,8 @@ function m3Set(on, start) {
   m3Dom();
   m3.on = on;
   local.set('mode3d', on);
+  if (!start) pcApp()?.call('app.set', { k: 'mode3d', v: on }).catch(() => { /* le logiciel relit le réglage tout seul */ });
+  if (!on && $('.view.active')?.id && APP_VIEWS.includes($('.view.active').id.slice(5))) showView('search');  // pages de la machine seulement
   document.documentElement.classList.toggle('m3-on', on);
   document.body.classList.toggle('m3-ui', on);
   $('#m3').hidden = !on;

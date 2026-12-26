@@ -23,14 +23,19 @@ export const MACHINE_STATIONS = [
   { id: 'history', label: 'Historique', icon: 'clock', hint: 'Tes anciennes recherches', tall: 4.0, wide: 3.9, dy: -1.24 },
   { id: 'pc', label: 'File d’attente', icon: 'down', hint: 'Les prods envoyées sur ton PC', need: '#navPc', tall: 5.5, wide: 3.2 },
   { id: 'phone', label: 'Téléphone', icon: 'phone', hint: 'Les prods sur ton téléphone', need: '#navPhone', tall: 3.6, wide: 2.1 },
+  // seulement dans Melofinds PC : le reste du logiciel, au rez-de-chaussée de la machine
+  { id: 'flmake', label: 'FLmake', icon: 'order', hint: 'Un projet FL tout prêt pour chaque prod', need: '#view-flmake', tall: 3.7, wide: 6.9 },
+  { id: 'settings', label: 'Réglages', icon: 'gear', hint: 'Dossier, démarrage, mises à jour', need: '#view-settings', tall: 3.75, wide: 6.6 },
+  { id: 'devices', label: 'Appareils', icon: 'phone', hint: 'Les téléphones reliés à ce PC', need: '#view-devices', tall: 3.75, wide: 6.9 },
 ];
+const APP_ROW = ['flmake', 'settings', 'devices'];
 
 // La machine est un grand meuble : la loupe au milieu, chaque autre poste dans sa niche éclairée, son nom
 // écrit dessous. « Mes sons » est un grand écran : il prend deux places. Écran large : deux tours de deux étages autour de la loupe. Téléphone : la loupe en haut, les
 // niches trois par trois dessous. Tout se voit d'un coup, rien ne se cache.
 export const MEUBLE = { bay: 4.2, col: 4, low3: 3.6, row: 5.1, low: 4.6, shelf: 0.95, front: 4.2, back: 0.8 };
 export function machineLayout(ids, portrait) {
-  const { bay, col, low3 } = MEUBLE, row = portrait ? MEUBLE.low : MEUBLE.row, big = ids.includes('sounds'), o = ids.filter((x) => x !== 'search' && x !== 'sounds'), cells = [];
+  const { bay, col, low3 } = MEUBLE, row = portrait ? MEUBLE.low : MEUBLE.row, big = ids.includes('sounds'), app = portrait ? [] : APP_ROW.filter((x) => ids.includes(x)), o = ids.filter((x) => x !== 'search' && x !== 'sounds' && !app.includes(x)), cells = [];
   const line = (list, x0, x1, y) => list.forEach((id, i) => { const w = (x1 - x0) / list.length; cells.push({ id, x: x0 + w * (i + 0.5), y, w }); });
   if (portrait) {
     const half = low3 * 1.5, rest = o.slice(); let r = 1;
@@ -41,7 +46,9 @@ export function machineLayout(ids, portrait) {
   const end = bay + 2 * col, half = Math.ceil(o.length / 2), up = o.slice(0, 2), low = o.slice(2), m = Math.ceil(low.length / 2);
   const [L, R] = big ? [[['sounds'], low.slice(0, m)], [up, low.slice(m)]] : [[o.slice(0, Math.ceil(half / 2)), o.slice(Math.ceil(half / 2), half)], [o.slice(half, half + Math.ceil((o.length - half) / 2)), o.slice(half + Math.ceil((o.length - half) / 2))]];
   line(L[0], -end, -bay, row); line(L[1], -end, -bay, 0); line(R[0], bay, end, row); line(R[1], bay, end, 0);
-  return { portrait, row, cells, x0: -end, x1: end, y0: 0, y1: 10.9 };
+  // Melofinds PC : un étage de plus, dessous, aligné sur les deux tours et la loupe
+  if (app.length === 3) [[-end, -bay], [-bay, bay], [bay, end]].forEach(([a, b], i) => line([app[i]], a, b, -row)); else line(app, -end, end, -row);
+  return { portrait, row, cells, x0: -end, x1: end, y0: app.length ? -row : 0, y1: 10.9 };
 }
 
 // la grosse loupe : centre du verre, rayon, inclinaison (elle se penche vers le tapis), manche
@@ -235,6 +242,39 @@ const SHAPES = {
       spBox([0, 2.12, 0], [3.55, 1.84, 0.46], 0.3, { tag: 'a', k: 0.05 }),
       spBox([0, 2.12, 0.42], [3.32, 1.61, 0.1], 0.14, { tag: 'l', k: 0.03 }),
       spBox([0, 2.12, 0.62], [3.2, 1.5, 0.24], 0.12, { k: 0.03, sub: true }),
+    ];
+  },
+  // FLmake : une console de mixage, son grand écran derrière
+  flmake() {
+    return [
+      ...feet(2.7, 0.7, 0.2),
+      spBox([0, 0.75, 0.25], [3.3, 0.42, 1.05], 0.2, { tag: 'a', k: 0.05 }),
+      spBox([0, 1.2, 0.3], [3.12, 0.1, 0.9], 0.06, { tag: 'b', k: 0.04 }, TILT(0.2)),
+      spBox([0, 2.45, -0.75], [3.2, 1.2, 0.2], 0.2, { tag: 'a', k: 0.12 }),
+      spBox([0, 2.5, -0.54], [2.95, 0.98, 0.08], 0.08, { tag: 'l', k: 0.03 }),
+      spBox([0, 2.5, -0.42], [2.84, 0.88, 0.16], 0.06, { k: 0.02, sub: true }),
+    ];
+  },
+  // Réglages : un tableau de commande ; ses engrenages tournent devant (artifact/machine3d.js)
+  settings() {
+    return [
+      ...feet(2.5, 0.5, 0.2),
+      spBox([0, 0.55, 0.05], [3.1, 0.3, 0.85], 0.16, { tag: 'a', k: 0.06 }),
+      spBox([0, 2.15, -0.4], [3.1, 1.5, 0.26], 0.26, { tag: 'b', k: 0.1 }),
+      ...[-1, 1].map((x) => maCyl([3.02 * x, 1.7, -0.2], 0.2, 1.5, 0.1, { tag: 'l', k: 0.04 })),
+      spTorus([0, 2.2, 0.0], 1.42, 0.12, { tag: 'l', k: 0.03 }, [[1, 0, 0], [0, 0, 1], [0, 1, 0]]),
+    ];
+  },
+  // Appareils : le PC au milieu, un téléphone de chaque côté, tous sur le même socle
+  devices() {
+    return [
+      ...feet(2.7, 0.5, 0.2),
+      spBox([0, 0.5, 0.1], [3.3, 0.24, 0.85], 0.16, { tag: 'a', k: 0.05 }),
+      spBox([0, 2.35, -0.2], [1.62, 1.08, 0.13], 0.14, { tag: 'a', k: 0.05 }),
+      spBox([0, 2.35, -0.04], [1.5, 0.96, 0.06], 0.08, { tag: 'l', k: 0.02 }),
+      spCone([0, 0.7, -0.25], [0, 1.5, -0.25], 0.3, 0.2, { tag: 's', k: 0.1 }),
+      maCyl([0, 0.8, 0], 0.7, 0.08, 0.05, { tag: 'l', k: 0.04 }),
+      ...[-1, 1].map((x) => spBox([2.55 * x, 1.85, 0.05], [0.58, 1.1, 0.07], 0.14, { tag: 'b', k: 0.06 }, TILT(-0.12))),
     ];
   },
   // le tampon de la presse : un bouclier (il descend sur les prods)

@@ -17,7 +17,7 @@ const M3_SOLID = [
   [':is(.seg, .tr-seg)', 'tray', 0.24, 0.05, { r: 0.4, rim: 0.03, d: 0.12 }],
   [':is(.go, .primary, .secondary, .ghost, .chip, .pill, .tool-pill, .verify-btn, .seg-btn, .chan-tag, .m3-key, .icon-btn, .pc-btn, .yt-link, .mini-toggle, .mini-rec, .mini-ext, .loop-btn, .ph-playall, .ph-shuffle, .pcf-play, .pcp-star, .rec-btn, .tr-go, .tr-seg button.on, .pr-tab, .pr-chip)', 'box', 0.17, 0.12, { r: 0.3, key: 1 }],
   [':is(.pcp-chip, .pcp-yt, .fact, .verdict-ico, .pcf-tag)', 'box', 0.08, 0.04, { r: 0.4 }], ['.pr-phone', 'tray', 0.3, 0.1, { r: 0.35, rim: 0.05, d: 0.2 }],
-  [':is(.pcp, .pcf, .pr-preset-bar, .notice, .row-item, .plan-card, .pc-card, .pc-live > *, .ph-row, .pp, .tr-setup > *, .claude-box, .pr-card, .pr-top, .pr-tabs, .pr-stage, .pr-side, .m3-src > button, .pc-sync, .empty, .rec-group, .verdict, .bpm-pop, .note-game, .pr-preview, .rec-take, .ver-row, .pcv)', 'box', 0.42, 0.06, { r: 0.46 }],
+  [':is(.pcp, .pcf, .pr-preset-bar, .notice, .row-item, .plan-card, .pc-card, .pc-live > *, .ph-row, .pp, .tr-setup > *, .claude-box, .pr-card, .pr-top, .pr-tabs, .pr-stage, .pr-side, .m3-src > button, .pc-sync, .empty, .rec-group, .verdict, .bpm-pop, .note-game, .pr-preview, .rec-take, .ver-row, .pcv, .app-card)', 'box', 0.42, 0.06, { r: 0.46 }],
 ];
 const M3_ALL = M3_SOLID.map((d) => d[0]).join(', ');
 const M3_HEAD = '.hero-title, .page-head h2, .m3-sounds-head h2';

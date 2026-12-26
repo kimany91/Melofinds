@@ -148,9 +148,9 @@ const LIMITS = () => (WEB
 // ---------------------------------------------------------------------------
 // Navigation
 
-const VIEWS = ['search', 'train', 'saved', 'history', ...(window.MF_TARGET === 'web' ? ['recs', 'pc', 'phone', 'promo'] : [])];
+const VIEWS = ['search', 'train', 'saved', 'history', ...(window.MF_TARGET === 'web' ? ['recs', 'pc', 'phone', 'promo', 'flmake', 'devices', 'settings'] : [])];
 function showView(name) {
-  if (!VIEWS.includes(name)) name = 'search';
+  if (!VIEWS.includes(name) || $(`#view-${name}`).hidden) name = 'search';
   $$('.nav-item').forEach((t) => { const on = t.dataset.view === name; t.classList.toggle('active', on); t.setAttribute('aria-selected', on); });
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
   local.set('view', name);
@@ -160,6 +160,7 @@ function showView(name) {
   if (name === 'pc') { listenPc(); renderPcView(); askPcLib(); }
   if (name === 'phone') phoneRefresh();
   if (name === 'promo') renderPromo();
+  if (APP_VIEWS.includes(name)) { appSt.sig = ''; renderApp(name); appLoad(); }
   if (name === 'train') renderTrain();
   document.body.classList.toggle('pr-on', name === 'promo');
   if (name !== 'promo') document.body.classList.remove('pr-typing');
@@ -4535,6 +4536,7 @@ function setRow(title, sub, on, change) {
   return b;
 }
 function openSettings() {
+  if (pcApp() && m3.on) { showView('settings'); return; }  // Melofinds PC : une page de la machine
   openDrawer('Paramètres', [
     setRow('Activer le mode 3D', 'Melofinds devient un studio en 3D : une machine géante sert de menu. Demande un appareil assez puissant.', m3.on, (v) => {
       if (v) closeDrawer();
@@ -5262,7 +5264,7 @@ const pcTargets = () => pcProjects().map(pcTarget).filter(Boolean);
 const pcHas = (f) => (pcLib.cached.has(f.f) ? pcLib.cached.get(f.f) : -1) >= f.m;
 const pcSyncState = local.get('pcSyncState', null) || { at: 0, sig: '' };
 function pcSync(force, reset) {
-  if (!WEB || !pc.info || !pcLib.data || !pcOn() || versionLt(pc.info.version, '3.11.0')) return Promise.resolve(false);
+  if (!WEB || pcApp() || !pc.info || !pcLib.data || !pcOn() || versionLt(pc.info.version, '3.11.0')) return Promise.resolve(false);
   const miss = pcTargets().filter((f) => !pcHas(f)).map((f) => f.f);
   if (!miss.length) { pcLib.syncInfo = null; return Promise.resolve(false); }
   const sig = miss.join(',');
@@ -5334,13 +5336,19 @@ function pcSendLinks() {
 }
 
 function askPcLib(force) {
-  if (!WEB || !pc.info) return;
+  if (!WEB) return;
+  if (pcApp()) {  // dans le logiciel : lus sur le disque, tout de suite
+    if (!force && Date.now() - pcLib.askedAt < 4e3) return;
+    pcLib.askedAt = Date.now(); appLib().catch(() => { /* prochaine ouverture */ }); return;
+  }
+  if (!pc.info) return;
   if (!force && (Date.now() - pcLib.askedAt < 60e3 || (pcLib.data && Date.now() - pcLib.data.at * 1000 < 60e3))) return;
   pcLib.askedAt = Date.now();
   ntfyPublish({ cmd: 'lib' }).then(() => { if (force) toast(pcOn() ? 'Le PC envoie sa liste…' : 'PC éteint : la liste arrivera quand il se rallume'); }).catch((e) => { if (force) toast(netMsg(e)); });
 }
 
 async function pcCommand(msg, label, quiet = false) {
+  if (pcApp() && ['ren', 'style', 'fav'].includes(msg.cmd)) { appCmd(msg, label); return; }
   const c = { id: randHex(6), msg, at: Date.now(), lastSent: 0 };
   pcLib.cmds.push(c);
   savePcLib();
@@ -5440,11 +5448,12 @@ function pcProgress() {
   const t = `${fmtTime(a.currentTime)} / ${fmtTime(a.duration || 0)}`;
   $$(`.pcf[data-f="${pcPlayer.fid}"] .pcf-time, #pcMini .pcm-time`).forEach((el) => { el.textContent = t; });
 }
+// blob : un son gardé ici, ou l'adresse d'un son du disque (dans Melofinds PC)
 function playPcBlob(fid, blob) {
   pcStop(true);
   if (player.item) stopPlayer();
   stopTake();
-  const url = URL.createObjectURL(blob);
+  const url = typeof blob === 'string' ? blob : URL.createObjectURL(blob);
   const a = pcAudioEl();
   a.src = url;
   a.loop = loopOn;
@@ -5519,6 +5528,10 @@ async function playPcFile(f) {
     return;
   }
   unlockPcAudio();
+  if (pcApp()) {
+    try { const r = await pcApp().call('lib.audio', { f: f.f }); playPcBlob(f.f, prUrl(r.token)); } catch (e) { toast(String(e?.message || e)); askPcLib(true); }
+    return;
+  }
   const have = await pcAudioStore.get(f.f);
   if (have && (have.m >= f.m || !pcOn())) {
     if (have.m < f.m) toast('Version gardée sur ce téléphone (le son a changé depuis sur le PC)');
@@ -5586,9 +5599,9 @@ function pcFileRow(p, f) {
   const cur = pcPlayer.fid === f.f && !!pcPlayer.audio;
   const playing = cur && !pcPlayer.audio.paused;
   const loading = pcLib.waiting === f.f;
-  const kept = pcLib.cached.has(f.f);
+  const kept = !pcApp() && pcLib.cached.has(f.f);
   const target = pcTarget(p)?.f === f.f;
-  const state = loading ? 'Le PC envoie ce son…' : kept ? (pcHas(f) ? 'Sur ce téléphone · écoutable hors ligne' : 'Sur ce téléphone (ancienne copie)')
+  const state = pcApp() ? 'Touche pour l’écouter' : loading ? 'Le PC envoie ce son…' : kept ? (pcHas(f) ? 'Sur ce téléphone · écoutable hors ligne' : 'Sur ce téléphone (ancienne copie)')
     : target ? (pcOn() ? 'Arrive sur ce téléphone…' : 'Arrivera quand le PC sera allumé') : pcOn() ? 'Sur le PC · touche pour l’écouter' : 'Sur le PC (éteint)';
   const sub = cur ? null : `${state}${f.e && f.e !== 'wav' ? ` · ${f.e.toUpperCase()}` : ''}`;
   return h('div', { class: `pcf${cur ? ' on' : ''}${f.i ? ' instru' : f.v ? ' ver' : ''}`, 'data-f': f.f },
@@ -5614,7 +5627,7 @@ function pcCard(p) {
       h('span', { class: 'pc-tile' }, p.ic),
       h('div', { class: 'pcp-tt' }, h('b', { title: p.t }, pcName(p.t)),
         h('span', {}, p.renaming ? 'Renommage en attente du PC…' : [p.fl ? 'Projet FL' : 'Prod', p.d ? fmtAgo(p.d * 1000) : '', vers.length ? `${vers.length} version${vers.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')),
-        pcTarget(p) ? h('em', { class: `pcp-off${pcHas(pcTarget(p)) ? ' ok' : ''}` }, pcHas(pcTarget(p)) ? '✓ Écoutable hors ligne' : '↓ Arrive sur ce téléphone') : null),
+        pcTarget(p) && !pcApp() ? h('em', { class: `pcp-off${pcHas(pcTarget(p)) ? ' ok' : ''}` }, pcHas(pcTarget(p)) ? '✓ Écoutable hors ligne' : '↓ Arrive sur ce téléphone') : null),
       h('button', { type: 'button', class: `pcp-star${p.fav ? ' on' : ''}`, 'aria-label': p.fav ? 'Retirer des favoris' : 'Mettre en favori',
         onclick: () => pcCommand({ cmd: 'fav', p: p.p, on: !p.fav }, p.fav ? 'Retiré des favoris' : 'Mis en favori') }, icon('star'))),
     p.k || p.b || p.lic || p.du || yt ? h('div', { class: 'pcp-chips' }, chip(p.k, p.tb.includes('key') ? 'tb' : ''), chip(p.b ? `${p.b} BPM` : '', p.tb.includes('bpm') ? 'tb' : ''), chip(p.lic, 'lic'),
@@ -5633,6 +5646,7 @@ function pcCard(p) {
       `${pcLib.open.has(`${p.p}#fl`) ? '▾' : '▸'} Créés par FL · ${flMade.length}`),
       ...(pcLib.open.has(`${p.p}#fl`) ? flMade.map((f) => pcFileRow(p, f)) : [])) : null,
     h('div', { class: 'pcp-acts' },
+      pcApp() ? h('button', { type: 'button', class: 'primary', onclick: () => appOpenFl(p) }, 'Ouvrir dans FL') : null,
       h('button', { type: 'button', class: 'ghost', disabled: p.renaming, onclick: () => pcRename(p) }, 'Renommer'),
       h('button', { type: 'button', class: 'ghost', onclick: () => pcStyle(p) }, 'Icône et couleur')));
 }
@@ -5680,19 +5694,21 @@ function renderPcView() {
   const recent = Object.entries(pc.queue).filter(([, q]) => q.state === 'done' || q.state === 'error').sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 3);
   const row = pcQueueRow;
   const old = pc.info?.version && versionLt(pc.info.version, '3.11.0');
+  const app = pcApp();  // dans le logiciel : l'état vient de lui, il n'y a rien à relier
   $('#pcLive').replaceChildren(...[
-    h('div', { class: `pc-status${st.ok ? ' ok' : ''}${st.off ? ' off' : ''}` }, h('span', { class: 'pc-led', 'aria-hidden': 'true' }), h('div', {}, h('b', {}, st.t), h('span', {}, st.s))),
-    !pc.info ? h('div', { class: 'actions' },
+    app ? (appSt.d ? appOnline(appSt.d) : null) : h('div', { class: `pc-status${st.ok ? ' ok' : ''}${st.off ? ' off' : ''}` }, h('span', { class: 'pc-led', 'aria-hidden': 'true' }), h('div', {}, h('b', {}, st.t), h('span', {}, st.s))),
+    !pc.info && !app ? h('div', { class: 'actions' },
       h('button', { type: 'button', class: 'primary', onclick: scanPcQr }, icon('qr'), 'Scanner le QR code du PC'),
       h('button', { type: 'button', class: 'ghost', onclick: () => openPcSetup() }, 'Installer / autre façon')) : null,
-    old ? h('div', { class: 'pc-old' }, h('div', {}, h('b', {}, `Ton PC a la version ${pc.info.version}`),
+    old && !app ? h('div', { class: 'pc-old' }, h('div', {}, h('b', {}, `Ton PC a la version ${pc.info.version}`),
       h('span', {}, 'Mets-le à jour : tes projets et la dernière version de chacun arrivent alors tout seuls sur ce téléphone, écoutables même PC éteint.')), pcUpdateBtn()) : null,
     pc.cur ? h('button', { type: 'button', class: 'pcq-cur', 'aria-label': `Fiche de « ${displayTitle(pc.cur.t)} »`, onclick: () => openPcQueueItem(pc.cur.v) }, h('span', { class: 'pcq-k' }, 'En cours'), h('b', {}, displayTitle(pc.cur.t)),
       h('span', {}, `Téléchargement et conversion en WAV sur ton PC${pc.cur.left ? ` · +${pc.cur.left} derrière` : ''}`), h('span', { class: 'pcq-bar' }, h('i'))) : null,
     waiting.length ? h('div', { class: 'pcq-sec' }, h('h4', {}, `En attente · ${waiting.length}`), h('div', { class: 'pc-list' }, waiting.map((e, n) => row(e, n)))) : null,
     (waiting.length || pc.cur) && pcBridge() ? h('button', { type: 'button', class: 'ghost sm', onclick: openPcDiag }, 'Que fait le PC ?') : null,
-    !pc.cur && !waiting.length && pc.info ? h('p', { class: 'hint pcq-empty' }, 'Rien en cours ni en attente. Touche ', icon('down'), ' sur une prod pour l’envoyer sur ton PC.') : null,
-    recent.length ? h('div', { class: 'pcq-sec' }, h('h4', {}, 'Dernières arrivées'), h('div', { class: 'pc-list' }, recent.map((e) => row(e)))) : null,
+    !pc.cur && !waiting.length && (pc.info || app) ? h('p', { class: 'hint pcq-empty' }, 'Rien en cours ni en attente. Touche ', icon('down'), ' sur une prod pour l’envoyer sur ton PC.') : null,
+    recent.length && !appHist() ? h('div', { class: 'pcq-sec' }, h('h4', {}, 'Dernières arrivées'), h('div', { class: 'pc-list' }, recent.map((e) => row(e)))) : null,
+    appHist(),
   ].filter(Boolean));
   // --- projets du PC
   const all = pcProjects();
@@ -5702,10 +5718,10 @@ function renderPcView() {
   const have = tg.filter(pcHas).length;
   const si = pcLib.syncInfo && Date.now() - pcLib.syncInfo.at < 6 * 3600e3 ? pcLib.syncInfo : null;
   const waitTxt = si?.left && si.wait > 120 ? ` · ${si.left} en route, reprise dans ~${si.wait >= 3600 ? `${Math.floor(si.wait / 3600)} h ${String(Math.round((si.wait % 3600) / 60)).padStart(2, '0')}` : `${Math.round(si.wait / 60)} min`} (limite du relais gratuit)` : '';
-  $('#pcLibMeta').textContent = pcLib.data ? `${list.length} projet${list.length > 1 ? 's' : ''}${list.length !== all.length ? ` sur ${all.length}` : ''} · liste du PC ${fmtAgo(pcLib.data.at * 1000)}` : '';
+  $('#pcLibMeta').textContent = pcLib.data ? `${list.length} projet${list.length > 1 ? 's' : ''}${list.length !== all.length ? ` sur ${all.length}` : ''}${pcApp() ? '' : ` · liste du PC ${fmtAgo(pcLib.data.at * 1000)}`}` : '';
   const sync = $('#pcSync');
   if (sync) {
-    sync.hidden = !pcLib.data || !tg.length;
+    sync.hidden = !pcLib.data || !tg.length || !!pcApp();
     sync.replaceChildren(h('div', { class: 'pcs-top' }, h('b', {}, `${have} / ${tg.length} sons sur ce téléphone`),
       h('span', {}, have === tg.length ? 'Tout s’écoute même PC éteint' : pcOn() ? `Le PC envoie les autres${waitTxt}` : 'Les autres arriveront quand le PC sera allumé')),
       h('div', { class: 'pcs-bar' }, h('i', { style: `width:${tg.length ? (have / tg.length) * 100 : 0}%` })),
@@ -7194,6 +7210,8 @@ function promoInit() {
   if (!b || promo.hello) return;
   $('#navPromo').hidden = false;
   b.on((e) => {
+    if (e?.type === 'toast' && e.text) toast(String(e.text).slice(0, 300));
+    if (e?.type === 'app') appLoad();
     if (e?.type === 'progress' && promo.job && e.cmd === promo.job.cmd) { promo.job.text = e.text || promo.job.text; promo.job.pct = e.pct; renderPromoJob(); }
     if (e?.type === 'open' && e.view) promoOpenView(e.view);
     if (e?.type === 'ig-url') { promo.igUrl = e.url || null; renderPromoVisual(); }
@@ -7206,8 +7224,8 @@ function promoInit() {
     else if ($('#view-promo')?.classList.contains('active')) renderPromo();  // lien prêt après l'ouverture de Promo
   }).catch(() => {});
 }
-window.addEventListener('mfpc-ready', promoInit);
-function promoOpenView(v) { if (v === 'promo3d-pc') { window.mfW3OpenPc?.(); return; } if (v === 'promo3d') { showView('promo'); setTimeout(() => w3Open(), 300); } else showView(v); }
+window.addEventListener('mfpc-ready', () => { promoInit(); appInit(); });
+function promoOpenView(v) { if (v === 'search' && m3.on && m3.menu) return; if (v === 'promo3d-pc') { window.mfW3OpenPc?.(); return; } if (v === 'promo3d') { showView('promo'); setTimeout(() => w3Open(), 300); } else showView(v); }
 
 function renderPromo() {
   const root = $('#promoRoot');
@@ -9007,6 +9025,7 @@ showView(location.hash.slice(1) || local.get('view', 'search'));
 setupTarget();
 persist.init();
 promoInit();
+appInit();
 m3Init();
 window.claude?.use?.('sample').then((s) => { sampleFn = s || null; }).catch(() => {});
 })();

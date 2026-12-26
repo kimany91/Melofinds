@@ -35,10 +35,18 @@ test('le meuble : chaque poste a sa niche, sans chevauchement, à toutes les tai
     assert.equal(L.cells.length, n - 1);
     for (const [i, a] of L.cells.entries()) {
       assert.ok(a.x - a.w / 2 >= L.x0 - 1e-9 && a.x + a.w / 2 <= L.x1 + 1e-9 && a.y >= L.y0, a.id);
-      if (portrait) assert.ok(a.y + L.row <= 1e-9, a.id); else assert.ok(Math.abs(a.x) - a.w / 2 >= MEUBLE.bay - 1e-9, a.id);
+      if (portrait) assert.ok(a.y + L.row <= 1e-9, a.id); else assert.ok(a.y < 0 || Math.abs(a.x) - a.w / 2 >= MEUBLE.bay - 1e-9, a.id);
       for (const b of L.cells.slice(i + 1)) assert.ok(a.y !== b.y || Math.abs(a.x - b.x) >= (a.w + b.w) / 2 - 1e-9, `${a.id} ${b.id}`);
     }
   }
+});
+
+test('Melofinds PC : FLmake, Réglages et Appareils ont leur étage, aligné sur le reste', () => {
+  const ids = MACHINE_STATIONS.map((s) => s.id).filter((x) => x !== 'phone'), L = machineLayout(ids, false), web = machineLayout(ids.filter((x) => !['flmake', 'settings', 'devices'].includes(x)), false);
+  assert.equal(L.y0, -L.row); assert.equal(web.y0, 0);
+  assert.deepEqual(L.cells.filter((c) => c.y < 0).map((c) => c.id), ['flmake', 'settings', 'devices']);
+  assert.equal(L.cells.find((c) => c.id === 'settings').x, 0);
+  assert.deepEqual(L.cells.filter((c) => c.y >= 0), web.cells);  // le reste ne bouge pas
 });
 
 test('passages : tout est à sa place au repos, parti à la fin', () => {

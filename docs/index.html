@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.google.com">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-26T14:55:40.967Z";</script>
+<script>window.MF_TARGET = "web"; window.MF_BUILD = "2026-12-26T15:13:37.287Z";</script>
 </head>
 <body>
 <title>Melofinds</title>
@@ -1533,6 +1533,17 @@ body.mobile #openVerify ~ .set-btn { margin-left: 0; }
 .set-sw i { width: 24px; height: 24px; border-radius: 12px; background: #fff; transition: transform .2s; }
 .set-row[aria-checked="true"] .set-sw { background: var(--accent-strong); } .set-row[aria-checked="true"] .set-sw i { transform: translateX(22px); }
 
+/* Melofinds PC : pages FLmake, Appareils, Réglages (artifact/pcapp.js) */
+.app-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 22px; align-items: stretch; }
+.app-list > :is(.app-add, .muted) { grid-column: 1 / -1; }
+.app-card { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 18px 20px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line-2); }
+.app-txt { display: grid; gap: 5px; min-width: 0; } .app-txt b { font-size: 17px; } .app-txt span { font-size: 14px; color: var(--muted); }
+.app-txt code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 13px/1.5 var(--f-mono, monospace); color: var(--text); opacity: .85; }
+.app-txt em { font-style: normal; font-size: 13.5px; font-weight: 600; color: #f0b255; } .app-txt em.ok { color: #7fd6a0; }
+.app-btns { display: flex; flex-wrap: wrap; gap: 12px; }
+#pcLive .app-card { flex-direction: row; align-items: center; flex-wrap: wrap; }
+.pc-app #pcSetupBtn, .pc-app #pcHead { display: none; }
+
 /* =========================================================
    MODE 3D (en option) : tout est sous .m3-on / .m3-ui / .m3-gl, l'interface classique ne change pas.
    Les volumes sont faits en vraie 3D (artifact/pages3d.js) : ici, pas de fausse épaisseur ni de fausse
@@ -1690,6 +1701,11 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
 .m3-load i { display: block; height: 10px; margin-top: 16px; border-radius: 5px; background: #141f2c; overflow: hidden; }
 .m3-load u { display: block; height: 100%; width: 4%; border-radius: 5px; background: #ffa53a; transition: width .25s; }
 
+/* Melofinds PC : « Réglages » est un poste de la machine, le bouton du haut ferait double emploi */
+.pc-app #m3Gear { display: none; }
+.m3-gl .m3-ui.m3-ui.m3-ui .app-card { background: none; border-color: transparent; column-rule-color: #24405f; } .m3-gl .m3-ui .app-txt span { color: #c9d1d9; }
+.m3-gl .m3-ui #pcLive > :is(.pcq-sec, .pcq-empty) { padding: 16px 20px; font-size: 14.5px; } .m3-gl .m3-ui #pcLive { gap: 24px; }
+
 </style>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -1819,7 +1835,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 26/12/2026 à 15:55</p>
+    <p class="build-stamp">Version du 26/12/2026 à 16:13</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -1913,6 +1929,20 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
       <button type="button" class="link danger" id="clearHistory">Tout effacer</button>
     </div>
     <div id="historyList" class="rows"></div>
+  </section>
+
+  <!-- ================= MELOFINDS PC (artifact/pcapp.js) ================= -->
+  <section id="view-flmake" class="view" hidden>
+    <div class="page-head"><h2>FLmake</h2></div>
+    <div id="app-flmake" class="app-list"></div>
+  </section>
+  <section id="view-devices" class="view" hidden>
+    <div class="page-head"><h2>Appareils</h2></div>
+    <div id="app-devices" class="app-list"></div>
+  </section>
+  <section id="view-settings" class="view" hidden>
+    <div class="page-head"><h2>Réglages</h2></div>
+    <div id="app-settings" class="app-list"></div>
   </section>
 </main>
 
@@ -8401,14 +8431,19 @@ const MACHINE_STATIONS = [
   { id: 'history', label: 'Historique', icon: 'clock', hint: 'Tes anciennes recherches', tall: 4.0, wide: 3.9, dy: -1.24 },
   { id: 'pc', label: 'File d’attente', icon: 'down', hint: 'Les prods envoyées sur ton PC', need: '#navPc', tall: 5.5, wide: 3.2 },
   { id: 'phone', label: 'Téléphone', icon: 'phone', hint: 'Les prods sur ton téléphone', need: '#navPhone', tall: 3.6, wide: 2.1 },
+  // seulement dans Melofinds PC : le reste du logiciel, au rez-de-chaussée de la machine
+  { id: 'flmake', label: 'FLmake', icon: 'order', hint: 'Un projet FL tout prêt pour chaque prod', need: '#view-flmake', tall: 3.7, wide: 6.9 },
+  { id: 'settings', label: 'Réglages', icon: 'gear', hint: 'Dossier, démarrage, mises à jour', need: '#view-settings', tall: 3.75, wide: 6.6 },
+  { id: 'devices', label: 'Appareils', icon: 'phone', hint: 'Les téléphones reliés à ce PC', need: '#view-devices', tall: 3.75, wide: 6.9 },
 ];
+const APP_ROW = ['flmake', 'settings', 'devices'];
 
 // La machine est un grand meuble : la loupe au milieu, chaque autre poste dans sa niche éclairée, son nom
 // écrit dessous. « Mes sons » est un grand écran : il prend deux places. Écran large : deux tours de deux étages autour de la loupe. Téléphone : la loupe en haut, les
 // niches trois par trois dessous. Tout se voit d'un coup, rien ne se cache.
 const MEUBLE = { bay: 4.2, col: 4, low3: 3.6, row: 5.1, low: 4.6, shelf: 0.95, front: 4.2, back: 0.8 };
 function machineLayout(ids, portrait) {
-  const { bay, col, low3 } = MEUBLE, row = portrait ? MEUBLE.low : MEUBLE.row, big = ids.includes('sounds'), o = ids.filter((x) => x !== 'search' && x !== 'sounds'), cells = [];
+  const { bay, col, low3 } = MEUBLE, row = portrait ? MEUBLE.low : MEUBLE.row, big = ids.includes('sounds'), app = portrait ? [] : APP_ROW.filter((x) => ids.includes(x)), o = ids.filter((x) => x !== 'search' && x !== 'sounds' && !app.includes(x)), cells = [];
   const line = (list, x0, x1, y) => list.forEach((id, i) => { const w = (x1 - x0) / list.length; cells.push({ id, x: x0 + w * (i + 0.5), y, w }); });
   if (portrait) {
     const half = low3 * 1.5, rest = o.slice(); let r = 1;
@@ -8419,7 +8454,9 @@ function machineLayout(ids, portrait) {
   const end = bay + 2 * col, half = Math.ceil(o.length / 2), up = o.slice(0, 2), low = o.slice(2), m = Math.ceil(low.length / 2);
   const [L, R] = big ? [[['sounds'], low.slice(0, m)], [up, low.slice(m)]] : [[o.slice(0, Math.ceil(half / 2)), o.slice(Math.ceil(half / 2), half)], [o.slice(half, half + Math.ceil((o.length - half) / 2)), o.slice(half + Math.ceil((o.length - half) / 2))]];
   line(L[0], -end, -bay, row); line(L[1], -end, -bay, 0); line(R[0], bay, end, row); line(R[1], bay, end, 0);
-  return { portrait, row, cells, x0: -end, x1: end, y0: 0, y1: 10.9 };
+  // Melofinds PC : un étage de plus, dessous, aligné sur les deux tours et la loupe
+  if (app.length === 3) [[-end, -bay], [-bay, bay], [bay, end]].forEach(([a, b], i) => line([app[i]], a, b, -row)); else line(app, -end, end, -row);
+  return { portrait, row, cells, x0: -end, x1: end, y0: app.length ? -row : 0, y1: 10.9 };
 }
 
 // la grosse loupe : centre du verre, rayon, inclinaison (elle se penche vers le tapis), manche
@@ -8613,6 +8650,39 @@ const SHAPES = {
       spBox([0, 2.12, 0], [3.55, 1.84, 0.46], 0.3, { tag: 'a', k: 0.05 }),
       spBox([0, 2.12, 0.42], [3.32, 1.61, 0.1], 0.14, { tag: 'l', k: 0.03 }),
       spBox([0, 2.12, 0.62], [3.2, 1.5, 0.24], 0.12, { k: 0.03, sub: true }),
+    ];
+  },
+  // FLmake : une console de mixage, son grand écran derrière
+  flmake() {
+    return [
+      ...feet(2.7, 0.7, 0.2),
+      spBox([0, 0.75, 0.25], [3.3, 0.42, 1.05], 0.2, { tag: 'a', k: 0.05 }),
+      spBox([0, 1.2, 0.3], [3.12, 0.1, 0.9], 0.06, { tag: 'b', k: 0.04 }, TILT(0.2)),
+      spBox([0, 2.45, -0.75], [3.2, 1.2, 0.2], 0.2, { tag: 'a', k: 0.12 }),
+      spBox([0, 2.5, -0.54], [2.95, 0.98, 0.08], 0.08, { tag: 'l', k: 0.03 }),
+      spBox([0, 2.5, -0.42], [2.84, 0.88, 0.16], 0.06, { k: 0.02, sub: true }),
+    ];
+  },
+  // Réglages : un tableau de commande ; ses engrenages tournent devant (artifact/machine3d.js)
+  settings() {
+    return [
+      ...feet(2.5, 0.5, 0.2),
+      spBox([0, 0.55, 0.05], [3.1, 0.3, 0.85], 0.16, { tag: 'a', k: 0.06 }),
+      spBox([0, 2.15, -0.4], [3.1, 1.5, 0.26], 0.26, { tag: 'b', k: 0.1 }),
+      ...[-1, 1].map((x) => maCyl([3.02 * x, 1.7, -0.2], 0.2, 1.5, 0.1, { tag: 'l', k: 0.04 })),
+      spTorus([0, 2.2, 0.0], 1.42, 0.12, { tag: 'l', k: 0.03 }, [[1, 0, 0], [0, 0, 1], [0, 1, 0]]),
+    ];
+  },
+  // Appareils : le PC au milieu, un téléphone de chaque côté, tous sur le même socle
+  devices() {
+    return [
+      ...feet(2.7, 0.5, 0.2),
+      spBox([0, 0.5, 0.1], [3.3, 0.24, 0.85], 0.16, { tag: 'a', k: 0.05 }),
+      spBox([0, 2.35, -0.2], [1.62, 1.08, 0.13], 0.14, { tag: 'a', k: 0.05 }),
+      spBox([0, 2.35, -0.04], [1.5, 0.96, 0.06], 0.08, { tag: 'l', k: 0.02 }),
+      spCone([0, 0.7, -0.25], [0, 1.5, -0.25], 0.3, 0.2, { tag: 's', k: 0.1 }),
+      maCyl([0, 0.8, 0], 0.7, 0.08, 0.05, { tag: 'l', k: 0.04 }),
+      ...[-1, 1].map((x) => spBox([2.55 * x, 1.85, 0.05], [0.58, 1.1, 0.07], 0.14, { tag: 'b', k: 0.06 }, TILT(-0.12))),
     ];
   },
   // le tampon de la presse : un bouclier (il descend sur les prods)
@@ -9321,9 +9391,9 @@ const LIMITS = () => (WEB
 // ---------------------------------------------------------------------------
 // Navigation
 
-const VIEWS = ['search', 'train', 'saved', 'history', ...(window.MF_TARGET === 'web' ? ['recs', 'pc', 'phone', 'promo'] : [])];
+const VIEWS = ['search', 'train', 'saved', 'history', ...(window.MF_TARGET === 'web' ? ['recs', 'pc', 'phone', 'promo', 'flmake', 'devices', 'settings'] : [])];
 function showView(name) {
-  if (!VIEWS.includes(name)) name = 'search';
+  if (!VIEWS.includes(name) || $(`#view-${name}`).hidden) name = 'search';
   $$('.nav-item').forEach((t) => { const on = t.dataset.view === name; t.classList.toggle('active', on); t.setAttribute('aria-selected', on); });
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
   local.set('view', name);
@@ -9333,6 +9403,7 @@ function showView(name) {
   if (name === 'pc') { listenPc(); renderPcView(); askPcLib(); }
   if (name === 'phone') phoneRefresh();
   if (name === 'promo') renderPromo();
+  if (APP_VIEWS.includes(name)) { appSt.sig = ''; renderApp(name); appLoad(); }
   if (name === 'train') renderTrain();
   document.body.classList.toggle('pr-on', name === 'promo');
   if (name !== 'promo') document.body.classList.remove('pr-typing');
@@ -13708,6 +13779,7 @@ function setRow(title, sub, on, change) {
   return b;
 }
 function openSettings() {
+  if (pcApp() && m3.on) { showView('settings'); return; }  // Melofinds PC : une page de la machine
   openDrawer('Paramètres', [
     setRow('Activer le mode 3D', 'Melofinds devient un studio en 3D : une machine géante sert de menu. Demande un appareil assez puissant.', m3.on, (v) => {
       if (v) closeDrawer();
@@ -14435,7 +14507,7 @@ const pcTargets = () => pcProjects().map(pcTarget).filter(Boolean);
 const pcHas = (f) => (pcLib.cached.has(f.f) ? pcLib.cached.get(f.f) : -1) >= f.m;
 const pcSyncState = local.get('pcSyncState', null) || { at: 0, sig: '' };
 function pcSync(force, reset) {
-  if (!WEB || !pc.info || !pcLib.data || !pcOn() || versionLt(pc.info.version, '3.11.0')) return Promise.resolve(false);
+  if (!WEB || pcApp() || !pc.info || !pcLib.data || !pcOn() || versionLt(pc.info.version, '3.11.0')) return Promise.resolve(false);
   const miss = pcTargets().filter((f) => !pcHas(f)).map((f) => f.f);
   if (!miss.length) { pcLib.syncInfo = null; return Promise.resolve(false); }
   const sig = miss.join(',');
@@ -14507,13 +14579,19 @@ function pcSendLinks() {
 }
 
 function askPcLib(force) {
-  if (!WEB || !pc.info) return;
+  if (!WEB) return;
+  if (pcApp()) {  // dans le logiciel : lus sur le disque, tout de suite
+    if (!force && Date.now() - pcLib.askedAt < 4e3) return;
+    pcLib.askedAt = Date.now(); appLib().catch(() => { /* prochaine ouverture */ }); return;
+  }
+  if (!pc.info) return;
   if (!force && (Date.now() - pcLib.askedAt < 60e3 || (pcLib.data && Date.now() - pcLib.data.at * 1000 < 60e3))) return;
   pcLib.askedAt = Date.now();
   ntfyPublish({ cmd: 'lib' }).then(() => { if (force) toast(pcOn() ? 'Le PC envoie sa liste…' : 'PC éteint : la liste arrivera quand il se rallume'); }).catch((e) => { if (force) toast(netMsg(e)); });
 }
 
 async function pcCommand(msg, label, quiet = false) {
+  if (pcApp() && ['ren', 'style', 'fav'].includes(msg.cmd)) { appCmd(msg, label); return; }
   const c = { id: randHex(6), msg, at: Date.now(), lastSent: 0 };
   pcLib.cmds.push(c);
   savePcLib();
@@ -14613,11 +14691,12 @@ function pcProgress() {
   const t = `${fmtTime(a.currentTime)} / ${fmtTime(a.duration || 0)}`;
   $$(`.pcf[data-f="${pcPlayer.fid}"] .pcf-time, #pcMini .pcm-time`).forEach((el) => { el.textContent = t; });
 }
+// blob : un son gardé ici, ou l'adresse d'un son du disque (dans Melofinds PC)
 function playPcBlob(fid, blob) {
   pcStop(true);
   if (player.item) stopPlayer();
   stopTake();
-  const url = URL.createObjectURL(blob);
+  const url = typeof blob === 'string' ? blob : URL.createObjectURL(blob);
   const a = pcAudioEl();
   a.src = url;
   a.loop = loopOn;
@@ -14692,6 +14771,10 @@ async function playPcFile(f) {
     return;
   }
   unlockPcAudio();
+  if (pcApp()) {
+    try { const r = await pcApp().call('lib.audio', { f: f.f }); playPcBlob(f.f, prUrl(r.token)); } catch (e) { toast(String(e?.message || e)); askPcLib(true); }
+    return;
+  }
   const have = await pcAudioStore.get(f.f);
   if (have && (have.m >= f.m || !pcOn())) {
     if (have.m < f.m) toast('Version gardée sur ce téléphone (le son a changé depuis sur le PC)');
@@ -14759,9 +14842,9 @@ function pcFileRow(p, f) {
   const cur = pcPlayer.fid === f.f && !!pcPlayer.audio;
   const playing = cur && !pcPlayer.audio.paused;
   const loading = pcLib.waiting === f.f;
-  const kept = pcLib.cached.has(f.f);
+  const kept = !pcApp() && pcLib.cached.has(f.f);
   const target = pcTarget(p)?.f === f.f;
-  const state = loading ? 'Le PC envoie ce son…' : kept ? (pcHas(f) ? 'Sur ce téléphone · écoutable hors ligne' : 'Sur ce téléphone (ancienne copie)')
+  const state = pcApp() ? 'Touche pour l’écouter' : loading ? 'Le PC envoie ce son…' : kept ? (pcHas(f) ? 'Sur ce téléphone · écoutable hors ligne' : 'Sur ce téléphone (ancienne copie)')
     : target ? (pcOn() ? 'Arrive sur ce téléphone…' : 'Arrivera quand le PC sera allumé') : pcOn() ? 'Sur le PC · touche pour l’écouter' : 'Sur le PC (éteint)';
   const sub = cur ? null : `${state}${f.e && f.e !== 'wav' ? ` · ${f.e.toUpperCase()}` : ''}`;
   return h('div', { class: `pcf${cur ? ' on' : ''}${f.i ? ' instru' : f.v ? ' ver' : ''}`, 'data-f': f.f },
@@ -14787,7 +14870,7 @@ function pcCard(p) {
       h('span', { class: 'pc-tile' }, p.ic),
       h('div', { class: 'pcp-tt' }, h('b', { title: p.t }, pcName(p.t)),
         h('span', {}, p.renaming ? 'Renommage en attente du PC…' : [p.fl ? 'Projet FL' : 'Prod', p.d ? fmtAgo(p.d * 1000) : '', vers.length ? `${vers.length} version${vers.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')),
-        pcTarget(p) ? h('em', { class: `pcp-off${pcHas(pcTarget(p)) ? ' ok' : ''}` }, pcHas(pcTarget(p)) ? '✓ Écoutable hors ligne' : '↓ Arrive sur ce téléphone') : null),
+        pcTarget(p) && !pcApp() ? h('em', { class: `pcp-off${pcHas(pcTarget(p)) ? ' ok' : ''}` }, pcHas(pcTarget(p)) ? '✓ Écoutable hors ligne' : '↓ Arrive sur ce téléphone') : null),
       h('button', { type: 'button', class: `pcp-star${p.fav ? ' on' : ''}`, 'aria-label': p.fav ? 'Retirer des favoris' : 'Mettre en favori',
         onclick: () => pcCommand({ cmd: 'fav', p: p.p, on: !p.fav }, p.fav ? 'Retiré des favoris' : 'Mis en favori') }, icon('star'))),
     p.k || p.b || p.lic || p.du || yt ? h('div', { class: 'pcp-chips' }, chip(p.k, p.tb.includes('key') ? 'tb' : ''), chip(p.b ? `${p.b} BPM` : '', p.tb.includes('bpm') ? 'tb' : ''), chip(p.lic, 'lic'),
@@ -14806,6 +14889,7 @@ function pcCard(p) {
       `${pcLib.open.has(`${p.p}#fl`) ? '▾' : '▸'} Créés par FL · ${flMade.length}`),
       ...(pcLib.open.has(`${p.p}#fl`) ? flMade.map((f) => pcFileRow(p, f)) : [])) : null,
     h('div', { class: 'pcp-acts' },
+      pcApp() ? h('button', { type: 'button', class: 'primary', onclick: () => appOpenFl(p) }, 'Ouvrir dans FL') : null,
       h('button', { type: 'button', class: 'ghost', disabled: p.renaming, onclick: () => pcRename(p) }, 'Renommer'),
       h('button', { type: 'button', class: 'ghost', onclick: () => pcStyle(p) }, 'Icône et couleur')));
 }
@@ -14853,19 +14937,21 @@ function renderPcView() {
   const recent = Object.entries(pc.queue).filter(([, q]) => q.state === 'done' || q.state === 'error').sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 3);
   const row = pcQueueRow;
   const old = pc.info?.version && versionLt(pc.info.version, '3.11.0');
+  const app = pcApp();  // dans le logiciel : l'état vient de lui, il n'y a rien à relier
   $('#pcLive').replaceChildren(...[
-    h('div', { class: `pc-status${st.ok ? ' ok' : ''}${st.off ? ' off' : ''}` }, h('span', { class: 'pc-led', 'aria-hidden': 'true' }), h('div', {}, h('b', {}, st.t), h('span', {}, st.s))),
-    !pc.info ? h('div', { class: 'actions' },
+    app ? (appSt.d ? appOnline(appSt.d) : null) : h('div', { class: `pc-status${st.ok ? ' ok' : ''}${st.off ? ' off' : ''}` }, h('span', { class: 'pc-led', 'aria-hidden': 'true' }), h('div', {}, h('b', {}, st.t), h('span', {}, st.s))),
+    !pc.info && !app ? h('div', { class: 'actions' },
       h('button', { type: 'button', class: 'primary', onclick: scanPcQr }, icon('qr'), 'Scanner le QR code du PC'),
       h('button', { type: 'button', class: 'ghost', onclick: () => openPcSetup() }, 'Installer / autre façon')) : null,
-    old ? h('div', { class: 'pc-old' }, h('div', {}, h('b', {}, `Ton PC a la version ${pc.info.version}`),
+    old && !app ? h('div', { class: 'pc-old' }, h('div', {}, h('b', {}, `Ton PC a la version ${pc.info.version}`),
       h('span', {}, 'Mets-le à jour : tes projets et la dernière version de chacun arrivent alors tout seuls sur ce téléphone, écoutables même PC éteint.')), pcUpdateBtn()) : null,
     pc.cur ? h('button', { type: 'button', class: 'pcq-cur', 'aria-label': `Fiche de « ${displayTitle(pc.cur.t)} »`, onclick: () => openPcQueueItem(pc.cur.v) }, h('span', { class: 'pcq-k' }, 'En cours'), h('b', {}, displayTitle(pc.cur.t)),
       h('span', {}, `Téléchargement et conversion en WAV sur ton PC${pc.cur.left ? ` · +${pc.cur.left} derrière` : ''}`), h('span', { class: 'pcq-bar' }, h('i'))) : null,
     waiting.length ? h('div', { class: 'pcq-sec' }, h('h4', {}, `En attente · ${waiting.length}`), h('div', { class: 'pc-list' }, waiting.map((e, n) => row(e, n)))) : null,
     (waiting.length || pc.cur) && pcBridge() ? h('button', { type: 'button', class: 'ghost sm', onclick: openPcDiag }, 'Que fait le PC ?') : null,
-    !pc.cur && !waiting.length && pc.info ? h('p', { class: 'hint pcq-empty' }, 'Rien en cours ni en attente. Touche ', icon('down'), ' sur une prod pour l’envoyer sur ton PC.') : null,
-    recent.length ? h('div', { class: 'pcq-sec' }, h('h4', {}, 'Dernières arrivées'), h('div', { class: 'pc-list' }, recent.map((e) => row(e)))) : null,
+    !pc.cur && !waiting.length && (pc.info || app) ? h('p', { class: 'hint pcq-empty' }, 'Rien en cours ni en attente. Touche ', icon('down'), ' sur une prod pour l’envoyer sur ton PC.') : null,
+    recent.length && !appHist() ? h('div', { class: 'pcq-sec' }, h('h4', {}, 'Dernières arrivées'), h('div', { class: 'pc-list' }, recent.map((e) => row(e)))) : null,
+    appHist(),
   ].filter(Boolean));
   // --- projets du PC
   const all = pcProjects();
@@ -14875,10 +14961,10 @@ function renderPcView() {
   const have = tg.filter(pcHas).length;
   const si = pcLib.syncInfo && Date.now() - pcLib.syncInfo.at < 6 * 3600e3 ? pcLib.syncInfo : null;
   const waitTxt = si?.left && si.wait > 120 ? ` · ${si.left} en route, reprise dans ~${si.wait >= 3600 ? `${Math.floor(si.wait / 3600)} h ${String(Math.round((si.wait % 3600) / 60)).padStart(2, '0')}` : `${Math.round(si.wait / 60)} min`} (limite du relais gratuit)` : '';
-  $('#pcLibMeta').textContent = pcLib.data ? `${list.length} projet${list.length > 1 ? 's' : ''}${list.length !== all.length ? ` sur ${all.length}` : ''} · liste du PC ${fmtAgo(pcLib.data.at * 1000)}` : '';
+  $('#pcLibMeta').textContent = pcLib.data ? `${list.length} projet${list.length > 1 ? 's' : ''}${list.length !== all.length ? ` sur ${all.length}` : ''}${pcApp() ? '' : ` · liste du PC ${fmtAgo(pcLib.data.at * 1000)}`}` : '';
   const sync = $('#pcSync');
   if (sync) {
-    sync.hidden = !pcLib.data || !tg.length;
+    sync.hidden = !pcLib.data || !tg.length || !!pcApp();
     sync.replaceChildren(h('div', { class: 'pcs-top' }, h('b', {}, `${have} / ${tg.length} sons sur ce téléphone`),
       h('span', {}, have === tg.length ? 'Tout s’écoute même PC éteint' : pcOn() ? `Le PC envoie les autres${waitTxt}` : 'Les autres arriveront quand le PC sera allumé')),
       h('div', { class: 'pcs-bar' }, h('i', { style: `width:${tg.length ? (have / tg.length) * 100 : 0}%` })),
@@ -16367,6 +16453,8 @@ function promoInit() {
   if (!b || promo.hello) return;
   $('#navPromo').hidden = false;
   b.on((e) => {
+    if (e?.type === 'toast' && e.text) toast(String(e.text).slice(0, 300));
+    if (e?.type === 'app') appLoad();
     if (e?.type === 'progress' && promo.job && e.cmd === promo.job.cmd) { promo.job.text = e.text || promo.job.text; promo.job.pct = e.pct; renderPromoJob(); }
     if (e?.type === 'open' && e.view) promoOpenView(e.view);
     if (e?.type === 'ig-url') { promo.igUrl = e.url || null; renderPromoVisual(); }
@@ -16379,8 +16467,8 @@ function promoInit() {
     else if ($('#view-promo')?.classList.contains('active')) renderPromo();  // lien prêt après l'ouverture de Promo
   }).catch(() => {});
 }
-window.addEventListener('mfpc-ready', promoInit);
-function promoOpenView(v) { if (v === 'promo3d-pc') { window.mfW3OpenPc?.(); return; } if (v === 'promo3d') { showView('promo'); setTimeout(() => w3Open(), 300); } else showView(v); }
+window.addEventListener('mfpc-ready', () => { promoInit(); appInit(); });
+function promoOpenView(v) { if (v === 'search' && m3.on && m3.menu) return; if (v === 'promo3d-pc') { window.mfW3OpenPc?.(); return; } if (v === 'promo3d') { showView('promo'); setTimeout(() => w3Open(), 300); } else showView(v); }
 
 function renderPromo() {
   const root = $('#promoRoot');
@@ -22266,7 +22354,7 @@ const M3_TIERS = [
   { h: 0.052, shadow: 2048, refl: 0.5, ao: true, dpr: 1.75, samples: 4, phys: true },
 ];
 const M3_METAL = { l: MACHINE_MAT.l[0], s: MACHINE_MAT.s[0] };
-const M3_SHAPE_V = 'v5';  // à changer quand les formes changent : les anciennes gardées sont oubliées
+const M3_SHAPE_V = 'v6';  // à changer quand les formes changent : les anciennes gardées sont oubliées
 
 const M3_NOISE = `
 float m3h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -22497,6 +22585,16 @@ class M3Machine {
     progress(1);
     this.camera(0, true);
     return this;
+  }
+  // des postes arrivés après coup (le logiciel PC vient de se relier à la page) : sculptés et posés à leur place
+  sync() {
+    return (this.syncing = (this.syncing || Promise.resolve()).then(async () => {
+      const add = MACHINE_STATIONS.filter((s) => (!s.need || ($(s.need) && !$(s.need).hidden)) && !this.stations.some((x) => x.id === s.id)); if (!add.length || this.lost) return;
+      const geo = await Promise.all(add.map((s) => this.sculpt(s.id, s))); m3WorkEnd();
+      add.forEach((s, i) => { this.geo[s.id] = geo[i]; this.station(s); });
+      const o = (s) => MACHINE_STATIONS.findIndex((x) => x.id === s.id); this.stations.sort((a, b) => o(a) - o(b));
+      this.layout(this.portrait); this.W = 0; m3Size(); m3Dock(); m3Paint(); m3Wake(1500);
+    }));
   }
   // une pièce sculptée → géométrie (gardée dans le navigateur)
   async sculpt(id, st) {
@@ -22923,6 +23021,48 @@ class M3Machine {
     this.ups.push((t) => { m.uniforms.uT.value = t; m.uniforms.uHot.value = S.hot; });
     this.gate(S, new T.PlaneGeometry(1.3, 2.46), 0, 0, 0.175, (a) => Math.min(1.2, 0.64 / a), o);
   }
+  // FLmake : le séquenceur défile sur l'écran, les curseurs de la console suivent le rythme
+  mk_flmake(S, g) {
+    const T = this.T, W = 1024, H = 318, cols = ['#ffa53a', '#8fb8e8', '#f2e6cf', '#d9682a'], hit = (r, i) => ((i * (r + 3) + r * 5) % (r + 4)) < 2;
+    const tx = this.tex(W, H, (c) => { c.fillStyle = '#0c1724'; c.fillRect(0, 0, W, H); for (let r = 0; r < 4; r++) { c.fillStyle = '#24384f'; c.fillRect(24, 28 + r * 68, 150, 48); c.fillStyle = cols[r]; c.fillRect(24, 28 + r * 68, 10, 48); for (let i = 0; i < 16; i++) { c.fillStyle = hit(r, i) ? cols[r] : (i >> 2) % 2 ? '#1b2c40' : '#22364d'; c.fillRect(196 + i * 50, 28 + r * 68, 40, 48); } } });
+    const m = new T.MeshBasicMaterial({ map: tx, color: 0xffffff }); this.mesh(new T.PlaneGeometry(5.66, 1.75), m, 0, 2.5, -0.555, g, false).receiveShadow = false;
+    const hd = this.glow(0xffc070, 2.6), bar = this.mesh(new T.BoxGeometry(0.035, 1.66, 0.02), hd, 0, 2.5, -0.53, g, false);
+    const pl = new T.PointLight(0xffb45a, 8, 6, 2); pl.position.set(0, 2.5, 1.2); g.add(pl);
+    const d = new T.Object3D(), n = 13, x = (i) => -2.64 + i * 0.44, up = new T.Group(); up.position.set(0, 1.31, 0.3); up.rotation.x = 0.2; g.add(up);
+    this.inst(this.slab(0.05, 0.03, 1.2, 0.008, 0.01), this.M.rubber, Array.from({ length: n }, (_, i) => [x(i), 0, 0]), up, false);
+    const fd = this.inst(this.slab(0.24, 0.13, 0.17, 0.03, 0.03), this.M.cream, Array.from({ length: n }, (_, i) => [x(i), 0.08, 0]), up);
+    this.inst(new T.CylinderGeometry(0.085, 0.1, 0.12, 18), this.M.brass, Array.from({ length: n }, (_, i) => [x(i), 0.06, -0.72]), up);
+    this.ups.push((t, dt, B) => {
+      const k = (this.phase % 4) / 4; bar.position.x = (196 / W - 0.5 + k * ((16 * 50) / W)) * 5.66; bar.visible = this.into(S) < 0.6;
+      for (let i = 0; i < n; i++) { d.position.set(x(i), 0.08, 0.32 - 0.62 * (0.5 + 0.5 * Math.sin(i * 1.9 + t * 0.35)) - 0.1 * B * (i % 3)); d.updateMatrix(); fd.setMatrixAt(i, d.matrix); } fd.instanceMatrix.needsUpdate = true;
+      m.color.setScalar(1.1 + 0.25 * B + 0.5 * S.hot); pl.intensity = (7 + 5 * B + 9 * S.hot) * (1 - 0.85 * this.into(S));
+    });
+    this.gate(S, new T.PlaneGeometry(5.66, 1.75), 0, 2.5, -0.5, (a) => Math.min(0.86, 2.8 / a));
+  }
+  // Réglages : trois roues dentées qui s'entraînent ; on entre par le moyeu de la grande
+  mk_settings(S, g) {
+    const T = this.T, gs = [[0, 2.2, 1.24, 20, 1], [-1.93, 1.62, 0.78, 13, -20 / 13], [1.93, 2.78, 0.78, 13, -20 / 13], [-2.2, 3.1, 0.44, 8, 20 / 8], [2.2, 1.3, 0.44, 8, 20 / 8]].map(([x, y, r, n, k]) => [this.mesh(this.gear(r, n, 0.2), k < 0 ? this.M.steel : this.M.brass, x, y, k === 1 ? 0.02 : 0.0, g), k]);
+    const hub = this.glow(0xffb04a, 1.6); S.glowM.push([hub, new T.Color(0xffb04a), 1.6]); this.mesh(new T.CylinderGeometry(0.3, 0.3, 0.1, 40).rotateX(Math.PI / 2), hub, 0, 2.2, 0.26, g, false); this.mesh(new T.TorusGeometry(0.33, 0.05, 10, 48), this.M.brass, 0, 2.2, 0.28, g);
+    this.inst(new T.SphereGeometry(0.07, 14, 10), this.glow(0xffc070, 2.4), [-0.9, -0.45, 0, 0.45, 0.9].map((x) => [x, 0.62, 0.92]), g, false);
+    const lv = [-2, 2].map((x) => { const o = new T.Group(); o.position.set(x, 0.8, 0.45); g.add(o); this.mesh(new T.CylinderGeometry(0.045, 0.045, 0.6, 10).translate(0, 0.3, 0), this.M.steel, 0, 0, 0, o); this.mesh(new T.SphereGeometry(0.12, 18, 12), this.M.cream, 0, 0.62, 0, o); return o; });
+    const pl = new T.PointLight(0xffb45a, 6, 6, 2); pl.position.set(0, 2.2, 1.7); g.add(pl);
+    let a = 0; this.ups.push((t, dt) => { const go = this.into(S); a += dt * (this.hooks.still ? 0 : 0.35 + 1.5 * S.hot) ; for (const [o, k] of gs) o.rotation.z = (a + go * 2.4) * k; lv.forEach((o, i) => { o.rotation.x = Math.sin(t * 0.7 + i * 2) * 0.35 - go * 0.8; }); pl.intensity = (6 + 10 * S.hot) * (1 - 0.85 * go); });
+    this.gate(S, new T.CircleGeometry(0.3, 48), 0, 2.2, 0.33, (r) => 0.29 / Math.hypot(1, r));
+  }
+  // Appareils : le PC au milieu ; des points de lumière vont et viennent entre lui et les téléphones
+  mk_devices(S, g) {
+    const T = this.T, ms = [], sc = this.tex(512, 330, (c, W, H) => { c.fillStyle = '#0d1826'; c.fillRect(0, 0, W, H); c.strokeStyle = '#ffa53a'; c.lineWidth = 15; c.lineCap = 'round'; for (let i = 1; i < 4; i++) { c.beginPath(); c.arc(W / 2, 236, i * 52, -Math.PI * 0.78, -Math.PI * 0.22); c.stroke(); } c.fillStyle = '#fff4dc'; c.beginPath(); c.arc(W / 2, 236, 17, 0, 7); c.fill(); });
+    const mm = new T.MeshBasicMaterial({ map: sc }); this.mesh(new T.PlaneGeometry(2.86, 1.78), mm, 0, 2.35, 0.13, g, false).receiveShadow = false;
+    for (const s of [-1, 1]) { const o = new T.Group(); o.position.set(2.55 * s, 1.85, 0.05); o.rotation.x = -0.12; g.add(o); ms.push(this.screen(3, 0xffb45a, 1.0, 2.02, o, 0, 0, 0.23)); }
+    const n = 14, bm = this.glow(0xffc070, 2.6), bb = this.inst(new T.SphereGeometry(0.05, 10, 8), bm, Array.from({ length: n }, () => [0, 0, 0]), g, false), d = new T.Object3D();
+    const pl = new T.PointLight(0xffb45a, 7, 6, 2); pl.position.set(0, 2.4, 1.6); g.add(pl);
+    this.ups.push((t, dt, B) => {
+      const go = this.into(S); ms.forEach((m, i) => { m.uniforms.uT.value = t + i * 3; m.uniforms.uHot.value = S.hot; }); mm.color.setScalar(1.05 + 0.25 * B + 0.5 * S.hot);
+      for (let i = 0; i < n; i++) { const s = i % 2 ? 1 : -1, k = (t * (0.22 + 0.2 * S.hot) + i / n) % 1; d.position.set(s * (2.2 - 1.2 * k), 3.05 + 0.75 * Math.sin(Math.PI * k), 0.15); d.scale.setScalar(Math.sin(Math.PI * k) * (1 - Math.min(1, go * 4)) + 0.001); d.updateMatrix(); bb.setMatrixAt(i, d.matrix); }
+      bb.instanceMatrix.needsUpdate = true; pl.intensity = (7 + 10 * S.hot) * (1 - 0.85 * go);
+    });
+    this.gate(S, new T.PlaneGeometry(2.86, 1.78), 0, 2.35, 0.15, (a) => Math.min(0.87, 1.41 / a));
+  }
   // ---------- caméra
   size(w, h, dpr = Math.min(window.devicePixelRatio || 1, this.q.dpr)) {
     const T = this.T, W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr));
@@ -23146,7 +23286,7 @@ function m3Warm() {
     lost: () => { m3.pg?.listen(false); m3.mac = null; m3.pg = null; m3.wait = null; $('#m3').classList.remove('ready'); document.documentElement.classList.remove('m3-gl'); $$('.m3-over').forEach((x) => x.remove()); const c = Object.assign(document.createElement('canvas'), { id: 'm3Canvas' }); $('#m3Canvas').replaceWith(c); m3Pointer(c); if (m3.menu) m3Land(); },
   });
   m3.wait = mac.init((k) => { $('#m3Bar').style.width = `${Math.round(k * 100)}%`; }).then(() => {
-    m3.mac = mac; m3Size(); mac.setProds(m3Prods());
+    m3.mac = mac; m3Size(); mac.setProds(m3Prods()); mac.sync().catch(() => { /* la machine garde ses postes */ });
     mac.e = 1 - m3.p; mac.go(m3.at || 'search'); mac.camera(0, true);
     m3.pg = new M3Pages(mac); $('#m3Load').hidden = true; $('#m3').classList.add('ready');
     if (!m3.on) return mac;  // coupé pendant le chargement : prête pour la prochaine fois
@@ -23233,7 +23373,7 @@ function m3SoundsHead() {
   const beats = state.beats?.length || 0, recs = h('span', {}, 'Tes voix enregistrées');
   $('#m3SoundsHead').replaceChildren(h('h2', {}, 'Mes sons'), h('p', {}, n ? 'Tes projets sont juste en dessous. Tes prises et tes prods gardées sont ici :' : 'Tout ce que tu peux écouter, au même endroit.'),
     h('div', { class: 'm3-src' },
-      n ? null : go('pc', 'Projets de mon PC', pc.info ? 'La liste arrive quand le PC est allumé' : 'Relie ton PC pour les voir ici', () => openPcSetup()),
+      n || pcApp() ? null : go('pc', 'Projets de mon PC', pc.info ? 'La liste arrive quand le PC est allumé' : 'Relie ton PC pour les voir ici', () => openPcSetup()),
       h('button', { type: 'button', onclick: () => showView('recs') }, icon('mic'), h('b', {}, 'Mes prises de voix'), recs),
       go('heart', 'Mes prods gardées', beats ? `${beats} prod${beats > 1 ? 's' : ''}` : 'Touche le cœur d’une prod', () => showView('saved')),
       $('#navPhone').hidden ? null : go('phone', 'Sur mon téléphone', 'Écoutables sans internet', () => showView('phone'))));
@@ -23267,6 +23407,8 @@ function m3Set(on, start) {
   m3Dom();
   m3.on = on;
   local.set('mode3d', on);
+  if (!start) pcApp()?.call('app.set', { k: 'mode3d', v: on }).catch(() => { /* le logiciel relit le réglage tout seul */ });
+  if (!on && $('.view.active')?.id && APP_VIEWS.includes($('.view.active').id.slice(5))) showView('search');  // pages de la machine seulement
   document.documentElement.classList.toggle('m3-on', on);
   document.body.classList.toggle('m3-ui', on);
   $('#m3').hidden = !on;
@@ -23314,7 +23456,7 @@ const M3_SOLID = [
   [':is(.seg, .tr-seg)', 'tray', 0.24, 0.05, { r: 0.4, rim: 0.03, d: 0.12 }],
   [':is(.go, .primary, .secondary, .ghost, .chip, .pill, .tool-pill, .verify-btn, .seg-btn, .chan-tag, .m3-key, .icon-btn, .pc-btn, .yt-link, .mini-toggle, .mini-rec, .mini-ext, .loop-btn, .ph-playall, .ph-shuffle, .pcf-play, .pcp-star, .rec-btn, .tr-go, .tr-seg button.on, .pr-tab, .pr-chip)', 'box', 0.17, 0.12, { r: 0.3, key: 1 }],
   [':is(.pcp-chip, .pcp-yt, .fact, .verdict-ico, .pcf-tag)', 'box', 0.08, 0.04, { r: 0.4 }], ['.pr-phone', 'tray', 0.3, 0.1, { r: 0.35, rim: 0.05, d: 0.2 }],
-  [':is(.pcp, .pcf, .pr-preset-bar, .notice, .row-item, .plan-card, .pc-card, .pc-live > *, .ph-row, .pp, .tr-setup > *, .claude-box, .pr-card, .pr-top, .pr-tabs, .pr-stage, .pr-side, .m3-src > button, .pc-sync, .empty, .rec-group, .verdict, .bpm-pop, .note-game, .pr-preview, .rec-take, .ver-row, .pcv)', 'box', 0.42, 0.06, { r: 0.46 }],
+  [':is(.pcp, .pcf, .pr-preset-bar, .notice, .row-item, .plan-card, .pc-card, .pc-live > *, .ph-row, .pp, .tr-setup > *, .claude-box, .pr-card, .pr-top, .pr-tabs, .pr-stage, .pr-side, .m3-src > button, .pc-sync, .empty, .rec-group, .verdict, .bpm-pop, .note-game, .pr-preview, .rec-take, .ver-row, .pcv, .app-card)', 'box', 0.42, 0.06, { r: 0.46 }],
 ];
 const M3_ALL = M3_SOLID.map((d) => d[0]).join(', ');
 const M3_HEAD = '.hero-title, .page-head h2, .m3-sounds-head h2';
@@ -23661,6 +23803,105 @@ class M3Pages {
   }
 }
 function hull(P) { P = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]); const f = (L) => { const o = []; for (const p of L) { while (o.length > 1 && (o[o.length - 1][0] - o[o.length - 2][0]) * (p[1] - o[o.length - 2][1]) - (o[o.length - 1][1] - o[o.length - 2][1]) * (p[0] - o[o.length - 2][0]) <= 0) o.pop(); o.push(p); } o.pop(); return o; }; return [...f(P), ...f(P.slice().reverse())]; }
+
+// ===== Melofinds PC en 3D : le logiciel entier passe par la machine. Tes projets sont lus sur le disque
+// (sans internet), et FLmake, Appareils et Réglages sont des pages de la machine. Le logiciel répond par
+// le pont : pc/mf_app.py (« lib… », « app… »). Rien de tout ça n'existe sur le site ou le téléphone.
+
+const APP_VIEWS = ['flmake', 'devices', 'settings'];
+const pcApp = () => { const b = pcBridge(); return b?.app ? b : null; };
+const appSt = { d: null, sig: '', busy: false, tm: 0 };
+
+function appInit() {
+  if (!pcApp()) return;
+  for (const v of APP_VIEWS) $(`#view-${v}`).hidden = false;
+  document.body.classList.add('pc-app');
+  m3.mac?.sync?.().catch(() => { /* la machine garde ses postes */ });
+  if (appSt.tm) return;
+  appSt.tm = setInterval(() => { if (document.visibilityState === 'visible' && appOpen()) appLoad(); }, 3000);
+  appLoad(); askPcLib(true);
+}
+const appOpen = () => APP_VIEWS.find((v) => $(`#view-${v}`).classList.contains('active')) || ($('#view-pc').classList.contains('active') ? 'pc' : '');
+function appTake(d) {
+  if (!d || typeof d !== 'object') return;
+  appSt.d = d; const sig = JSON.stringify([d, appOpen()]);
+  if (sig === appSt.sig) return; appSt.sig = sig;
+  const v = appOpen(); if (v === 'pc') renderPcView(); else if (v) renderApp(v);
+}
+async function appLoad() {
+  if (appSt.busy) return; appSt.busy = true;
+  try { appTake(await pcApp().call('app.get')); } catch { /* prochain passage */ } finally { appSt.busy = false; }
+}
+// une action du logiciel : il répond avec un message et son nouvel état
+async function appDo(what, args = {}) {
+  try { const r = await pcApp().call('app.do', { ...args, do: what }); if (r?.msg) toast(r.msg); appTake(r?.state); } catch (e) { toast(String(e?.message || e)); }
+}
+const appSet = (k, v) => pcApp().call('app.set', { k, v }).then(appTake).catch((e) => { toast(String(e?.message || e)); appSt.sig = ''; appLoad(); });
+
+const appBtn = (txt, run, cls = 'ghost') => h('button', { type: 'button', class: cls, onclick: run }, txt);
+const appCard = (title, sub, btns = [], o = {}) => h('div', { class: 'app-card' },
+  h('div', { class: 'app-txt' }, h('b', {}, title), sub ? h('span', {}, sub) : null, o.path ? h('code', { title: o.path }, o.path) : null, o.state ? h('em', { class: o.ok ? 'ok' : 'ko' }, o.state) : null),
+  btns.length ? h('div', { class: 'app-btns' }, btns) : null);
+const appOnline = (d) => appCard(d.online ? 'En ligne' : d.wants ? 'Reconnexion…' : 'Hors ligne',
+  d.online ? 'Prêt à recevoir les prods de tes appareils.' : d.wants ? 'Melofinds se remet en ligne tout seul.' : 'Les prods envoyées t’attendent : elles arrivent dès que tu remets en ligne.',
+  [appBtn(d.online || d.wants ? 'Mettre hors ligne' : 'Mettre en ligne', () => appDo('online'), d.online || d.wants ? 'ghost' : 'primary')]);
+
+function renderApp(v) {
+  const box = $(`#app-${v}`), d = appSt.d; if (!box) return;
+  if (!d) { box.replaceChildren(h('p', { class: 'muted' }, 'Lecture des réglages…')); appLoad(); return; }
+  const fl = d.fl || {}, folder = appCard('Dossier des projets', 'Chaque prod y arrive dans son propre dossier, avec son projet FL.', [appBtn('Changer…', () => appDo('folder.pick')), appBtn('Ouvrir', () => appDo('folder.open'))], { path: fl.dossier });
+  if (v === 'flmake') box.replaceChildren(
+    setRow('Activer FLmake', 'Pour chaque prod reçue, un projet FL à son nom, dans son dossier.', !!fl.on, (x) => appSet('fl.on', x)),
+    setRow('Ouvrir FL Studio tout seul', 'Dès que la prod arrive.', !!fl.open, (x) => appSet('fl.open', x)),
+    appCard('Ton preset de voix', 'Le projet FL qui sert de modèle.', [appBtn('Choisir…', () => appDo('tpl.pick'), fl.tpl_ok ? 'ghost' : 'primary'), appBtn('Comment le créer ?', () => appDo('tpl.help'))], { path: fl.template, state: fl.tpl_msg, ok: fl.tpl_ok }),
+    folder,
+    appCard('FL Studio', '', [appBtn('Choisir…', () => appDo('fl.pick'))], { path: fl.exe, state: fl.exe ? '' : 'Introuvable : choisis FL64.exe' }),
+    appCard('Clé de Graillon automatique', '', [appBtn('Installer le script', () => appDo('script.install')), appBtn('Comment l’activer ?', () => appDo('script.help'))], { state: fl.script_msg, ok: fl.script_ok }),
+    appCard('Tester', 'Choisis une prod : son projet FL est créé, puis ouvert.', [appBtn('Tester avec une prod…', () => appDo('fl.test'))]));
+  if (v === 'devices') box.replaceChildren(
+    h('div', { class: 'app-add' }, appBtn('Ajouter un appareil', () => appDo('dev.add'), 'primary')),
+    ...((d.devices || []).length ? d.devices.map((x) => appCard(x.name || 'Appareil', [x.ua, x.seen ? `vu ${fmtAgo(x.seen * 1000)}` : 'jamais vu'].filter(Boolean).join(' · '), [appBtn('Renommer', () => appRename(x)), appBtn('Retirer', () => appRemove(x))]))
+      : [h('p', { class: 'muted' }, 'Aucun appareil. Ajoute ton téléphone avec le QR code.')]));
+  if (v === 'settings') box.replaceChildren(
+    appOnline(d), folder,
+    setRow('Mode 3D', 'Coupé : Melofinds revient à son menu classique, à gauche.', m3.on, (x) => { m3Set(x); }),
+    setRow('Écouter et gérer depuis ton téléphone', 'Ta liste de projets et des copies d’écoute passent par ntfy.sh.', !!d.set?.remote, (x) => appSet('remote', x)),
+    setRow('Clé et BPM automatiques', 'La prod est analysée quand sa clé ou son BPM manquent.', !!d.set?.tunebat_analyzer, (x) => appSet('tunebat_analyzer', x)),
+    setRow('Analyser sur ce PC', 'Rapide et invisible. Coupé : par tunebat.com.', !!d.set?.analyse_locale, (x) => appSet('analyse_locale', x)),
+    appCard('Tunebat bloque ?', 'Fais la vérification « je ne suis pas un robot » une fois.', [appBtn('Vérifier Tunebat', () => appDo('tunebat'))]),
+    appCard('Compte YouTube', 'Seulement si YouTube bloque les téléchargements.', [appBtn(d.youtube ? 'Déconnecter' : 'Connecter YouTube', () => appDo('youtube'))], { state: d.youtube ? 'Compte relié' : '', ok: true }),
+    appCard('Mises à jour', `Version ${d.version}. Vérifiée toute seule chaque jour.`, [appBtn('Vérifier maintenant', () => appDo('update'))]),
+    appCard('Programme', '', [appBtn('Ouvrir le dossier', () => appDo('base.open')), appBtn('Journal', () => appDo('log'))], { path: d.base }));
+}
+function appRename(x) {
+  const inp = h('input', { type: 'text', class: 'pc-input', value: x.name || '', maxlength: 40, 'aria-label': 'Nom de l’appareil' });
+  const ok = () => { const n = inp.value.trim(); if (!n) return; closeDrawer(); appDo('dev.rename', { id: x.id, name: n }); };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+  openDrawer('Renommer l’appareil', [inp, h('div', { class: 'actions' }, appBtn('Renommer', ok, 'primary'))]);
+  setTimeout(() => { inp.focus(); inp.select(); }, 80);
+}
+function appRemove(x) {
+  openDrawer('Retirer l’appareil', [h('p', { style: 'margin:0' }, `Retirer « ${x.name || 'Appareil'} » ? Il ne pourra plus envoyer de prods à ce PC.`),
+    h('div', { class: 'actions' }, appBtn('Retirer', () => { closeDrawer(); appDo('dev.remove', { id: x.id }); }, 'primary'), appBtn('Annuler', closeDrawer))]);
+}
+// les prods arrivées sur le PC (de tous les appareils), dans « File d'attente »
+function appHist() {
+  const d = appSt.d; if (!pcApp() || !d?.hist?.length) return null;
+  return h('div', { class: 'pcq-sec' }, h('h4', {}, 'Arrivées sur ce PC'), h('div', { class: 'pc-list' }, d.hist.map((x) => h('div', { class: `pc-row ${x.ok ? 'done' : 'error'}` },
+    h('span', { class: 'pc-ico' }, icon(x.ok ? 'check' : 'x')), h('span', { class: 'pc-row-main' }, h('b', {}, x.ok ? pcName(x.t) : x.t), h('span', {}, [x.err, x.fl ? 'projet FL ✓' : '', x.at ? fmtAgo(x.at * 1000) : ''].filter(Boolean).join(' · ')))))));
+}
+// tes projets, lus sur le disque
+async function appLib() {
+  const lib = sanitizeLib(await pcApp().call('lib')); if (!lib) return;
+  const sig = (x) => JSON.stringify([x?.projects, x?.palette]), same = sig(lib) === sig(pcLib.data);
+  pcLib.data = lib; pcLib.cmds = pcLib.cmds.filter((c) => c.at > lib.at * 1000 + 2000); savePcLib();
+  if (!same) { renderPcView(); m3.mac?.fresh?.(); if (m3.on && m3.at === 'sounds') m3SoundsHead(); }
+}
+async function appCmd(msg, label) {
+  try { await pcApp().call('lib.cmd', msg); if (msg.cmd !== 'fav') toast(label.replace(/ envoy.*$/, ' : c’est fait')); } catch (e) { toast(String(e?.message || e)); }
+  await appLib().catch(() => {});
+}
+const appOpenFl = (p) => pcApp().call('lib.open', { p: p.p }).then((r) => toast(r?.msg || 'Ouverture dans FL Studio…')).catch((e) => toast(String(e?.message || e)));
 
 
 // ---------------------------------------------------------------------------
@@ -24232,6 +24473,7 @@ showView(location.hash.slice(1) || local.get('view', 'search'));
 setupTarget();
 persist.init();
 promoInit();
+appInit();
 m3Init();
 window.claude?.use?.('sample').then((s) => { sampleFn = s || null; }).catch(() => {});
 })();

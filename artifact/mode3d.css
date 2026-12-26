@@ -154,3 +154,8 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
 .m3-load b { font: 700 20px/1.2 var(--f-display); color: #fff; }
 .m3-load i { display: block; height: 10px; margin-top: 16px; border-radius: 5px; background: #141f2c; overflow: hidden; }
 .m3-load u { display: block; height: 100%; width: 4%; border-radius: 5px; background: #ffa53a; transition: width .25s; }
+
+/* Melofinds PC : « Réglages » est un poste de la machine, le bouton du haut ferait double emploi */
+.pc-app #m3Gear { display: none; }
+.m3-gl .m3-ui.m3-ui.m3-ui .app-card { background: none; border-color: transparent; column-rule-color: #24405f; } .m3-gl .m3-ui .app-txt span { color: #c9d1d9; }
+.m3-gl .m3-ui #pcLive > :is(.pcq-sec, .pcq-empty) { padding: 16px 20px; font-size: 14.5px; } .m3-gl .m3-ui #pcLive { gap: 24px; }
