@@ -234,6 +234,7 @@ class M3Pages {
     const u0 = us.find((u) => !u.moved && u.el.isConnected); if (u0) oldEl.style.top = `${(this.viewTop || 0) - sy + u0.r.y - u0.el.getBoundingClientRect().top}px`;
     scrollTo({ top: 0, behavior: 'instant' });
     this.swap = { s: 0, units: us, el: oldEl, dur: 1.05 }; this.dirty = true; document.documentElement.classList.add('m3-lock');
+    const w = this.swap; setTimeout(() => { if (this.swap === w) { this.endSwap(); m3Wake(); } }, 2400);  // même si les images s'arrêtent, la page se libère
   }
   endSwap() {
     const w = this.swap; if (!w) return; this.swap = null; w.el.classList.remove('m3-old'); for (const k of ['left', 'width', 'top']) w.el.style[k] = '';

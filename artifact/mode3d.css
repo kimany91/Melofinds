@@ -23,7 +23,7 @@
 html.m3-on.m3-on:has(body.pr-on) { background: #070d15; }
 .m3-on body.m3-ui, .m3-on body.m3-ui.pr-on { background: transparent; }
 html.m3-lock { overflow: hidden; }
-html.m3-lock :is(main, header.top) { pointer-events: none; }
+html.m3-hold :is(main, header.top) { pointer-events: none; }
 .m3-menu :is(main, header.top) { visibility: hidden; }
 
 /* ---------- place des choses */

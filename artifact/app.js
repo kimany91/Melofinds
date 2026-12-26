@@ -1921,6 +1921,13 @@ $('#miniBar').addEventListener('keydown', (e) => {
   ytSend('seekTo', [player.time, true]);
   renderMini();
 });
+// sur Rechercher, taper sans avoir cliqué dans la barre écrit dedans
+document.addEventListener('keydown', (e) => {
+  if (e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+  if (!$('#view-search').classList.contains('active') || $('#drawer').classList.contains('open') || m3.menu || m3.going || document.body.classList.contains('tr-on')) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  promptEl.focus({ preventScroll: scrollY < 200 });
+});
 document.addEventListener('keydown', (e) => {
   if (e.code !== 'Space' || !player.item || player.status === 'blocked') return;
   if (e.target.closest('input, textarea, select, button, a, [contenteditable], [role="button"], [role="slider"]')) return;

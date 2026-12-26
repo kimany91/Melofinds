@@ -915,13 +915,14 @@ function m3Size() { m3.mac.size($('#m3').clientWidth || innerWidth, innerHeight,
 function m3Turn(p) {
   m3.p = p;
   document.documentElement.classList.toggle('m3-lock', p > 0 || Boolean(m3.pg?.swap));
+  document.documentElement.classList.toggle('m3-hold', p > 0);  // la page n'écoute pas la souris tant qu'on est devant la machine
   document.body.classList.toggle('m3-menu', p >= 1);
   if (m3.pg) { if ((m3.pg.q >= 1) !== (p >= 1) || p <= 0) m3.pg.dirty = true; m3.pg.q = p; }
   if (m3.mac) { const e = Math.max(0, Math.min(1, 1 - p)); m3.mac.e = e * e * e * (e * (6 * e - 15) + 10); }
   m3Wake();
 }
 function m3To(p, ms, done) {
-  cancelAnimationFrame(m3.anim);
+  cancelAnimationFrame(m3.anim); clearTimeout(m3.late);
   if (m3Still() || !m3.mac || Math.abs(m3.p - p) < 0.001) { m3Turn(p); done?.(); return; }
   const a = m3.p; let k = 0, t0 = 0;
   // le temps avance au plus de 50 ms par image : sur un appareil lent, le passage ralentit mais ne saute rien
@@ -929,9 +930,11 @@ function m3To(p, ms, done) {
     k = Math.min(1, k + Math.min(50, t0 ? t - t0 : 16) / ms); t0 = t;
     if (m3.mac) m3.mac.fly = Math.sin(Math.PI * k) * 0.1;
     m3Turn(k >= 1 ? p : a + (p - a) * k);
-    if (k < 1) m3.anim = requestAnimationFrame(step); else done?.();
+    if (k < 1) m3.anim = requestAnimationFrame(step); else { clearTimeout(m3.late); done?.(); }
   };
   m3.anim = requestAnimationFrame(step);
+  // PC qui rame, fenêtre cachée : le trajet finit quand même, la page n'est jamais bloquée
+  m3.late = setTimeout(() => { cancelAnimationFrame(m3.anim); if (m3.mac) m3.mac.fly = 0; m3Turn(p); done?.(); }, ms + 1500);
 }
 // allume et sculpte la machine (une fois)
 function m3Warm() {
@@ -999,7 +1002,12 @@ function m3Open() {
   m3To(1, 1150, () => { if (document.activeElement?.closest?.('main, header')) document.activeElement.blur(); });
 }
 // la page sort de la machine, devant le poste où plonge la caméra
-function m3Land(ms = 1300, done) { m3.menu = false; m3.going = true; m3To(0, ms, () => { m3.going = false; done?.(); }); }
+function m3Land(ms = 1300, done) { m3.menu = false; m3.going = true; m3To(0, ms, () => { m3.going = false; done?.(); m3Type(); }); }
+// arrivé sur Rechercher avec une souris : on peut écrire tout de suite
+function m3Type() {
+  const a = document.activeElement;
+  if (m3.at === 'search' && matchMedia('(hover: hover) and (pointer: fine)').matches && !$('#drawer').classList.contains('open') && (!a || a === document.body || a.closest('#m3'))) promptEl.focus({ preventScroll: true });
+}
 function m3Paint() { if (m3.pg) m3.pg.dirty = true; }
 // un poste de la machine : la caméra plonge dedans, le sous-menu s'ouvre
 function m3Go(id) {
@@ -1079,7 +1087,7 @@ function m3Set(on, start) {
     if (m3.menu) m3Turn(1);
     m3Warm(); if (sfxOn()) sfxLoad();
   } else {
-    m3.menu = false; m3.going = false; cancelAnimationFrame(m3.anim); m3.pg?.listen(false); m3Turn(0); document.documentElement.classList.remove('m3-gl', 'm3-lock');
+    m3.menu = false; m3.going = false; cancelAnimationFrame(m3.anim); clearTimeout(m3.late); m3.pg?.listen(false); m3Turn(0); document.documentElement.classList.remove('m3-gl', 'm3-lock', 'm3-hold');
     $('#view-pc').classList.remove('m3-sounds', 'm3-file');
     $$('.nav-item[data-view]').forEach((n) => { const a = n.dataset.view === view; n.classList.toggle('active', a); n.setAttribute('aria-selected', String(a)); });
     scrollTo(0, 0);
