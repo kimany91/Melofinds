@@ -574,6 +574,14 @@ def run_embedtest(root, show, panel, out):
 
     def check():
         st = panel.state
+        if st == "ready" and time.time() - t0 < 60:  # fenêtre rangée, mais le site peut encore charger
+            try:
+                if not panel._eval("document.readyState === 'complete' && !!document.querySelector('input') && !!window.mfPc"):
+                    root.after(500, check)
+                    return
+            except Exception:
+                root.after(500, check)
+                return
         if st in ("ready", "error") or time.time() - t0 > 60:
             res.update(state=st, detail=panel.detail, top=panel.top, size=panel.size, alive=panel.alive())
             if st == "ready":
