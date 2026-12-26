@@ -8,7 +8,7 @@ const M3_U = 100, M3_WALL = -1.36;
 // [sélecteur, genre, épaisseur, sortie du support, { m métal, r rugosité, e lumière, rim bord, d creux, keep }]
 const M3_SOLID = [
   ['.top', 'box', 0.34, 0, { r: 0.6 }], ['.mini', 'box', 0.4, 0, { r: 0.4 }], ['#m3Door', 'box', 0.44, 0, { r: 0.3 }], ['.to-top', 'box', 0.3, 0, { r: 0.35 }],
-  ['.nav', 'box', 0.34, 0, { r: 0.42, only: 'mobile' }], ['.drawer', 'box', 0.5, 0, { r: 0.5 }], ['.drawer-head', 'box', 0.1, 0.16, { r: 0.42 }],
+  ['.nav', 'box', 0.34, 0, { r: 0.42, only: 'mobile' }], ['.drawer', 'box', 0.5, 0, { r: 0.5 }], ['.ctx', 'box', 0.4, 0, { r: 0.42 }], ['.ctx-item', 'box', 0.14, 0.07, { r: 0.34, key: 1 }], ['.drawer-head', 'box', 0.1, 0.16, { r: 0.42 }],
   ['.searchbar', 'tray', 0.6, 0, { r: 0.34, rim: 0.08, d: 0.3, m: 0.15 }],
   ['.card', 'box', 0.58, 0, { r: 0.4 }], ['.skel', 'box', 0.4, 0, { r: 0.45 }],
   ['.nav-item.active', 'tray', 0.1, 0.05, { r: 0.4, rim: 0.015, d: 0.07 }],
@@ -52,7 +52,7 @@ class M3Pages {
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = lr(normal);').replace('#include <begin_vertex>', 'vec3 gc = vec3(aG.xy, -.08); vec3 transformed = lr(position - gc) + gc;'); }; return m; };
     this.hM = [letter({ color: 0xf7ecd6, roughness: 0.38 }), letter({ color: 0xd9a95a, metalness: 1, roughness: 0.3 })];
     // calque : l'en-tête, le menu du téléphone, le lecteur et la fiche passent devant les textes de la page
-    this.over = ['m3OverA', 'm3OverB'].map((id) => { const c = h('canvas', { class: 'm3-over', id, 'aria-hidden': 'true' }); document.body.append(c); return c.getContext('2d'); });
+    this.over = ['m3OverA', 'm3OverB', 'm3OverC'].map((id) => { const c = h('canvas', { class: 'm3-over', id, 'aria-hidden': 'true' }); document.body.append(c); return c.getContext('2d'); });
     this.emb = new Map();
     this.watch();
   }
@@ -136,12 +136,12 @@ class M3Pages {
       let u = old.get(el); const g = u ? null : heir(el, d, r);
       if (g) { u = { el, l: g.l, tx: g.tx, ty: g.ty, fx: g.fx, fy: g.fy, fz: g.fz, rnd: g.rnd, born: g.born, wait: g.wait, r: g.r }; if (this.hot === g.el) this.hot = el; }
       if (!u) { u = { el, l: 0, tx: 0, ty: 0, fx: 0, fy: 0, fz: 0, rnd: (Math.sin(this.seq = (this.seq || 0) + 1.7) * 43758.5453) % 1, born: this.settled && scope === 'view' && d ? 1 : 0, wait: 0 }; u.rnd = Math.abs(u.rnd); if (u.born) u.wait = Math.min(0.5, (this.newN = (this.newN || 0) + 1) * 0.045); }
-      else if (u.r && scope === 'view' && !fixed && el.matches('.card, .row-item, .pcp, .pc-card') && !u.born) { const dx = u.r.x - r.x, dy = u.r.y - r.y; if (Math.abs(dx) + Math.abs(dy) > 6 && Math.abs(dy) < 1600 && u.r.w === r.w) { u.fx += dx / M3_U; u.fy -= dy / M3_U; u.fz += 0.8; } }
+      else if (u.r && scope === 'view' && !fixed && el.matches('.card, .row-item, .pcp, .pc-card') && !u.born) { const dx = u.r.x - r.x, dy = u.r.y - r.y; if (this.grab?.el !== el && Math.abs(dx) + Math.abs(dy) > 6 && Math.abs(dy) < 1600 && u.r.w === r.w) { u.fx += dx / M3_U; u.fy -= dy / M3_U; u.fz += 0.8; } }
       u.d = d; u.r = r; u.scope = scope; u.fixed = fixed; u.kids = []; if (d) this.look(u); seen.set(el, u); return u;
     };
     const root = (el, scope, fixed) => { const u = add(el, this.def(el), scope, fixed); if (u) { this.kids(u, seen, add); out.push(u); } return u; };
     this.newN = 0;
-    const sheet = () => { if ($('#drawer').classList.contains('open') || this.dk > 0.01) root($('#drawer'), 'drawer', true); };
+    const sheet = () => { if ($('#drawer').classList.contains('open') || this.dk > 0.01) root($('#drawer'), 'drawer', true); const x = $('#ctx'); if (x && !x.hidden) root(x, 'pop', true); };
     if (menu) { root($('#m3Gear'), 'menu', true); for (const b of $('#m3Dock').children) root(b, 'menu', true); sheet(); }
     else {
       const mob = document.body.classList.contains('mobile');
@@ -169,7 +169,7 @@ class M3Pages {
     for (const el of u.el.querySelectorAll(`${M3_ALL}, img.thumb`)) {
       if (!el.getClientRects().length || (u.scope === 'top' && el.closest('.nav') && document.body.classList.contains('mobile') && !el.matches('.x')) || el.matches('.nav')) continue;
       const img = el.tagName === 'IMG', d = img ? null : this.def(el); if (!img && !d) continue;
-      const k = add(el, d, 'kid', u.fixed); if (!k) continue; k.dr = u.scope === 'drawer'; if (k.born) k.born = 0; k.img = img; k.hidden = !img && getComputedStyle(el).opacity < 0.3;
+      const k = add(el, d, 'kid', u.fixed); if (!k) continue; k.dr = u.scope === 'pop' ? 2 : u.scope === 'drawer'; if (k.born) k.born = 0; k.img = img; k.hidden = !img && getComputedStyle(el).opacity < 0.3;
       let p = el.parentElement, lv = 0; while (p && p !== u.el) { const w = seen.get(p); if (w && w.d) { k.up = w; lv = 1; break; } p = p.parentElement; } if (!lv) k.up = u;
       k.fz0 = undefined; if (!k.hidden) u.kids.push(k);
     }
@@ -284,7 +284,7 @@ class M3Pages {
   }
   unit(u, dt, { W, H, sy, P, Pz, ease, menu, sw }) {
     const T = this.T, r = u.r, y0 = r.y - (u.fixed ? 0 : sy), cx = (r.x + r.w / 2 - W / 2) / M3_U, cy = (H / 2 - y0 - r.h / 2) / M3_U, dr = u.scope === 'drawer';
-    const near = y0 < H + 260 && y0 + r.h > -260; if (!near && !u.moved) { if (u.head) u.head.o.visible = false; return; }
+    const near = (y0 < H + 260 && y0 + r.h > -260) || this.grab?.el === u.el; if (!near && !u.moved) { if (u.head) u.head.o.visible = false; return; }
     // où il est : passage en cours, arrivée, survol, appui
     let p = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, s: 1, o: 1 }, turn = 0; const ord = Math.min(1, Math.hypot(cx, cy) / (Math.hypot(W, H) / 2 / M3_U));
     if (u.scope === 'view' && this.q > 0) { const k = wave(Math.min(1, this.q / 0.75), 0.1 + ord * 0.6 + u.rnd * 0.3, 0.5); p = risePose(k, u.rnd); turn = k * 2; if (p.z < M3_WALL) p.hide = true; }
@@ -292,6 +292,10 @@ class M3Pages {
     else if (this.q > 0 && !dr && !menu) { const e = Math.min(1, this.q / 0.5), k = e * e * (3 - 2 * e), up = u.scope === 'top' ? 1 : u.scope === 'nav' ? -1 : 0; p.y = up * 2.6 * k; p.rx = -up * 1.3 * k; if (!up) { p.x = 2.4 * k; p.ry = 1.2 * k; } p.z = 1.2 * k; p.o = Math.max(0, 1 - 2.2 * k); if (k >= 1) p.hide = true; }
     if (u.wait > 0) { u.wait -= dt; this.busy++; p.o = 0; p.hide = true; } else if (u.born > 0) { u.born = Math.max(0, u.born - dt / 0.62); const e = u.born ** 3; p.z += 5.5 * e; p.y += 1.6 * e; p.rx += -1.5 * e; p.ry += (u.rnd - 0.5) * 1.4 * e; p.o *= Math.min(1, 1.5 - 1.5 * u.born); this.busy++; }
     if (u.fx || u.fy || u.fz) { const k = 1 - ease(9); u.fx *= k; u.fy *= k; u.fz *= k; if (Math.abs(u.fx) + Math.abs(u.fy) + Math.abs(u.fz) < 0.004) u.fx = u.fy = u.fz = 0; p.x += u.fx; p.y += u.fy; p.z += u.fz; this.busy++; }
+    if (u.scope === 'pop') { u.in = Math.min(1, (u.in || 0) + dt / 0.26); if (u.in < 1) this.busy++; const e = (1 - u.in) ** 3, z = 1.1, k = (Pz - z) / Pz; p.z = z + 0.5 * e; p.s = k; p.x = cx * k - cx; p.y = cy * k - cy; p.rx -= 1.1 * e; p.o *= Math.min(1, u.in * 2); }
+    // la carte tenue à la souris : elle sort du mur et suit la main, les autres lui font de la place
+    const g = this.grab?.el === u.el ? this.grab : null;
+    if (g) { g.z = (g.z || 0) + (0.95 - (g.z || 0)) * ease(14); const k = (Pz - g.z) / Pz; u.fx = ((g.x - g.dx + r.w / 2 - W / 2) / M3_U) * k - cx; u.fy = ((H / 2 - (g.y - g.dy + r.h / 2)) / M3_U) * k - cy; u.fz = g.z; p.x = u.fx; p.y = u.fy; p.z = u.fz; p.ry += Math.max(-0.3, Math.min(0.3, (g.vx = (g.vx || 0) * 0.86) * 0.012)); this.busy++; }
     const inH = this.hot && u.d && u.el.contains(this.hot), dn = this.down && u.el === this.down, key = u.d?.[4].key, soft = u.el.matches('.card, .pcp, .pc-card, .row-item, .m3-src > button');
     const lt = dn ? (key ? -0.13 : -0.2) : inH && (key || soft) && this.mx != null ? (key ? 0.08 : 0.34) : 0, tx = soft && inH && this.mx != null ? ((this.myy - y0) / r.h - 0.5) * 0.16 : 0, ty = soft && inH && this.mx != null ? ((this.mx - r.x) / r.w - 0.5) * 0.24 : 0, k = ease(dn ? 26 : 13);
     u.l += (lt - u.l) * k; u.tx += (tx - u.tx) * k; u.ty += (ty - u.ty) * k; if (Math.abs(lt - u.l) + Math.abs(tx - u.tx) + Math.abs(ty - u.ty) > 0.003) this.busy++; else { u.l = lt; u.tx = tx; u.ty = ty; }
@@ -313,7 +317,7 @@ class M3Pages {
       const h = this.hot && c.el.contains(this.hot), t = this.down && c.el.contains(this.down) ? -0.085 : h && c.d?.[4].key ? 0.05 : 0, on = c.d?.[4].key && c.el.matches('.on, .active, [aria-pressed="true"]') ? -0.07 : 0; c.l += (t + on - c.l) * ease(c.l > t + on ? 26 : 13); if (Math.abs(t + on - c.l) > 0.003) this.busy++;
       if (c.img) { this.plate(c, M, { W, H, sy, Pz }); continue; } this.solid(c, c.up, M, { W, H, sy, Pz }, 0);
     }
-    if (u.fixed && !u.old && u.scope !== 'menu') this.fix.push([u, M.clone(), dr]);
+    if (g || (u.fixed && !u.old && u.scope !== 'menu')) this.fix.push([u, M.clone(), u.scope === 'pop' ? 2 : dr ? 1 : 0]);
   }
   // un bloc : sa face avant tombe pile sur le rectangle de la page, à la hauteur voulue
   solid(u, up, M, { W, H, sy, Pz }, grow) {
@@ -322,7 +326,7 @@ class M3Pages {
     if (hx < 0.02 || hy < 0.01) return;
     D.makeTranslation(((r.x + r.w / 2 - W / 2) * k) / M3_U, ((H / 2 - y0 - (r.h + grow) / 2) * k) / M3_U, zf - th / 2).premultiply(M);
     const b = Math.min(up ? 0.028 : 0.045, hy * 0.6), e = u.el.classList.contains('playing') ? 0.5 : o.key && u.c.r > 0.55 && u.c.b < 0.2 ? 0.12 : 0;
-    this.put(tray ? this.tray : u.scope === 'top' ? this.slats : this.box, D, hx, hy, th / 2, (u.rad * k) / M3_U, b, o.rim || 0, o.d ? Math.min(o.d, th * 0.8) : 0, u.c, u.c, o.m || 0, u.off ? 0.8 : o.r, (u.rnd || 0) * 0.9, u.fixed && !u.old ? (u.scope === 'drawer' || u.dr ? -2 : -1) : e);
+    this.put(tray ? this.tray : u.scope === 'top' ? this.slats : this.box, D, hx, hy, th / 2, (u.rad * k) / M3_U, b, o.rim || 0, o.d ? Math.min(o.d, th * 0.8) : 0, u.c, u.c, o.m || 0, u.off ? 0.8 : o.r, (u.rnd || 0) * 0.9, u.fixed && !u.old ? (u.scope === 'pop' || u.dr === 2 ? -3 : u.scope === 'drawer' || u.dr ? -2 : -1) : e);
   }
   plate(c, M, { W, H, sy, Pz }) {
     const t = this.cover(c); if (!t.ok) return; const r = c.r, y0 = r.y - (c.fixed ? 0 : sy), z = (c.up.zf || 0) + 0.012, k = (Pz - z) / Pz, m = 6, w = r.w - m * 2, h = r.h - m, a = w / h, D = this.DM, tx = t.t;
@@ -353,10 +357,10 @@ class M3Pages {
   after() {
     const cv = this.mac.canvas, w = cv.width, h = cv.height, k = w / this.W, T = this.T, v = this.v ||= new T.Vector3();
     this.over.forEach((c, i) => {
-      const L = this.q > 0 && !m3.menu ? [] : this.fix.filter((f) => f[2] === !!i), el = c.canvas; if (!L.length) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
+      const L = this.q > 0 && !m3.menu ? [] : this.fix.filter((f) => f[2] === i), el = c.canvas; if (!L.length) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
       if (el.width !== w || el.height !== h) { el.width = w; el.height = h; } else c.clearRect(0, 0, w, h); el.style.display = 'block'; c.save(); c.beginPath();
       for (const [u, M] of L) {
-        const r = u.r, t = Math.max(u.d[2], 0.3), P = []; for (const x of [r.x, r.x + r.w]) for (const y of [r.y, r.y + r.h + (i ? 40 : 0)]) for (const z of [0, -t]) { v.set((x - this.W / 2) / M3_U, (this.H / 2 - y) / M3_U, z).applyMatrix4(M).project(this.cam); P.push([(v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * h]); }
+        const r = u.r, t = Math.max(u.d[2], 0.3), P = []; for (const x of [r.x, r.x + r.w]) for (const y of [r.y - (u.fixed ? 0 : this.lastY), r.y - (u.fixed ? 0 : this.lastY) + r.h + (i === 1 ? 40 : 0)]) for (const z of [0, -t]) { v.set((x - this.W / 2) / M3_U, (this.H / 2 - y) / M3_U, z).applyMatrix4(M).project(this.cam); P.push([(v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * h]); }
         const q = hull(P); q.forEach((a, j) => (j ? c.lineTo(a[0], a[1]) : c.moveTo(a[0], a[1]))); c.closePath();
       }
       c.clip(); c.drawImage(cv, 0, 0); c.restore(); void k;

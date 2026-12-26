@@ -1523,6 +1523,22 @@ body.mobile #openVerify ~ .set-btn { margin-left: 0; }
 .app-btns { display: flex; flex-wrap: wrap; gap: 12px; }
 #pcLive .app-card { flex-direction: row; align-items: center; flex-wrap: wrap; }
 .pc-app #pcSetupBtn, .pc-app #pcHead { display: none; }
+.pc-app { user-select: none; } .pc-app :is(input, textarea, code, .app-err, [contenteditable]) { user-select: text; }
+.pcp-acts.app { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .pcp-acts.app .primary { grid-column: 1 / -1; } .pcp-acts.app button { justify-content: center; text-align: center; } .pc-app .drawer .actions { display: flex; flex-wrap: wrap; gap: 14px; }
+.pc-app #pcLibGrid .pc-tile { cursor: pointer; } .pc-app #pcLibGrid .pcp { cursor: grab; } .pc-app #pcLibGrid .pcp :is(.pcf, .pcf-main) { cursor: pointer; }
+.pcp.drag { position: relative; z-index: 40; } .dragging, .dragging * { cursor: grabbing !important; }
+.pcq-bar.fix i { animation: none; transform: none; }
+.app-err { margin: 0; padding: 14px 16px; border-radius: 10px; background: #101a26; font: 13px/1.55 var(--f-mono, monospace); overflow-wrap: anywhere; max-height: 40vh; overflow: auto; }
+.app-plan { display: grid; gap: 4px; margin: 0; font-size: 13.5px; color: var(--muted); } .app-plan b { font-size: 15px; color: var(--accent); overflow-wrap: anywhere; }
+.app-info { margin: 0; font-size: 14px; line-height: 1.5; }
+.app-notes { display: flex; flex-wrap: wrap; gap: 9px; margin-bottom: 12px; } .app-notes .chip { min-width: 46px; justify-content: center; }
+.app-bpm { display: flex; gap: 9px; } .app-bpm .pc-input { flex: 1; min-width: 60px; } .app-bpm button { flex: none; padding: 10px 13px; }
+.app-sounds { display: grid; gap: 12px; } .app-sounds h4 { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.ctx { position: fixed; z-index: 89; display: grid; gap: 7px; width: max-content; min-width: 250px; max-width: calc(100vw - 20px); max-height: calc(100vh - 20px); overflow: auto; padding: 12px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 18px 50px rgba(0, 0, 0, .5); }
+.ctx[hidden] { display: none; }
+.ctx-t { padding: 2px 8px 4px; max-width: 300px; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-item { padding: 9px 14px; border: 0; border-radius: 8px; background: var(--panel-2); color: var(--text); font: 600 14.5px/1.3 var(--f-body); text-align: left; cursor: pointer; } .ctx-item.hot { background: var(--accent-strong); color: var(--on-accent); } .ctx-item:disabled { opacity: .45; }
+.ctx hr { width: 100%; height: 0; margin: 1px 0; border: 0; }
 
 /* =========================================================
    MODE 3D (en option) : tout est sous .m3-on / .m3-ui / .m3-gl, l'interface classique ne change pas.
@@ -1624,7 +1640,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
 .m3-gl .m3-ui.m3-ui.m3-ui .set-sw i { background: none; column-rule-color: #f6eedc; transition: none; }
 /* fenêtres fixes : leur mouvement est fait par la 3D */
 .m3-over { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; z-index: 39; }
-#m3OverB { z-index: 79; }
+#m3OverB { z-index: 79; } #m3OverC { z-index: 88; }
 .m3-gl .m3-ui .drawer { transform: none; visibility: hidden; transition: visibility 0s .45s; }
 .m3-gl .m3-ui .drawer.open { visibility: visible; transition: none; }
 .m3-gl .m3-ui.mobile .drawer { border-radius: 22px; }
@@ -1685,6 +1701,9 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
 .pc-app #m3Gear { display: none; }
 .m3-gl .m3-ui.m3-ui.m3-ui .app-card { background: none; border-color: transparent; column-rule-color: #24405f; } .m3-gl .m3-ui .app-txt span { color: #c9d1d9; }
 .m3-gl .m3-ui #pcLive > :is(.pcq-sec, .pcq-empty) { padding: 16px 20px; font-size: 14.5px; } .m3-gl .m3-ui #pcLive { gap: 24px; }
+.m3-gl .m3-ui.m3-ui.m3-ui :is(.ctx, .ctx-item) { background: none; border-color: transparent; box-shadow: none; overflow: visible; } .m3-gl .m3-ui.m3-ui.m3-ui .ctx { column-rule-color: #1d2f45; }
+.m3-gl .m3-ui.m3-ui.m3-ui .ctx-item { column-rule-color: #35506e; color: #faf3e4; } .m3-gl .m3-ui.m3-ui.m3-ui .ctx-item.hot { column-rule-color: #f59a1c; color: #1a1206; }
+.m3-gl .m3-ui.m3-ui.m3-ui .pcq-cur { background: none; border-color: transparent; }
 
 </style>
 
@@ -1815,7 +1834,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 26/12/2026 à 16:13</p>
+    <p class="build-stamp">Version du 26/12/2026 à 21:20</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -14775,6 +14794,7 @@ async function playPcFile(f) {
 function pcRename(p) {
   const inp = h('input', { type: 'text', class: 'pc-input', value: p.t, maxlength: 110, 'aria-label': 'Nouveau nom' });
   const err = h('p', { class: 'hint', style: 'color:var(--paid);min-height:1.2em;margin:6px 0 0' });
+  const plan = pcApp() ? appPlan(p, inp, err) : null;
   const go = h('button', { type: 'button', class: 'primary' }, 'Renommer');
   const submit = () => {
     const t = inp.value.replace(/\s+/g, ' ').trim();
@@ -14788,7 +14808,7 @@ function pcRename(p) {
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
   openDrawer('Renommer le projet', [
     h('p', { class: 'muted', style: 'margin:0' }, 'Sur ton PC, le dossier du projet, la prod, le projet FL et tous les fichiers à son nom prennent le nouveau nom (tout ou rien). La clé, le BPM et la licence restent.'),
-    inp, err, h('div', { class: 'actions' }, go),
+    inp, plan, err, h('div', { class: 'actions' }, go),
   ]);
   setTimeout(() => { inp.focus(); inp.select(); }, 80);
 }
@@ -14818,13 +14838,13 @@ function pcStyle(p) {
 }
 
 // --- Affichage
-function pcFileRow(p, f) {
+function pcFileRow(p, f, sheet) {
   const cur = pcPlayer.fid === f.f && !!pcPlayer.audio;
   const playing = cur && !pcPlayer.audio.paused;
   const loading = pcLib.waiting === f.f;
   const kept = !pcApp() && pcLib.cached.has(f.f);
   const target = pcTarget(p)?.f === f.f;
-  const state = pcApp() ? 'Touche pour l’écouter' : loading ? 'Le PC envoie ce son…' : kept ? (pcHas(f) ? 'Sur ce téléphone · écoutable hors ligne' : 'Sur ce téléphone (ancienne copie)')
+  const state = pcApp() ? 'Clique pour l’écouter' : loading ? 'Le PC envoie ce son…' : kept ? (pcHas(f) ? 'Sur ce téléphone · écoutable hors ligne' : 'Sur ce téléphone (ancienne copie)')
     : target ? (pcOn() ? 'Arrive sur ce téléphone…' : 'Arrivera quand le PC sera allumé') : pcOn() ? 'Sur le PC · touche pour l’écouter' : 'Sur le PC (éteint)';
   const sub = cur ? null : `${state}${f.e && f.e !== 'wav' ? ` · ${f.e.toUpperCase()}` : ''}`;
   return h('div', { class: `pcf${cur ? ' on' : ''}${f.i ? ' instru' : f.v ? ' ver' : ''}`, 'data-f': f.f },
@@ -14833,7 +14853,8 @@ function pcFileRow(p, f) {
       h('div', { class: 'pcf-line' }, f.v ? h('span', { class: 'pcf-tag' }, f.v) : null, h('b', { title: f.n }, f.i ? 'Instru' : pcName(f.n)), f.l ? h('span', { class: 'pcf-last' }, 'dernière') : null),
       cur ? h('div', { class: 'pcf-prog', ...pcSeek }, h('i')) : null,
       h('span', { class: 'pcf-sub' }, cur ? h('span', { class: 'pcf-time' }, '0:00') : sub)),
-    kept ? h('span', { class: 'pcf-kept', title: 'Écoutable même PC éteint' }) : null);
+    kept ? h('span', { class: 'pcf-kept', title: 'Écoutable même PC éteint' }) : null,
+    pcApp() && sheet ? h('button', { type: 'button', class: 'ghost sm', onclick: () => appOpenSound(f) }, 'Ouvrir') : null);
 }
 function pcCard(p) {
   const files = p.files || [];
@@ -14845,9 +14866,9 @@ function pcCard(p) {
   const yt = p.y || pcLocalVideo(p);
   const chip = (txt, cls) => (txt ? h('span', { class: `pcp-chip ${cls || ''}` }, txt) : null);
   const sec = (title, list) => (list.length ? h('div', { class: 'pcp-sec' }, h('h5', {}, title), ...list.map((f) => pcFileRow(p, f))) : null);
-  return h('article', { class: `pcp${p.fav ? ' fav' : ''}${p.pending ? ' pending' : ''}`, style: `--pc:${p.c}` },
+  return h('article', { class: `pcp${p.fav ? ' fav' : ''}${p.pending ? ' pending' : ''}`, style: `--pc:${p.c}`, 'data-p': p.p },
     h('div', { class: 'pcp-top' },
-      h('span', { class: 'pc-tile' }, p.ic),
+      h('span', { class: 'pc-tile', ...(pcApp() ? { title: 'Icône et couleur', onclick: () => pcStyle(p) } : {}) }, p.ic),
       h('div', { class: 'pcp-tt' }, h('b', { title: p.t }, pcName(p.t)),
         h('span', {}, p.renaming ? 'Renommage en attente du PC…' : [p.fl ? 'Projet FL' : 'Prod', p.d ? fmtAgo(p.d * 1000) : '', vers.length ? `${vers.length} version${vers.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')),
         pcTarget(p) && !pcApp() ? h('em', { class: `pcp-off${pcHas(pcTarget(p)) ? ' ok' : ''}` }, pcHas(pcTarget(p)) ? '✓ Écoutable hors ligne' : '↓ Arrive sur ce téléphone') : null),
@@ -14868,8 +14889,7 @@ function pcCard(p) {
         onclick: () => { const k = `${p.p}#fl`; if (pcLib.open.has(k)) pcLib.open.delete(k); else pcLib.open.add(k); renderPcView(); } },
       `${pcLib.open.has(`${p.p}#fl`) ? '▾' : '▸'} Créés par FL · ${flMade.length}`),
       ...(pcLib.open.has(`${p.p}#fl`) ? flMade.map((f) => pcFileRow(p, f)) : [])) : null,
-    h('div', { class: 'pcp-acts' },
-      pcApp() ? h('button', { type: 'button', class: 'primary', onclick: () => appOpenFl(p) }, 'Ouvrir dans FL') : null,
+    pcApp() ? appActs(p) : h('div', { class: 'pcp-acts' },
       h('button', { type: 'button', class: 'ghost', disabled: p.renaming, onclick: () => pcRename(p) }, 'Renommer'),
       h('button', { type: 'button', class: 'ghost', onclick: () => pcStyle(p) }, 'Icône et couleur')));
 }
@@ -14906,6 +14926,7 @@ function pcUpdateBtn() {
   return b;
 }
 function renderPcView() {
+  appSt.sheet?.();
   syncPcNav();
   const view = $('#view-pc');
   if (!WEB || !view?.classList.contains('active')) return;
@@ -14925,11 +14946,12 @@ function renderPcView() {
       h('button', { type: 'button', class: 'ghost', onclick: () => openPcSetup() }, 'Installer / autre façon')) : null,
     old && !app ? h('div', { class: 'pc-old' }, h('div', {}, h('b', {}, `Ton PC a la version ${pc.info.version}`),
       h('span', {}, 'Mets-le à jour : tes projets et la dernière version de chacun arrivent alors tout seuls sur ce téléphone, écoutables même PC éteint.')), pcUpdateBtn()) : null,
-    pc.cur ? h('button', { type: 'button', class: 'pcq-cur', 'aria-label': `Fiche de « ${displayTitle(pc.cur.t)} »`, onclick: () => openPcQueueItem(pc.cur.v) }, h('span', { class: 'pcq-k' }, 'En cours'), h('b', {}, displayTitle(pc.cur.t)),
+    app ? appDl() : pc.cur ? h('button', { type: 'button', class: 'pcq-cur', 'aria-label': `Fiche de « ${displayTitle(pc.cur.t)} »`, onclick: () => openPcQueueItem(pc.cur.v) }, h('span', { class: 'pcq-k' }, 'En cours'), h('b', {}, displayTitle(pc.cur.t)),
       h('span', {}, `Téléchargement et conversion en WAV sur ton PC${pc.cur.left ? ` · +${pc.cur.left} derrière` : ''}`), h('span', { class: 'pcq-bar' }, h('i'))) : null,
     waiting.length ? h('div', { class: 'pcq-sec' }, h('h4', {}, `En attente · ${waiting.length}`), h('div', { class: 'pc-list' }, waiting.map((e, n) => row(e, n)))) : null,
+    app ? appWait(waiting) : null,
     (waiting.length || pc.cur) && pcBridge() ? h('button', { type: 'button', class: 'ghost sm', onclick: openPcDiag }, 'Que fait le PC ?') : null,
-    !pc.cur && !waiting.length && (pc.info || app) ? h('p', { class: 'hint pcq-empty' }, 'Rien en cours ni en attente. Touche ', icon('down'), ' sur une prod pour l’envoyer sur ton PC.') : null,
+    !pc.cur && !waiting.length && (app ? !appSt.d?.dl : pc.info) ? h('p', { class: 'hint pcq-empty' }, 'Rien en cours ni en attente. Touche ', icon('down'), ' sur une prod pour l’envoyer sur ton PC.') : null,
     recent.length && !appHist() ? h('div', { class: 'pcq-sec' }, h('h4', {}, 'Dernières arrivées'), h('div', { class: 'pc-list' }, recent.map((e) => row(e)))) : null,
     appHist(),
   ].filter(Boolean));
@@ -14941,7 +14963,7 @@ function renderPcView() {
   const have = tg.filter(pcHas).length;
   const si = pcLib.syncInfo && Date.now() - pcLib.syncInfo.at < 6 * 3600e3 ? pcLib.syncInfo : null;
   const waitTxt = si?.left && si.wait > 120 ? ` · ${si.left} en route, reprise dans ~${si.wait >= 3600 ? `${Math.floor(si.wait / 3600)} h ${String(Math.round((si.wait % 3600) / 60)).padStart(2, '0')}` : `${Math.round(si.wait / 60)} min`} (limite du relais gratuit)` : '';
-  $('#pcLibMeta').textContent = pcLib.data ? `${list.length} projet${list.length > 1 ? 's' : ''}${list.length !== all.length ? ` sur ${all.length}` : ''}${pcApp() ? '' : ` · liste du PC ${fmtAgo(pcLib.data.at * 1000)}`}` : '';
+  $('#pcLibMeta').textContent = pcLib.data ? `${app ? 'Clic droit : tout ce que tu peux faire · double-clic : ouvrir dans FL · glisse une carte pour la ranger — ' : ''}${list.length} projet${list.length > 1 ? 's' : ''}${list.length !== all.length ? ` sur ${all.length}` : ''}${pcApp() ? '' : ` · liste du PC ${fmtAgo(pcLib.data.at * 1000)}`}` : '';
   const sync = $('#pcSync');
   if (sync) {
     sync.hidden = !pcLib.data || !tg.length || !!pcApp();
@@ -14958,7 +14980,8 @@ function renderPcView() {
     grid.replaceChildren(h('p', { class: 'muted' }, !pc.info ? 'Connecte ton PC pour voir tes projets ici.' : old ? 'La liste de tes projets arrivera après la mise à jour du PC.' : pcOn() ? 'Le PC envoie la liste de tes projets…' : 'La liste de tes projets arrivera dès que le PC sera allumé.'));
     return;
   }
-  grid.replaceChildren(...(list.length ? list.slice(0, 120).map(pcCard) : [h('p', { class: 'muted' }, all.length ? 'Aucun projet ne correspond.' : 'Aucun projet dans le dossier des projets du PC.')]));
+  if (appDrag.on) { appDrag.late = true; return; }  // une carte est tenue à la souris : la liste attend
+  grid.replaceChildren(...(list.length ? list.slice(0, app ? 400 : 120).map(pcCard) : [h('p', { class: 'muted' }, all.length ? 'Aucun projet ne correspond.' : 'Aucun projet dans le dossier des projets du PC.')]));
 }
 
 // --- Appairage par QR code : Melofinds PC affiche un QR (« Ajouter un appareil ») qui contient
@@ -23427,7 +23450,7 @@ const M3_U = 100, M3_WALL = -1.36;
 // [sélecteur, genre, épaisseur, sortie du support, { m métal, r rugosité, e lumière, rim bord, d creux, keep }]
 const M3_SOLID = [
   ['.top', 'box', 0.34, 0, { r: 0.6 }], ['.mini', 'box', 0.4, 0, { r: 0.4 }], ['#m3Door', 'box', 0.44, 0, { r: 0.3 }], ['.to-top', 'box', 0.3, 0, { r: 0.35 }],
-  ['.nav', 'box', 0.34, 0, { r: 0.42, only: 'mobile' }], ['.drawer', 'box', 0.5, 0, { r: 0.5 }], ['.drawer-head', 'box', 0.1, 0.16, { r: 0.42 }],
+  ['.nav', 'box', 0.34, 0, { r: 0.42, only: 'mobile' }], ['.drawer', 'box', 0.5, 0, { r: 0.5 }], ['.ctx', 'box', 0.4, 0, { r: 0.42 }], ['.ctx-item', 'box', 0.14, 0.07, { r: 0.34, key: 1 }], ['.drawer-head', 'box', 0.1, 0.16, { r: 0.42 }],
   ['.searchbar', 'tray', 0.6, 0, { r: 0.34, rim: 0.08, d: 0.3, m: 0.15 }],
   ['.card', 'box', 0.58, 0, { r: 0.4 }], ['.skel', 'box', 0.4, 0, { r: 0.45 }],
   ['.nav-item.active', 'tray', 0.1, 0.05, { r: 0.4, rim: 0.015, d: 0.07 }],
@@ -23471,7 +23494,7 @@ class M3Pages {
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = lr(normal);').replace('#include <begin_vertex>', 'vec3 gc = vec3(aG.xy, -.08); vec3 transformed = lr(position - gc) + gc;'); }; return m; };
     this.hM = [letter({ color: 0xf7ecd6, roughness: 0.38 }), letter({ color: 0xd9a95a, metalness: 1, roughness: 0.3 })];
     // calque : l'en-tête, le menu du téléphone, le lecteur et la fiche passent devant les textes de la page
-    this.over = ['m3OverA', 'm3OverB'].map((id) => { const c = h('canvas', { class: 'm3-over', id, 'aria-hidden': 'true' }); document.body.append(c); return c.getContext('2d'); });
+    this.over = ['m3OverA', 'm3OverB', 'm3OverC'].map((id) => { const c = h('canvas', { class: 'm3-over', id, 'aria-hidden': 'true' }); document.body.append(c); return c.getContext('2d'); });
     this.emb = new Map();
     this.watch();
   }
@@ -23555,12 +23578,12 @@ class M3Pages {
       let u = old.get(el); const g = u ? null : heir(el, d, r);
       if (g) { u = { el, l: g.l, tx: g.tx, ty: g.ty, fx: g.fx, fy: g.fy, fz: g.fz, rnd: g.rnd, born: g.born, wait: g.wait, r: g.r }; if (this.hot === g.el) this.hot = el; }
       if (!u) { u = { el, l: 0, tx: 0, ty: 0, fx: 0, fy: 0, fz: 0, rnd: (Math.sin(this.seq = (this.seq || 0) + 1.7) * 43758.5453) % 1, born: this.settled && scope === 'view' && d ? 1 : 0, wait: 0 }; u.rnd = Math.abs(u.rnd); if (u.born) u.wait = Math.min(0.5, (this.newN = (this.newN || 0) + 1) * 0.045); }
-      else if (u.r && scope === 'view' && !fixed && el.matches('.card, .row-item, .pcp, .pc-card') && !u.born) { const dx = u.r.x - r.x, dy = u.r.y - r.y; if (Math.abs(dx) + Math.abs(dy) > 6 && Math.abs(dy) < 1600 && u.r.w === r.w) { u.fx += dx / M3_U; u.fy -= dy / M3_U; u.fz += 0.8; } }
+      else if (u.r && scope === 'view' && !fixed && el.matches('.card, .row-item, .pcp, .pc-card') && !u.born) { const dx = u.r.x - r.x, dy = u.r.y - r.y; if (this.grab?.el !== el && Math.abs(dx) + Math.abs(dy) > 6 && Math.abs(dy) < 1600 && u.r.w === r.w) { u.fx += dx / M3_U; u.fy -= dy / M3_U; u.fz += 0.8; } }
       u.d = d; u.r = r; u.scope = scope; u.fixed = fixed; u.kids = []; if (d) this.look(u); seen.set(el, u); return u;
     };
     const root = (el, scope, fixed) => { const u = add(el, this.def(el), scope, fixed); if (u) { this.kids(u, seen, add); out.push(u); } return u; };
     this.newN = 0;
-    const sheet = () => { if ($('#drawer').classList.contains('open') || this.dk > 0.01) root($('#drawer'), 'drawer', true); };
+    const sheet = () => { if ($('#drawer').classList.contains('open') || this.dk > 0.01) root($('#drawer'), 'drawer', true); const x = $('#ctx'); if (x && !x.hidden) root(x, 'pop', true); };
     if (menu) { root($('#m3Gear'), 'menu', true); for (const b of $('#m3Dock').children) root(b, 'menu', true); sheet(); }
     else {
       const mob = document.body.classList.contains('mobile');
@@ -23588,7 +23611,7 @@ class M3Pages {
     for (const el of u.el.querySelectorAll(`${M3_ALL}, img.thumb`)) {
       if (!el.getClientRects().length || (u.scope === 'top' && el.closest('.nav') && document.body.classList.contains('mobile') && !el.matches('.x')) || el.matches('.nav')) continue;
       const img = el.tagName === 'IMG', d = img ? null : this.def(el); if (!img && !d) continue;
-      const k = add(el, d, 'kid', u.fixed); if (!k) continue; k.dr = u.scope === 'drawer'; if (k.born) k.born = 0; k.img = img; k.hidden = !img && getComputedStyle(el).opacity < 0.3;
+      const k = add(el, d, 'kid', u.fixed); if (!k) continue; k.dr = u.scope === 'pop' ? 2 : u.scope === 'drawer'; if (k.born) k.born = 0; k.img = img; k.hidden = !img && getComputedStyle(el).opacity < 0.3;
       let p = el.parentElement, lv = 0; while (p && p !== u.el) { const w = seen.get(p); if (w && w.d) { k.up = w; lv = 1; break; } p = p.parentElement; } if (!lv) k.up = u;
       k.fz0 = undefined; if (!k.hidden) u.kids.push(k);
     }
@@ -23703,7 +23726,7 @@ class M3Pages {
   }
   unit(u, dt, { W, H, sy, P, Pz, ease, menu, sw }) {
     const T = this.T, r = u.r, y0 = r.y - (u.fixed ? 0 : sy), cx = (r.x + r.w / 2 - W / 2) / M3_U, cy = (H / 2 - y0 - r.h / 2) / M3_U, dr = u.scope === 'drawer';
-    const near = y0 < H + 260 && y0 + r.h > -260; if (!near && !u.moved) { if (u.head) u.head.o.visible = false; return; }
+    const near = (y0 < H + 260 && y0 + r.h > -260) || this.grab?.el === u.el; if (!near && !u.moved) { if (u.head) u.head.o.visible = false; return; }
     // où il est : passage en cours, arrivée, survol, appui
     let p = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, s: 1, o: 1 }, turn = 0; const ord = Math.min(1, Math.hypot(cx, cy) / (Math.hypot(W, H) / 2 / M3_U));
     if (u.scope === 'view' && this.q > 0) { const k = wave(Math.min(1, this.q / 0.75), 0.1 + ord * 0.6 + u.rnd * 0.3, 0.5); p = risePose(k, u.rnd); turn = k * 2; if (p.z < M3_WALL) p.hide = true; }
@@ -23711,6 +23734,10 @@ class M3Pages {
     else if (this.q > 0 && !dr && !menu) { const e = Math.min(1, this.q / 0.5), k = e * e * (3 - 2 * e), up = u.scope === 'top' ? 1 : u.scope === 'nav' ? -1 : 0; p.y = up * 2.6 * k; p.rx = -up * 1.3 * k; if (!up) { p.x = 2.4 * k; p.ry = 1.2 * k; } p.z = 1.2 * k; p.o = Math.max(0, 1 - 2.2 * k); if (k >= 1) p.hide = true; }
     if (u.wait > 0) { u.wait -= dt; this.busy++; p.o = 0; p.hide = true; } else if (u.born > 0) { u.born = Math.max(0, u.born - dt / 0.62); const e = u.born ** 3; p.z += 5.5 * e; p.y += 1.6 * e; p.rx += -1.5 * e; p.ry += (u.rnd - 0.5) * 1.4 * e; p.o *= Math.min(1, 1.5 - 1.5 * u.born); this.busy++; }
     if (u.fx || u.fy || u.fz) { const k = 1 - ease(9); u.fx *= k; u.fy *= k; u.fz *= k; if (Math.abs(u.fx) + Math.abs(u.fy) + Math.abs(u.fz) < 0.004) u.fx = u.fy = u.fz = 0; p.x += u.fx; p.y += u.fy; p.z += u.fz; this.busy++; }
+    if (u.scope === 'pop') { u.in = Math.min(1, (u.in || 0) + dt / 0.26); if (u.in < 1) this.busy++; const e = (1 - u.in) ** 3, z = 1.1, k = (Pz - z) / Pz; p.z = z + 0.5 * e; p.s = k; p.x = cx * k - cx; p.y = cy * k - cy; p.rx -= 1.1 * e; p.o *= Math.min(1, u.in * 2); }
+    // la carte tenue à la souris : elle sort du mur et suit la main, les autres lui font de la place
+    const g = this.grab?.el === u.el ? this.grab : null;
+    if (g) { g.z = (g.z || 0) + (0.95 - (g.z || 0)) * ease(14); const k = (Pz - g.z) / Pz; u.fx = ((g.x - g.dx + r.w / 2 - W / 2) / M3_U) * k - cx; u.fy = ((H / 2 - (g.y - g.dy + r.h / 2)) / M3_U) * k - cy; u.fz = g.z; p.x = u.fx; p.y = u.fy; p.z = u.fz; p.ry += Math.max(-0.3, Math.min(0.3, (g.vx = (g.vx || 0) * 0.86) * 0.012)); this.busy++; }
     const inH = this.hot && u.d && u.el.contains(this.hot), dn = this.down && u.el === this.down, key = u.d?.[4].key, soft = u.el.matches('.card, .pcp, .pc-card, .row-item, .m3-src > button');
     const lt = dn ? (key ? -0.13 : -0.2) : inH && (key || soft) && this.mx != null ? (key ? 0.08 : 0.34) : 0, tx = soft && inH && this.mx != null ? ((this.myy - y0) / r.h - 0.5) * 0.16 : 0, ty = soft && inH && this.mx != null ? ((this.mx - r.x) / r.w - 0.5) * 0.24 : 0, k = ease(dn ? 26 : 13);
     u.l += (lt - u.l) * k; u.tx += (tx - u.tx) * k; u.ty += (ty - u.ty) * k; if (Math.abs(lt - u.l) + Math.abs(tx - u.tx) + Math.abs(ty - u.ty) > 0.003) this.busy++; else { u.l = lt; u.tx = tx; u.ty = ty; }
@@ -23732,7 +23759,7 @@ class M3Pages {
       const h = this.hot && c.el.contains(this.hot), t = this.down && c.el.contains(this.down) ? -0.085 : h && c.d?.[4].key ? 0.05 : 0, on = c.d?.[4].key && c.el.matches('.on, .active, [aria-pressed="true"]') ? -0.07 : 0; c.l += (t + on - c.l) * ease(c.l > t + on ? 26 : 13); if (Math.abs(t + on - c.l) > 0.003) this.busy++;
       if (c.img) { this.plate(c, M, { W, H, sy, Pz }); continue; } this.solid(c, c.up, M, { W, H, sy, Pz }, 0);
     }
-    if (u.fixed && !u.old && u.scope !== 'menu') this.fix.push([u, M.clone(), dr]);
+    if (g || (u.fixed && !u.old && u.scope !== 'menu')) this.fix.push([u, M.clone(), u.scope === 'pop' ? 2 : dr ? 1 : 0]);
   }
   // un bloc : sa face avant tombe pile sur le rectangle de la page, à la hauteur voulue
   solid(u, up, M, { W, H, sy, Pz }, grow) {
@@ -23741,7 +23768,7 @@ class M3Pages {
     if (hx < 0.02 || hy < 0.01) return;
     D.makeTranslation(((r.x + r.w / 2 - W / 2) * k) / M3_U, ((H / 2 - y0 - (r.h + grow) / 2) * k) / M3_U, zf - th / 2).premultiply(M);
     const b = Math.min(up ? 0.028 : 0.045, hy * 0.6), e = u.el.classList.contains('playing') ? 0.5 : o.key && u.c.r > 0.55 && u.c.b < 0.2 ? 0.12 : 0;
-    this.put(tray ? this.tray : u.scope === 'top' ? this.slats : this.box, D, hx, hy, th / 2, (u.rad * k) / M3_U, b, o.rim || 0, o.d ? Math.min(o.d, th * 0.8) : 0, u.c, u.c, o.m || 0, u.off ? 0.8 : o.r, (u.rnd || 0) * 0.9, u.fixed && !u.old ? (u.scope === 'drawer' || u.dr ? -2 : -1) : e);
+    this.put(tray ? this.tray : u.scope === 'top' ? this.slats : this.box, D, hx, hy, th / 2, (u.rad * k) / M3_U, b, o.rim || 0, o.d ? Math.min(o.d, th * 0.8) : 0, u.c, u.c, o.m || 0, u.off ? 0.8 : o.r, (u.rnd || 0) * 0.9, u.fixed && !u.old ? (u.scope === 'pop' || u.dr === 2 ? -3 : u.scope === 'drawer' || u.dr ? -2 : -1) : e);
   }
   plate(c, M, { W, H, sy, Pz }) {
     const t = this.cover(c); if (!t.ok) return; const r = c.r, y0 = r.y - (c.fixed ? 0 : sy), z = (c.up.zf || 0) + 0.012, k = (Pz - z) / Pz, m = 6, w = r.w - m * 2, h = r.h - m, a = w / h, D = this.DM, tx = t.t;
@@ -23772,10 +23799,10 @@ class M3Pages {
   after() {
     const cv = this.mac.canvas, w = cv.width, h = cv.height, k = w / this.W, T = this.T, v = this.v ||= new T.Vector3();
     this.over.forEach((c, i) => {
-      const L = this.q > 0 && !m3.menu ? [] : this.fix.filter((f) => f[2] === !!i), el = c.canvas; if (!L.length) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
+      const L = this.q > 0 && !m3.menu ? [] : this.fix.filter((f) => f[2] === i), el = c.canvas; if (!L.length) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
       if (el.width !== w || el.height !== h) { el.width = w; el.height = h; } else c.clearRect(0, 0, w, h); el.style.display = 'block'; c.save(); c.beginPath();
       for (const [u, M] of L) {
-        const r = u.r, t = Math.max(u.d[2], 0.3), P = []; for (const x of [r.x, r.x + r.w]) for (const y of [r.y, r.y + r.h + (i ? 40 : 0)]) for (const z of [0, -t]) { v.set((x - this.W / 2) / M3_U, (this.H / 2 - y) / M3_U, z).applyMatrix4(M).project(this.cam); P.push([(v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * h]); }
+        const r = u.r, t = Math.max(u.d[2], 0.3), P = []; for (const x of [r.x, r.x + r.w]) for (const y of [r.y - (u.fixed ? 0 : this.lastY), r.y - (u.fixed ? 0 : this.lastY) + r.h + (i === 1 ? 40 : 0)]) for (const z of [0, -t]) { v.set((x - this.W / 2) / M3_U, (this.H / 2 - y) / M3_U, z).applyMatrix4(M).project(this.cam); P.push([(v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * h]); }
         const q = hull(P); q.forEach((a, j) => (j ? c.lineTo(a[0], a[1]) : c.moveTo(a[0], a[1]))); c.closePath();
       }
       c.clip(); c.drawImage(cv, 0, 0); c.restore(); void k;
@@ -23790,7 +23817,7 @@ function hull(P) { P = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]); con
 
 const APP_VIEWS = ['flmake', 'devices', 'settings'];
 const pcApp = () => { const b = pcBridge(); return b?.app ? b : null; };
-const appSt = { d: null, sig: '', busy: false, tm: 0 };
+const appSt = { d: null, sig: '', busy: false, tm: 0, sheet: null };
 
 function appInit() {
   if (!pcApp()) return;
@@ -23798,14 +23825,16 @@ function appInit() {
   document.body.classList.add('pc-app');
   m3.mac?.sync?.().catch(() => { /* la machine garde ses postes */ });
   if (appSt.tm) return;
-  appSt.tm = setInterval(() => { if (document.visibilityState === 'visible' && appOpen()) appLoad(); }, 3000);
-  appLoad(); askPcLib(true);
+  let n = 0;  // pendant un téléchargement : chaque seconde
+  appSt.tm = setInterval(() => { if (document.visibilityState === 'visible' && appOpen() && (++n % 3 === 0 || (appSt.d?.dl && appOpen() === 'pc'))) appLoad(); }, 1000);
+  appLoad(); askPcLib(true); appDesk();
 }
 const appOpen = () => APP_VIEWS.find((v) => $(`#view-${v}`).classList.contains('active')) || ($('#view-pc').classList.contains('active') ? 'pc' : '');
 function appTake(d) {
   if (!d || typeof d !== 'object') return;
-  appSt.d = d; const sig = JSON.stringify([d, appOpen()]);
+  appSt.d = d; appDlPaint(); const sig = JSON.stringify([{ ...d, dl: d.dl && { ...d.dl, pct: 0, stage: 0 } }, appOpen()]);
   if (sig === appSt.sig) return; appSt.sig = sig;
+  if (d.hist?.[0]?.ok && d.hist[0].at !== appSt.last) { if (appSt.last) askPcLib(true); appSt.last = d.hist[0].at; }  // une prod vient d'arriver
   const v = appOpen(); if (v === 'pc') renderPcView(); else if (v) renderApp(v);
 }
 async function appLoad() {
@@ -23840,7 +23869,7 @@ function renderApp(v) {
     appCard('Tester', 'Choisis une prod : son projet FL est créé, puis ouvert.', [appBtn('Tester avec une prod…', () => appDo('fl.test'))]));
   if (v === 'devices') box.replaceChildren(
     h('div', { class: 'app-add' }, appBtn('Ajouter un appareil', () => appDo('dev.add'), 'primary')),
-    ...((d.devices || []).length ? d.devices.map((x) => appCard(x.name || 'Appareil', [x.ua, x.seen ? `vu ${fmtAgo(x.seen * 1000)}` : 'jamais vu'].filter(Boolean).join(' · '), [appBtn('Renommer', () => appRename(x)), appBtn('Retirer', () => appRemove(x))]))
+    ...((d.devices || []).length ? d.devices.map((x) => appCard(x.name || 'Appareil', [x.ua, x.seen ? `vu ${fmtAgo(x.seen * 1000)}` : 'jamais vu', x.added ? `ajouté le ${new Date(x.added * 1000).toLocaleDateString('fr-FR')}` : ''].filter(Boolean).join(' · '), [appBtn('Renommer', () => appRename(x)), appBtn('Retirer', () => appRemove(x))]))
       : [h('p', { class: 'muted' }, 'Aucun appareil. Ajoute ton téléphone avec le QR code.')]));
   if (v === 'settings') box.replaceChildren(
     appOnline(d), folder,
@@ -23851,7 +23880,7 @@ function renderApp(v) {
     appCard('Tunebat bloque ?', 'Fais la vérification « je ne suis pas un robot » une fois.', [appBtn('Vérifier Tunebat', () => appDo('tunebat'))]),
     appCard('Compte YouTube', 'Seulement si YouTube bloque les téléchargements.', [appBtn(d.youtube ? 'Déconnecter' : 'Connecter YouTube', () => appDo('youtube'))], { state: d.youtube ? 'Compte relié' : '', ok: true }),
     appCard('Mises à jour', `Version ${d.version}. Vérifiée toute seule chaque jour.`, [appBtn('Vérifier maintenant', () => appDo('update'))]),
-    appCard('Programme', '', [appBtn('Ouvrir le dossier', () => appDo('base.open')), appBtn('Journal', () => appDo('log'))], { path: d.base }));
+    appCard('Programme', '', [appBtn('Ouvrir le dossier', () => appDo('base.open')), appBtn('Journal', () => appDo('log')), appBtn('Désinstaller…', appUninstall)], { path: d.base }));
 }
 function appRename(x) {
   const inp = h('input', { type: 'text', class: 'pc-input', value: x.name || '', maxlength: 40, 'aria-label': 'Nom de l’appareil' });
@@ -23864,11 +23893,179 @@ function appRemove(x) {
   openDrawer('Retirer l’appareil', [h('p', { style: 'margin:0' }, `Retirer « ${x.name || 'Appareil'} » ? Il ne pourra plus envoyer de prods à ce PC.`),
     h('div', { class: 'actions' }, appBtn('Retirer', () => { closeDrawer(); appDo('dev.remove', { id: x.id }); }, 'primary'), appBtn('Annuler', closeDrawer))]);
 }
-// les prods arrivées sur le PC (de tous les appareils), dans « File d'attente »
+function appUninstall() {
+  openDrawer('Désinstaller Melofinds PC', [h('p', { style: 'margin:0' }, 'Enlever Melofinds de ce PC ? Tes projets et tes sons restent dans leur dossier.'),
+    h('div', { class: 'actions' }, appBtn('Désinstaller', () => { closeDrawer(); appDo('uninstall'); }, 'primary'), appBtn('Annuler', closeDrawer))]);
+}
+
+// ---------- File d'attente : ce qui arrive, ce qui attend, ce qui est arrivé (de tous les appareils)
+function appDl() {
+  const x = appSt.d?.dl; if (!x) return null;
+  if (x.inbox) return appCard('Prod reçue : elle part dans un instant', 'Le programme en ligne finit ce qu’il fait (une fenêtre YouTube ou Tunebat attend peut-être ta validation), puis la télécharge.');
+  return h('div', { class: 'pcq-cur', id: 'appDl' }, h('span', { class: 'pcq-k' }, x.queue ? `Téléchargement · +${x.queue} en attente` : 'Téléchargement'), h('b', {}, displayTitle(x.t)),
+    h('span', { class: 'app-stage' }, x.stage, x.pct == null ? '' : ` ${x.pct} %`), h('span', { class: `pcq-bar${x.pct == null ? '' : ' fix'}` }, h('i', x.pct == null ? {} : { style: `width:${x.pct}%` })));
+}
+function appDlPaint() {  // le pourcentage avance sans redessiner la page
+  const el = $('#appDl'), x = appSt.d?.dl; if (!el || !x || x.inbox) return;
+  $('.app-stage', el).textContent = `${x.stage}${x.pct == null ? '' : ` ${x.pct} %`}`; $('.pcq-bar', el).classList.toggle('fix', x.pct != null); $('.pcq-bar i', el).style.width = x.pct == null ? '' : `${x.pct}%`;
+}
+function appWait(mine) {
+  const has = new Set(mine.map(([, q]) => q.t)), l = (appSt.d?.dl?.wait || []).filter((t) => !has.has(t)); if (!l.length) return null;
+  return h('div', { class: 'pcq-sec' }, h('h4', {}, `${mine.length ? 'Envoyées par tes autres appareils' : 'En attente'} · ${l.length}`), h('div', { class: 'pc-list' }, l.map((t, n) => h('div', { class: 'pc-row' }, h('span', { class: 'pcq-n' }, String(n + 1)), h('span', { class: 'pc-row-main' }, h('b', {}, displayTitle(t)))))));
+}
 function appHist() {
   const d = appSt.d; if (!pcApp() || !d?.hist?.length) return null;
+  const row = (x) => [h('span', { class: 'pc-ico' }, icon(x.ok ? 'check' : 'x')), h('span', { class: 'pc-row-main' }, h('b', {}, x.ok ? pcName(x.t) : x.t), h('span', {}, [x.err, x.fl ? 'projet FL ✓' : '', x.at ? fmtAgo(x.at * 1000) : ''].filter(Boolean).join(' · ')))];
   return h('div', { class: 'pcq-sec' }, h('h4', {}, 'Arrivées sur ce PC'), h('div', { class: 'pc-list' }, d.hist.map((x) => h('div', { class: `pc-row ${x.ok ? 'done' : 'error'}` },
-    h('span', { class: 'pc-ico' }, icon(x.ok ? 'check' : 'x')), h('span', { class: 'pc-row-main' }, h('b', {}, x.ok ? pcName(x.t) : x.t), h('span', {}, [x.err, x.fl ? 'projet FL ✓' : '', x.at ? fmtAgo(x.at * 1000) : ''].filter(Boolean).join(' · ')))))));
+    x.ok ? row(x) : h('button', { type: 'button', class: 'pc-row-open', onclick: () => appErr(x) }, row(x)), x.ok ? null : appBtn('Que faire ?', () => appErr(x), 'ghost sm')))));
+}
+function appErr(x) {
+  openDrawer('Erreur de téléchargement', [h('b', {}, x.t), h('p', { style: 'margin:0' }, x.help), h('p', { class: 'app-err' }, x.err),
+    h('div', { class: 'actions' }, appBtn('Ouvrir le journal', () => appDo('log')), appBtn('Fermer', closeDrawer, 'primary'))]);
+}
+
+// ---------- Mes projets : tout ce que fait la page 2D du logiciel
+const appMsg = (e) => { const t = String(e?.message || e); return /commande inconnue/.test(t) ? 'Mets Melofinds PC à jour pour ça (Réglages → Vérifier maintenant).' : t; };
+const appProj = (id) => pcProjects().find((x) => x.p === id);
+const appLibCmd = (args) => pcApp().call('lib.cmd', args);
+const appTry = (pr) => pr.catch((e) => toast(appMsg(e)));
+const appOpenTxt = (p) => (p.fl ? 'Ouvrir dans FL' : appSt.d?.fl?.template ? 'Créer le projet FL' : 'Ouvrir la prod');
+const appDir = (p) => appTry(appLibCmd({ cmd: 'dir', p: p.p }));
+const appOpenSound = (f) => { if (pcPlayer.audio) pcStop(); appTry(appLibCmd({ cmd: 'sound', f: f.f })); };
+const appFav = (p) => pcCommand({ cmd: 'fav', p: p.p, on: !p.fav }, p.fav ? 'Retiré des favoris' : 'Mis en favori');
+function appVideo(p) {
+  const v = p.y || pcLocalVideo(p); if (!v) { toast('Pas de vidéo YouTube : ce projet ne vient pas d’une prod envoyée depuis Melofinds'); return; }
+  window.open(`https://www.youtube.com/watch?v=${v}`, '_blank', 'noopener'); toast('Vidéo ouverte dans ton navigateur');
+}
+const appActs = (p) => h('div', { class: 'pcp-acts app' }, appBtn(appOpenTxt(p), () => appOpenFl(p), 'primary'),
+  appBtn('Renommer', () => pcRename(p)), appBtn('Clé / BPM', () => appKeyBpm(p)), appBtn('Sons', () => appSounds(p)), appBtn('Dossier', () => appDir(p)));
+const appMenu = (p) => [[appOpenTxt(p), () => appOpenFl(p)], ['Renommer…', () => pcRename(p)], ['Clé / BPM (Re-Tunebat)…', () => appKeyBpm(p)], ['Icône et couleur…', () => pcStyle(p)],
+  [p.fav ? 'Retirer des favoris' : 'Favori ★', () => appFav(p)], null, ['Écouter les sons (instru, versions)…', () => appSounds(p)], ['Ouvrir le dossier', () => appDir(p)], ['Voir la vidéo YouTube', () => appVideo(p)]];
+
+// tous les sons d'un projet, dans l'ordre des versions
+function appSounds(p) {
+  const list = h('div', { class: 'app-sounds' }), paint = () => {
+    const x = appProj(p.p) || p, fs = x.files || [], a = fs.filter((f) => !f.g), g = fs.filter((f) => f.g);
+    list.replaceChildren(...(fs.length ? a.map((f) => pcFileRow(x, f, true)) : [h('p', { class: 'muted' }, 'Aucun son dans ce projet.')]), ...(g.length ? [h('h4', {}, 'Créés par FL · enregistrements, rendus, samples'), ...g.map((f) => pcFileRow(x, f, true))] : [])); pcProgress();
+  };
+  const nv = (p.files || []).filter((f) => f.v).length;
+  openDrawer(pcName(p.t), [h('p', { class: 'muted', style: 'margin:0' }, `${p.files.length} son${p.files.length > 1 ? 's' : ''}${nv ? ` · ${nv} version${nv > 1 ? 's' : ''}, de la plus ancienne à la plus récente` : ''}`), list]);
+  list.style.setProperty('--pc', p.c); paint(); appSt.sheet = paint; drawerOnClose = () => { appSt.sheet = null; };
+}
+// ce que le renommage va faire, écrit pendant que tu tapes
+function appPlan(p, inp, err) {
+  const out = h('p', { class: 'app-plan' }); let n = 0, tm = 0;
+  const run = async () => { const k = ++n; try { const r = await appLibCmd({ cmd: 'plan', p: p.p, t: inp.value }); if (k !== n) return; err.textContent = ''; out.replaceChildren(h('b', {}, r.new), h('span', {}, r.folder ? `Renommé : le dossier et ${r.files} fichier${r.files > 1 ? 's' : ''}` : 'Renommé : le projet')); } catch (e) { if (k === n) { out.replaceChildren(); err.textContent = appMsg(e); } } };
+  inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(run, 160); }); run(); return out;
+}
+// clé et BPM : Tunebat réécoute l'instru, ou tu les écris ; puis appliqués partout
+const APP_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], APP_FLATS = { Db: 'C#', Eb: 'D#', Gb: 'F#', Ab: 'G#', Bb: 'A#' };
+async function appKeyBpm(p) {
+  const kb = (what, a = {}) => pcApp().call('lib.kb', { ...a, do: what, p: p.p }), split = (k) => { const [n, m] = String(k || '').split(' '); return [APP_FLATS[n] || n || '', m || '']; };
+  let d; try { d = await kb('get'); } catch (e) { toast(appMsg(e)); return; }
+  const [n0, m0] = split(d.key), st = { n: n0, m: m0 || 'min', found: false, fl: true, busy: false, k: 0 };
+  const info = h('p', { class: 'muted app-info' }, 'Re-Tunebat écoute le fichier de l’instru. S’il bloque sur « je ne suis pas un robot » : « Dans mon navigateur », glisse le fichier, puis écris ici ce qu’il trouve.');
+  const err = h('p', { class: 'hint', style: 'color:var(--paid);margin:0' }), name = h('p', { class: 'app-plan' });
+  const bpm = h('input', { type: 'text', inputmode: 'numeric', class: 'pc-input', value: d.bpm || '', maxlength: 5, 'aria-label': 'BPM' });
+  const val = () => { const b = Math.round(parseFloat(bpm.value.replace(',', '.'))); return { key: st.n ? `${st.n} ${st.m}` : '', bpm: b >= 50 && b <= 220 ? b : 0, found: st.found }; };
+  const paint = async () => {
+    for (const b of $$('button', notes)) b.classList.toggle('on', b.dataset.n === st.n); for (const b of $$('button', modes)) b.classList.toggle('on', b.dataset.m === st.m);
+    const k = ++st.k; try { const r = await kb('name', val()); if (k === st.k) name.replaceChildren(...(r.name ? [h('span', {}, 'Nouveau nom'), h('b', {}, r.name)] : [])); } catch { /* sans aperçu */ }
+  };
+  const pick = (o) => { Object.assign(st, o, { found: false }); paint(); };
+  const notes = h('div', { class: 'app-notes' }, APP_NOTES.map((n) => h('button', { type: 'button', class: 'chip', 'data-n': n, onclick: () => pick({ n }) }, n)));
+  const modes = h('div', { class: 'app-notes' }, [['min', 'Mineur'], ['maj', 'Majeur']].map(([m, t]) => h('button', { type: 'button', class: 'chip', 'data-m': m, onclick: () => pick({ m }) }, t)));
+  const step = (t, f) => appBtn(t, () => { const v = parseFloat(bpm.value) || d.bpm || 140; bpm.value = Math.max(50, Math.min(220, Math.round(f(v)))); pick({}); });
+  bpm.addEventListener('input', () => pick({}));
+  const auto = appBtn('Re-Tunebat', async () => {
+    if (st.busy) return; if (!d.wav) { err.textContent = 'Pas de .wav d’instru dans ce projet.'; return; }
+    st.busy = true; auto.disabled = true; err.textContent = ''; info.textContent = 'Tunebat écoute l’instru… (si une fenêtre demande « je ne suis pas un robot », fais-la puis ferme-la)';
+    try { const r = await kb('auto'), [n, m] = split(r.key); if (n) { st.n = n; st.m = m || st.m; } if (r.bpm) bpm.value = Math.round(r.bpm); st.found = true; info.textContent = `Tunebat a trouvé : ${r.key || '?'}, ${r.bpm || '?'} BPM. Vérifie, puis « Appliquer partout ».`; paint(); }
+    catch (e) { info.textContent = `Tunebat : ${appMsg(e)}. Essaie « Dans mon navigateur ».`; } st.busy = false; auto.disabled = false;
+  }, 'primary');
+  const web = appBtn('Dans mon navigateur', async () => { try { const r = await kb('web'); info.textContent = `Tunebat est ouvert dans ton navigateur et le fichier est montré dans l’Explorateur : glisse « ${r.wav || 'l’instru'} » dessus, puis écris ici la clé et le BPM.`; } catch (e) { err.textContent = appMsg(e); } });
+  const go = appBtn('Appliquer partout', async () => {
+    const v = val(); if (!v.key && !v.bpm) { err.textContent = 'Choisis une clé ou écris un BPM entre 50 et 220.'; return; }
+    if (pcPlayer.audio) pcStop(); go.disabled = true; err.textContent = '';
+    try { const r = await kb('set', { ...v, fl: st.fl }); closeDrawer(); toast(r.msg); await appLib().catch(() => {}); } catch (e) { err.textContent = appMsg(e); go.disabled = false; }
+  }, 'primary');
+  openDrawer('Clé et BPM', [h('div', {}, h('b', {}, pcName(p.t)), h('p', { class: 'muted', style: 'margin:4px 0 0' }, `En ce moment : ${d.key || 'clé inconnue'}, ${d.bpm ? `${d.bpm} BPM` : 'BPM inconnu'}${d.found ? ' (trouvés par une analyse)' : ''}`)),
+    h('div', { class: 'actions' }, auto, web), info, h('div', { class: 'd-sec' }, h('h4', {}, 'Clé'), notes, modes),
+    h('div', { class: 'd-sec' }, h('h4', {}, 'BPM'), h('div', { class: 'app-bpm' }, bpm, step('−', (v) => v - 1), step('+', (v) => v + 1), step('÷2', (v) => v / 2), step('×2', (v) => v * 2))),
+    setRow('Ouvrir dans FL et régler Graillon', 'Le tempo du projet FL change aussi. Ferme d’abord ce projet dans FL s’il est ouvert.', true, (x) => { st.fl = x; }),
+    name, err, h('div', { class: 'actions' }, go, appBtn('Annuler', closeDrawer))]);
+  paint();
+}
+
+// ---------- le clic droit : une plaque en 3D, avec les mêmes choix que le logiciel
+function ctxClose() { const m = $('#ctx'); if (m && !m.hidden) { m.hidden = true; m.replaceChildren(); m3.pg && m3Paint(); } }
+function ctxOpen(x, y, items, title) {
+  let m = $('#ctx'); if (!m) { m = h('div', { class: 'ctx', id: 'ctx', role: 'menu', hidden: true }); document.body.append(m); }
+  m.remove(); m = h('div', { class: 'ctx', id: 'ctx', role: 'menu' }, title ? h('b', { class: 'ctx-t' }, title) : null,
+    items.map((i) => (i ? h('button', { type: 'button', class: 'ctx-item', role: 'menuitem', disabled: !!i[2], onclick: () => { ctxClose(); i[1](); }, onpointerenter: (e) => ctxHot(e.currentTarget) }, i[0]) : h('hr'))));
+  document.body.append(m); const r = m.getBoundingClientRect(), W = document.documentElement.clientWidth;
+  m.style.left = `${Math.max(10, Math.min(x, W - r.width - 10))}px`; m.style.top = `${Math.max(10, Math.min(y, innerHeight - r.height - 10))}px`; m3.pg && m3Paint(); m3Wake?.(700);
+}
+const ctxHot = (b) => { for (const x of $$('#ctx .ctx-item')) x.classList.toggle('hot', x === b); };
+function ctxKey(e) {
+  const m = $('#ctx'); if (!m || m.hidden) return false; const l = $$('.ctx-item:not([disabled])', m), i = l.findIndex((x) => x.classList.contains('hot'));
+  if (e.key === 'Escape') ctxClose(); else if (e.key === 'ArrowDown') ctxHot(l[(i + 1) % l.length]); else if (e.key === 'ArrowUp') ctxHot(l[(i - 1 + l.length) % l.length]); else if (e.key === 'Enter' && i >= 0) l[i].click(); else return false;
+  e.preventDefault(); e.stopPropagation(); return true;
+}
+
+// ---------- glisser une carte : elle suit la souris, les autres se poussent, on lâche, c'est rangé
+const appDrag = { on: false, el: null, late: false };
+function dragDown(e) {
+  if (e.button || e.pointerType === 'touch') return; const el = e.target.closest('#pcLibGrid .pcp'); if (!el || e.target.closest('button, a, input, .pcf, .pc-tile')) return;
+  const r = el.getBoundingClientRect(); Object.assign(appDrag, { el, x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, on: false, moved: false });
+}
+function dragMove(e) {
+  const D = appDrag; if (!D.el) return; if (!e.buttons) { dragUp(); return; }
+  if (!D.on) { if (Math.abs(e.clientX - D.x) + Math.abs(e.clientY - D.y) < 10) return; D.on = true; D.el.classList.add('drag'); document.documentElement.classList.add('dragging'); if (m3.on && m3.pg) m3.pg.grab = { el: D.el, dx: D.dx, dy: D.dy }; D.tm = setInterval(dragScroll, 16); }
+  const g = m3.pg?.grab; if (g) { g.vx = (g.vx || 0) + (e.clientX - (g.x ?? e.clientX)); g.x = e.clientX; g.y = e.clientY; } D.x = e.clientX; D.y = e.clientY; m3Wake?.(500); dragPlace();
+}
+function dragPlace() {  // les places de la page, sans les mouvements en cours
+  const D = appDrag, grid = $('#pcLibGrid'), b = grid.getBoundingClientRect(), x = D.x - b.left + grid.offsetLeft, y = D.y - b.top + grid.offsetTop;
+  const t = [...grid.children].find((c) => c !== D.el && x >= c.offsetLeft && x < c.offsetLeft + c.offsetWidth && y >= c.offsetTop && y < c.offsetTop + c.offsetHeight); if (!t) return;
+  const one = t.offsetWidth > grid.offsetWidth * 0.7, after = one ? y > t.offsetTop + t.offsetHeight / 2 : x > t.offsetLeft + t.offsetWidth / 2, ref = after ? t.nextElementSibling : t;
+  if (ref === D.el || (ref ? ref.previousElementSibling : grid.lastElementChild) === D.el) return; grid.insertBefore(D.el, ref); D.moved = true;
+}
+function dragScroll() { const D = appDrag, v = D.y < 110 ? -(110 - D.y) / 6 : D.y > innerHeight - 90 ? (D.y - innerHeight + 90) / 6 : 0; if (v) { scrollBy({ top: Math.max(-16, Math.min(16, v)), behavior: 'instant' }); m3Wake?.(300); dragPlace(); } }
+async function dragUp() {
+  const D = appDrag, el = D.el; D.el = null; if (!el || !D.on) return; clearInterval(D.tm); if (m3.pg) m3.pg.grab = null; el.classList.remove('drag'); document.documentElement.classList.remove('dragging'); m3Wake?.(900);
+  const no = (e) => { e.stopPropagation(); e.preventDefault(); }; addEventListener('click', no, true); await new Promise((r) => { setTimeout(r, 0); }); removeEventListener('click', no, true);  // lâcher n'est pas cliquer
+  if (D.moved) {
+    const ids = $$('#pcLibGrid .pcp').map((x) => x.dataset.p), by = new Map(pcLib.data.projects.map((p) => [p.p, p])), set = new Set(ids); let i = 0;
+    pcLib.data.projects = pcLib.data.projects.map((p) => (set.has(p.p) ? by.get(ids[i++]) : p));
+    try { await appLibCmd({ cmd: 'order', ids }); toast('Projet rangé · ton ordre est gardé'); } catch (e) { toast(appMsg(e)); D.late = true; }
+  }
+  D.on = false; if (D.late) { D.late = false; await appLib().catch(() => {}); renderPcView(); }
+}
+
+// ---------- plus rien d'un navigateur : ni son menu, ni ses raccourcis
+const appEdit = (t) => t?.closest?.('input:not([type="checkbox"]):not([type="range"]), textarea, [contenteditable="true"]');
+function appRight(e) {
+  if (!pcApp()) return; e.preventDefault(); ctxClose(); if (m3.menu) return;
+  const t = e.target, f = t.closest('.pcf'), c = t.closest('.pcp'), ed = appEdit(t), at = (l, n) => ctxOpen(e.clientX, e.clientY, l, n), hit = f && pcFindFile(f.dataset.f), x = hit?.p || (c && appProj(c.dataset.p));
+  if (hit) at([[pcPlayer.fid === hit.f.f && pcPlayer.audio && !pcPlayer.audio.paused ? 'Pause' : 'Écouter', () => playPcFile(hit.f)], ['Ouvrir le son dans son logiciel', () => appOpenSound(hit.f)], null, ...appMenu(x).filter(Boolean)], hit.f.i ? 'Instru' : pcName(hit.f.n));
+  else if (x) at(appMenu(x), pcName(x.t));
+  else if (ed) {
+    const has = ed.selectionStart !== ed.selectionEnd, go = (cmd) => () => { ed.focus(); document.execCommand(cmd); };
+    at([['Couper', go('cut'), !has], ['Copier', go('copy'), !has], ['Coller', () => { ed.focus(); appTry(pcApp().call('paste')); }], ['Tout sélectionner', () => { ed.focus(); ed.select?.(); }, !ed.value]]);
+  } else if (String(getSelection())) at([['Copier', () => document.execCommand('copy')]]);
+}
+function appKeys(e) {
+  if (!pcApp() || ctxKey(e)) return; const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && k === 'f') { e.preventDefault(); const q = $('.view.active input[type="search"], .view.active input[type="text"]'); if (q && !m3.menu) { q.focus(); q.select(); } return; }
+  if (['f1', 'f3', 'f5', 'f6', 'f7', 'f11', 'f12', 'browserback', 'browserforward', 'browserrefresh'].includes(k) || (e.altKey && ['arrowleft', 'arrowright'].includes(k)) || (ctrl && !e.altKey && ('rpsugjhdntwo+-=0'.includes(k) || (e.shiftKey && 'ijcbk'.includes(k))))) e.preventDefault();
+}
+function appDesk() {
+  if (appSt.desk) return; appSt.desk = true;
+  addEventListener('contextmenu', appRight); addEventListener('keydown', appKeys, true); addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); else if (!e.target.closest?.('#ctx')) ctxClose(); }, { passive: false });
+  addEventListener('pointerdown', (e) => { if (!e.target.closest?.('#ctx')) ctxClose(); if (e.button === 3 || e.button === 4) e.preventDefault(); dragDown(e); }, true); addEventListener('mouseup', (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
+  addEventListener('pointermove', dragMove); addEventListener('pointerup', dragUp); addEventListener('pointercancel', dragUp); addEventListener('blur', ctxClose); addEventListener('resize', ctxClose);
+  for (const n of ['dragstart', 'dragover', 'drop']) addEventListener(n, (e) => { if (!appEdit(e.target) && !e.defaultPrevented) e.preventDefault(); });
+  addEventListener('dblclick', (e) => { const c = e.target.closest('#pcLibGrid .pcp'); if (!c || e.target.closest('button, a, input, .pcf, .pc-tile')) return; const p = appProj(c.dataset.p); if (p) appOpenFl(p); });
 }
 // tes projets, lus sur le disque
 async function appLib() {
@@ -23878,10 +24075,10 @@ async function appLib() {
   if (!same) { renderPcView(); m3.mac?.fresh?.(); if (m3.on && m3.at === 'sounds') m3SoundsHead(); }
 }
 async function appCmd(msg, label) {
-  try { await pcApp().call('lib.cmd', msg); if (msg.cmd !== 'fav') toast(label.replace(/ envoy.*$/, ' : c’est fait')); } catch (e) { toast(String(e?.message || e)); }
+  try { await pcApp().call('lib.cmd', msg); if (msg.cmd !== 'fav') toast(label.replace(/ envoy.*$/, ' : c’est fait')); } catch (e) { toast(appMsg(e)); }
   await appLib().catch(() => {});
 }
-const appOpenFl = (p) => pcApp().call('lib.open', { p: p.p }).then((r) => toast(r?.msg || 'Ouverture dans FL Studio…')).catch((e) => toast(String(e?.message || e)));
+const appOpenFl = (p) => pcApp().call('lib.open', { p: p.p }).then((r) => { toast(r?.msg || 'Ouverture dans FL Studio…'); if (!p.fl) askPcLib(true); }).catch((e) => toast(appMsg(e)));
 
 
 // ---------------------------------------------------------------------------

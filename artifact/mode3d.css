@@ -98,7 +98,7 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
 .m3-gl .m3-ui.m3-ui.m3-ui .set-sw i { background: none; column-rule-color: #f6eedc; transition: none; }
 /* fenêtres fixes : leur mouvement est fait par la 3D */
 .m3-over { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; z-index: 39; }
-#m3OverB { z-index: 79; }
+#m3OverB { z-index: 79; } #m3OverC { z-index: 88; }
 .m3-gl .m3-ui .drawer { transform: none; visibility: hidden; transition: visibility 0s .45s; }
 .m3-gl .m3-ui .drawer.open { visibility: visible; transition: none; }
 .m3-gl .m3-ui.mobile .drawer { border-radius: 22px; }
@@ -159,3 +159,6 @@ html.m3-lock :is(main, header.top) { pointer-events: none; }
 .pc-app #m3Gear { display: none; }
 .m3-gl .m3-ui.m3-ui.m3-ui .app-card { background: none; border-color: transparent; column-rule-color: #24405f; } .m3-gl .m3-ui .app-txt span { color: #c9d1d9; }
 .m3-gl .m3-ui #pcLive > :is(.pcq-sec, .pcq-empty) { padding: 16px 20px; font-size: 14.5px; } .m3-gl .m3-ui #pcLive { gap: 24px; }
+.m3-gl .m3-ui.m3-ui.m3-ui :is(.ctx, .ctx-item) { background: none; border-color: transparent; box-shadow: none; overflow: visible; } .m3-gl .m3-ui.m3-ui.m3-ui .ctx { column-rule-color: #1d2f45; }
+.m3-gl .m3-ui.m3-ui.m3-ui .ctx-item { column-rule-color: #35506e; color: #faf3e4; } .m3-gl .m3-ui.m3-ui.m3-ui .ctx-item.hot { column-rule-color: #f59a1c; color: #1a1206; }
+.m3-gl .m3-ui.m3-ui.m3-ui .pcq-cur { background: none; border-color: transparent; }
