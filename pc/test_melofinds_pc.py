@@ -2209,6 +2209,28 @@ class Promo(unittest.TestCase):
             with mock.patch.object(p, "_eval", lambda e: None):  # ancien site : rien ne casse
                 self.assertIsNone(p.mode3d())
 
+    def test_clavier_de_la_page(self):
+        import mf_embed as E
+
+        def go(k, now, front=True, inside=False, clicked=False, held=False, typing=False, menu=False):
+            return k.step(now, front, inside, clicked, held, typing, menu)
+        k = E.Keep()
+        self.assertTrue(go(k, 1))  # le logiciel a pris le clavier : rendu à la page
+        self.assertFalse(go(k, 2, inside=True))
+        self.assertFalse(go(k, 3, typing=True))  # on écrit dans un champ du logiciel : on n'y touche pas
+        self.assertTrue(go(k, 4, typing=True, clicked=True, held=True))  # clic dans la page
+        self.assertFalse(go(k, 5, inside=True))
+        self.assertFalse(go(k, 6, front=False))
+        self.assertTrue(go(k, 7, typing=True))  # retour d'une autre appli : la page l'avait
+        self.assertFalse(go(k, 8, front=False, clicked=True))  # clic direct depuis une autre appli
+        self.assertTrue(go(k, 8.2, typing=True))
+        k = E.Keep()
+        go(k, 1, typing=True)
+        go(k, 2, front=False)
+        self.assertFalse(go(k, 3, typing=True))  # c'est le champ du logiciel qui l'avait
+        self.assertFalse(go(k, 4, held=True))  # sélection ou bouton du logiciel en cours
+        self.assertFalse(go(k, 5, menu=True))
+
     def test_morceaux_de_fichier(self):
         import mf_embed as E
         self.assertEqual(E.parse_range("bytes=0-", 10_000_000), (0, E.CHUNK - 1))

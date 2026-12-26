@@ -127,6 +127,14 @@ jobs:
           if ($r.state -ne 'ready' -or -not $r.parent_ok -or -not $r.fit) { Write-Error "Le site ne s'est pas rangé dans la page Rechercher"; exit 1 }
           if (-not $r.promo.view -or -not $r.promo.studio -or -not $r.promo.parent) { Write-Error "Le studio Promo du site ne s'est pas ouvert dans la page Promo"; exit 1 }
 
+      - name: Clavier (cliquer et écrire dans la barre de recherche, après alt-tab, réduction…)
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          python -X utf8 scripts/win-focus.py
+          if ($LASTEXITCODE -ne 0) { Start-Sleep 5; python -X utf8 scripts/win-focus.py }  # un second essai : la machine de test est parfois lente
+          exit $LASTEXITCODE
+
       - name: Promo (paroles avec Whisper + vidéo 1080x1920)
         shell: pwsh
         timeout-minutes: 45

@@ -1151,6 +1151,16 @@ def manager_window(selftest=False, embedtest=None):
         panel.start((host or web_host).winfo_id(), (x, y), (w, h))
         web_show_msg("loading")
 
+    def keyboard():  # la barre de recherche écrit toujours : la page reprend le clavier que Windows ne lui rend pas
+        try:
+            w = root.focus_get()
+            panel.guard(bool(w and w.winfo_viewable() and w.winfo_class() in ("Entry", "Text", "TEntry", "TCombobox", "Spinbox", "Listbox")))
+        except (KeyError, tk.TclError, OSError):
+            pass
+        root.after(60, keyboard)
+    if E.WINDOWS:
+        root.after(1000, keyboard)
+
     def web_show_msg(state, detail=""):
         for c in web_btns.winfo_children():
             c.destroy()

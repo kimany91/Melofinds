@@ -146,6 +146,15 @@ if WINDOWS:
     _U.GetParent.restype = wintypes.HWND
     _U.RedrawWindow.argtypes = [wintypes.HWND, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
     _U.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    _U.IsChild.argtypes = [wintypes.HWND, wintypes.HWND]
+    _U.GetAncestor.argtypes, _U.GetAncestor.restype = [wintypes.HWND, ctypes.c_uint], wintypes.HWND
+    _U.GetForegroundWindow.restype = wintypes.HWND
+    _U.GetAsyncKeyState.restype = ctypes.c_short
+    _U.WindowFromPoint.argtypes, _U.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
+
+    class _GUI(ctypes.Structure):  # GUITHREADINFO
+        _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD)] + [
+            (n, wintypes.HWND) for n in ("hwndActive", "hwndFocus", "hwndCapture", "hwndMenu", "hwndSize", "hwndCaret")] + [("rc", wintypes.RECT)]
     _K32 = ctypes.WinDLL("kernel32")
     RDW_ALL = 0x1 | 0x80 | 0x100 | 0x400  # INVALIDATE | ALLCHILDREN | UPDATENOW | FRAME
 
@@ -215,6 +224,40 @@ def titled_windows(title):
     return out
 
 
+class Keep:
+    """Quand la page doit-elle reprendre le clavier ? (sans Windows : testable partout)
+
+    Windows ne rend pas le clavier à la page rangée dans le logiciel : ni quand on clique dedans, ni
+    quand on revient d'une autre appli. Sans ça, la barre de recherche a le curseur mais rien ne s'écrit."""
+
+    def __init__(self):
+        self.click = 0.0      # dernier clic dans la page
+        self.page = True      # la page avait le clavier la dernière fois
+        self.away = False     # on revient d'une autre appli
+
+    def step(self, now, front, inside, clicked, held, typing, menu):
+        """front : le logiciel est devant ; inside : la page a le clavier ; clicked : clic dans la page ;
+        held : bouton enfoncé ; typing : un champ du logiciel est en train d'être rempli."""
+        if clicked:
+            self.click = now
+        if not front:
+            self.away = True
+            return False
+        if menu:
+            return False
+        if inside:
+            self.page, self.away, self.click = True, False, 0.0
+            return False
+        if now - self.click < 0.6 and self.click:  # on a cliqué dans la page : elle écrit
+            return True
+        if held:
+            return False
+        if typing and not (self.away and self.page):
+            self.page = self.away = False
+            return False
+        return True
+
+
 class Panel:
     """Le site rangé dans un cadre Tk (host_hwnd). start() en arrière-plan ; resize() depuis Tk."""
 
@@ -230,6 +273,7 @@ class Panel:
         self.service = None  # Promo (mf_promo.Service), branché par le logiciel
         self.bridge = None
         self.lock3d = threading.Lock()
+        self.keep = Keep()  # à qui est le clavier
 
     def _set(self, state, detail=""):
         self.state, self.detail = state, detail
@@ -525,6 +569,26 @@ class Panel:
                     _U.AttachThreadInput(me, other, False)
         except Exception:
             pass
+
+    def guard(self, typing=False):
+        """À appeler souvent depuis Tk : rend le clavier à la page quand il faut. typing : un champ du logiciel l'a."""
+        if not (WINDOWS and self.alive()) or not _U.IsWindowVisible(self.hwnd):
+            return False
+
+        def ours(h):
+            return bool(h) and (h == self.hwnd or bool(_U.IsChild(self.hwnd, h)))
+
+        keys = [_U.GetAsyncKeyState(k) for k in (1, 2)]  # boutons gauche et droit : enfoncé, ou cliqué depuis la dernière fois
+        pt, g = wintypes.POINT(), _GUI(cbSize=ctypes.sizeof(_GUI))
+        _U.GetCursorPos(ctypes.byref(pt))
+        front = _U.GetForegroundWindow() == _U.GetAncestor(self.hwnd, 2)  # GA_ROOT
+        if not _U.GetGUIThreadInfo(0, ctypes.byref(g)):
+            return False
+        if self.keep.step(time.time(), front, ours(g.hwndFocus), any(k & 0x8001 for k in keys) and ours(_U.WindowFromPoint(pt)),
+                          any(k & 0x8000 for k in keys), typing, bool(g.flags & 0x1E)):  # 0x1E : menu ouvert, fenêtre déplacée
+            self.focus()
+            return True
+        return False
 
     def navigate(self, url):
         """Ouvre une adresse du site (recherche, lien de prod) dans la page."""
