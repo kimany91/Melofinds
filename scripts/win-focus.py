@@ -61,28 +61,6 @@ def typ(s):
     time.sleep(0.5)
 
 
-def inside(self, h):
-    return bool(h) and (h == self.hwnd or bool(U.IsChild(self.hwnd, h)))
-
-
-def guard(self, typing=False):
-    """PROTOTYPE (ira dans mf_embed.Panel)."""
-    if not self.alive() or not U.IsWindowVisible(self.hwnd):
-        return False
-    keys = [U.GetAsyncKeyState(k) for k in (1, 2)]
-    pressed = any(k & 0x8001 for k in keys)
-    top, g = U.GetAncestor(self.hwnd, 2), GUI()
-    g.cb = ctypes.sizeof(g)
-    if U.GetForegroundWindow() != top or not U.GetGUIThreadInfo(0, ctypes.byref(g)) or g.flags & 0x1E or inside(self, g.focus):
-        return False
-    pt = wintypes.POINT()
-    U.GetCursorPos(ctypes.byref(pt))
-    if (pressed and inside(self, U.WindowFromPoint(pt))) or not (typing or pressed):
-        self.focus()
-        return True
-    return False
-
-
 def main():
     root = tk.Tk()
     root.title("Essai clavier")
@@ -102,7 +80,7 @@ def main():
             w = root.focus_get()
         except KeyError:
             w = None
-        count[0] += bool(guard(panel, bool(w and w.winfo_viewable() and w.winfo_class() == "Entry")))
+        count[0] += bool(panel.guard(bool(w and w.winfo_viewable() and w.winfo_class() == "Entry")))
         root.after(60, keep)
     keep()
     out, top = [], U.GetAncestor(root.winfo_id(), 2)
