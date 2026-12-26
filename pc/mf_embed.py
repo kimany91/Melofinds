@@ -229,6 +229,7 @@ class Panel:
         self.online = True  # (tests : ne pas mettre le PC en ligne)
         self.service = None  # Promo (mf_promo.Service), branché par le logiciel
         self.bridge = None
+        self.lock3d = threading.Lock()
 
     def _set(self, state, detail=""):
         self.state, self.detail = state, detail
@@ -320,6 +321,7 @@ class Panel:
                 except OSError as e:  # réglage non noté : la page sera simplement reliée de nouveau
                     log(f"réglage non enregistré : {e}")
             self._set("ready")
+            threading.Thread(target=self.mode3d_sync, daemon=True).start()
         except Exception as e:
             self._set("error", str(e)[:200])
             self.close()
@@ -473,6 +475,40 @@ class Panel:
             self._eval(expr)
         except Exception:
             pass
+
+    # --- mode 3D du site (Réglages → « Activer le mode 3D »)
+    # Le site garde lui-même ce réglage (sa roue « Paramètres » le change aussi). Ici : « mode3d » =
+    # dernière valeur connue, « mode3d_wait » = choix fait ici, pas encore donné à la page.
+    def mode3d(self, want=None, tries=1):
+        """Lit (want=None) ou change le mode 3D du site. None : la page ne répond pas (encore)."""
+        arg = "" if want is None else ("true" if want else "false")
+        for i in range(tries):
+            try:
+                r = self._eval(f"(window.mfMode3d ? mfMode3d({arg}) : null)")
+                if isinstance(r, bool):
+                    return r
+            except Exception:
+                pass
+            if i + 1 < tries:
+                time.sleep(0.5)
+        return None
+
+    def mode3d_sync(self, tries=30):
+        """Donne à la page le choix en attente, sinon note celui de la page. Renvoie la valeur connue."""
+        with self.lock3d:
+            cfg = C.load_config()
+            wait, val = bool(cfg.get("mode3d_wait")), bool(cfg.get("mode3d"))
+            r = self.mode3d(val if wait else None, tries)
+            if r is None:
+                return val  # page pas prête : gardé pour la prochaine ouverture
+            cfg = C.load_config()
+            if bool(cfg.get("mode3d_wait")) and bool(cfg.get("mode3d")) != val:
+                return bool(cfg.get("mode3d"))  # changé entre-temps : la demande suivante s'en occupe
+            if bool(cfg.get("mode3d")) != r or cfg.get("mode3d_wait"):
+                cfg["mode3d"] = r
+                cfg.pop("mode3d_wait", None)
+                C.save_config(cfg)
+            return r
 
     def focus(self):
         """Donne le clavier au site (toutes les touches, ⌫ compris)."""

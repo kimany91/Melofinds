@@ -629,6 +629,8 @@ def run_embedtest(root, show, panel, out):
                                      "promo:!document.querySelector('#navPromo').hidden})}"
                                      "catch(e){return JSON.stringify({ok:false,e:String(e)})}})()")
                     res["bridge"] = json.loads(r2) if isinstance(r2, str) else r2
+                    # Réglages → « Activer le mode 3D » : la page suit, et revient en 2D
+                    res["mode3d"] = [panel.mode3d(None, 10), panel.mode3d(True), panel.mode3d(False)]
                     if E.WINDOWS:
                         import ctypes
                         res["parent_ok"] = bool(ctypes.windll.user32.GetParent(panel.hwnd))
@@ -2687,6 +2689,26 @@ def manager_window(selftest=False, embedtest=None):
     path_card(setp, "Dossier des projets", "Chaque prod reçue y arrive dans son propre dossier : « Nom/Nom.wav », et « Nom/Nom.flp » "
                                          "avec FLmake. Seuls des fichiers .wav y sont téléchargés.", fdir_var,
               (("Changer…", change_proj_dir, "ghost"), ("Ouvrir", lambda: (Path(fdir_var.get()).mkdir(parents=True, exist_ok=True), _open_path(fdir_var.get())), "ghost")))
+    dc = card(setp)
+    dc.pack(fill="x", pady=(0, 14))
+
+    def m3_sync():
+        def run():
+            v = panel.mode3d_sync()
+            on_ui(lambda: sw_3d.set(v))
+        if panel.alive():
+            threading.Thread(target=run, daemon=True).start()
+
+    def set_3d(v):  # retenu ici, et donné au site (tout de suite, ou à sa prochaine ouverture)
+        cfg = C.load_config()
+        cfg["mode3d"], cfg["mode3d_wait"] = bool(v), True
+        C.save_config(cfg)
+        m3_sync()
+        toast("Mode 3D activé : ouvre « Rechercher »" if v else "Mode 3D désactivé")
+    sw_3d = setting_row(dc, "Activer le mode 3D", "Melofinds devient un studio en 3D : une machine géante sert de menu dans « Rechercher ». "
+                            "Demande un PC assez puissant.",
+                        lambda p: Switch(p, bool(C.load_config().get("mode3d")), set_3d))
+    on_show["settings"] = m3_sync  # changé depuis la page elle-même (sa roue « Paramètres »)
     sc = card(setp)
     sc.pack(fill="x", pady=(0, 14))
     label(sc, "Reconnexion automatique", 11, bold=True).pack(anchor="w")

@@ -2086,6 +2086,36 @@ class Promo(unittest.TestCase):
         self.assertFalse((d / "godhandusa - AbC.mp4").exists())
         self.assertFalse(PM.remove_visual("../config.json"))
 
+    def test_mode_3d_du_site(self):
+        """Réglages → « Activer le mode 3D » : retenu même page fermée, et la page garde le dernier mot."""
+        import mf_embed as E
+        cfg, page = {}, {"on": False, "up": False}
+
+        def ev(expr):
+            if not page["up"]:
+                raise OSError("page fermée")
+            if "mfMode3d(true)" in expr:
+                page["on"] = True
+            elif "mfMode3d(false)" in expr:
+                page["on"] = False
+            return page["on"]
+        p = E.Panel()
+        with mock.patch.object(p, "_eval", ev), mock.patch.object(E.C, "load_config", lambda: dict(cfg)), \
+                mock.patch.object(E.C, "save_config", lambda c: (cfg.clear(), cfg.update(c))):
+            self.assertIs(p.mode3d_sync(1), False)  # 2D de base
+            cfg.update(mode3d=True, mode3d_wait=True)  # activé, page fermée
+            self.assertIs(p.mode3d_sync(1), True)
+            self.assertTrue(cfg["mode3d_wait"])
+            page["up"] = True  # la page s'ouvre : elle reçoit le choix
+            self.assertIs(p.mode3d_sync(1), True)
+            self.assertTrue(page["on"])
+            self.assertNotIn("mode3d_wait", cfg)
+            page["on"] = False  # coupé depuis la page : les Réglages suivent
+            self.assertIs(p.mode3d_sync(1), False)
+            self.assertFalse(cfg["mode3d"])
+            with mock.patch.object(p, "_eval", lambda e: None):  # ancien site : rien ne casse
+                self.assertIsNone(p.mode3d())
+
     def test_morceaux_de_fichier(self):
         import mf_embed as E
         self.assertEqual(E.parse_range("bytes=0-", 10_000_000), (0, E.CHUNK - 1))
