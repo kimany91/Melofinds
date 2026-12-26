@@ -956,6 +956,51 @@ class EcouteEtGestionDepuisLApp(unittest.TestCase):
         self.assertEqual(p["files"][4]["v"], "v1.3.3")
         self.assertIn(p["c"], lib["palette"])
         json.dumps(lib)  # envoyable tel quel
+
+    def test_le_logiciel_en_3d(self):
+        """La machine 3D lit les projets du disque et change les réglages, sans jamais recevoir de chemin."""
+        import mf_app
+        import mf_promo as PM
+        svc = PM.Service()
+        go = lambda cmd_, /, **a: svc.call(cmd_, a, lambda *x: None)  # noqa: E731
+        p = go("lib")["projects"][0]
+        self.assertEqual(p["t"], "Haze")
+        f = p["files"][0]
+        self.assertEqual(svc.path_of(go("lib.audio", f=f["f"])["token"]).stem, self.name)
+        for bad in ({"f": "../config.json"}, {"f": str(self.root)}, {}):
+            with self.assertRaises(L.LibError):
+                go("lib.audio", **bad)
+        go("lib.cmd", cmd="fav", p=p["p"], on=True)
+        go("lib.cmd", cmd="fav", p=p["p"], on=True)  # deux fois : reste favori
+        self.assertEqual(go("lib")["projects"][0]["fav"], 1)
+        go("lib.cmd", cmd="style", p=p["p"], c=L.PALETTE[2], i=L.ICONS[2])
+        self.assertEqual(go("lib")["projects"][0]["c"], L.PALETTE[2])
+        with self.assertRaises(L.LibError):
+            go("lib.cmd", cmd="style", p=p["p"], c="#000000", i="x")
+        with mock.patch.object(L, "open_item", lambda it, cfg: f"ouvre {it.title}"):
+            self.assertEqual(go("lib.open", p=p["p"])["msg"], "ouvre Haze")
+        go("lib.cmd", cmd="ren", p=p["p"], t="Brouillard")
+        self.assertEqual(go("lib")["projects"][0]["t"], "Brouillard")
+        # réglages et appareils
+        seen = []
+        svc.on_app_set = lambda k, v: seen.append((k, v))
+        self.assertIs(go("app.set", k="fl.open", v=False)["fl"]["open"], False)
+        self.assertIs(go("app.set", k="remote", v=False)["set"]["remote"], False)
+        self.assertIs(go("app.set", k="mode3d", v=True)["set"]["mode3d"], True)
+        self.assertEqual(seen, [("fl.open", False), ("remote", False), ("mode3d", True)])
+        with self.assertRaises(L.LibError):
+            go("app.set", k="dossier", v=True)
+        self.assertNotEqual(mpc.load_config().get("dossier"), True)
+        cfg = mpc.load_config()
+        cfg["devices"] = [{"id": x, "code": "melofinds-" + x * 32, "cle": x * 64, "name": n} for x, n in (("a", "iPhone"), ("b", "Tablette"))]
+        mpc.save_config(cfg)
+        self.assertEqual(go("app.do", do="dev.rename", id="a", name="Mon tel")["state"]["devices"][0]["name"], "Mon tel")
+        self.assertEqual([d["id"] for d in go("app.do", do="dev.remove", id="a")["state"]["devices"]], ["b"])
+        self.assertNotIn("b" * 32, json.dumps(mf_app.state()))  # le code secret ne part jamais dans la page
+        svc.on_app = {"log": lambda: "ouvert"}
+        self.assertEqual(go("app.do", do="log")["msg"], "ouvert")
+        with self.assertRaises(L.LibError):
+            go("app.do", do="os.system")
         # un identifiant inconnu ne donne jamais de chemin
         self.assertEqual(L.find_audio("deadbeef0000"), (None, None))
 

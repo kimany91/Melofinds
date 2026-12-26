@@ -66,7 +66,7 @@ jobs:
         run: |
           pyinstaller --noconfirm --onedir --noconsole --noupx --name MelofindsPC `
             --icon pc/assets/melofinds.ico --version-file build/version_info.txt `
-            --paths pc --hidden-import mf_gui --hidden-import mf_flmake --hidden-import mf_library --hidden-import mf_tunebat --hidden-import mf_ytlogin --hidden-import mf_keybpm --hidden-import mf_webwin --hidden-import mf_icons --hidden-import mf_embed --hidden-import mf_promo --hidden-import mf_promo_gui --hidden-import mf_sep --collect-binaries onnxruntime --hidden-import mf_logo --hidden-import mf_lan --hidden-import mf_promo_remote --hidden-import mf_gen --hidden-import mf_textfx --hidden-import mf_kinetic --hidden-import mf_trim --hidden-import segno pc/melofinds_pc.py
+            --paths pc --hidden-import mf_gui --hidden-import mf_flmake --hidden-import mf_library --hidden-import mf_tunebat --hidden-import mf_ytlogin --hidden-import mf_keybpm --hidden-import mf_webwin --hidden-import mf_icons --hidden-import mf_embed --hidden-import mf_app --hidden-import mf_promo --hidden-import mf_promo_gui --hidden-import mf_sep --collect-binaries onnxruntime --hidden-import mf_logo --hidden-import mf_lan --hidden-import mf_promo_remote --hidden-import mf_gen --hidden-import mf_textfx --hidden-import mf_kinetic --hidden-import mf_trim --hidden-import segno pc/melofinds_pc.py
           Get-ChildItem dist\MelofindsPC | Select-Object Name, Length
 
       - name: Outils inclus (yt-dlp, ffmpeg, Deno), empreintes vérifiées
@@ -121,6 +121,8 @@ jobs:
           if (-not $r.bridge.ok -or $r.bridge.bytes -ne 5004 -or -not $r.bridge.promo) { Write-Error "Pont Promo (site ↔ logiciel) raté"; exit 1 }
           if (-not $r.bridge_again.ok) { Write-Error "Lien page ↔ logiciel pas revenu après une coupure + rechargement"; exit 1 }
           if (($r.mode3d -join ',') -ne 'False,True,False') { Write-Error "Le réglage « mode 3D » n'arrive pas jusqu'au site ($($r.mode3d -join ','))"; exit 1 }
+          if (-not $r.app.projects -or -not $r.app.pages -or -not $r.app.v) { Write-Error "La machine 3D ne lit pas le logiciel ($($r.app | ConvertTo-Json -Compress))"; exit 1 }
+          if (($r.full -join ',') -ne 'True,True') { Write-Error "La machine 3D ne remplit pas la fenêtre ($($r.full -join ','))"; exit 1 }
           if ($r.state -ne 'ready' -or -not $r.parent_ok -or -not $r.fit) { Write-Error "Le site ne s'est pas rangé dans la page Rechercher"; exit 1 }
           if (-not $r.promo.view -or -not $r.promo.studio -or -not $r.promo.parent) { Write-Error "Le studio Promo du site ne s'est pas ouvert dans la page Promo"; exit 1 }
 

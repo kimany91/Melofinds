@@ -571,6 +571,7 @@ SHIM = r"""(() => {
   if (window.mfPc || typeof mfPcBridge !== 'function') return;
   const wait = new Map(); const fns = new Set(); let n = 0;
   window.mfPc = {
+    app: 1, // ce logiciel sait répondre à « lib » et « app… » (mf_app.py)
     call(cmd, args) {
       return new Promise((ok, no) => {
         const id = ++n;

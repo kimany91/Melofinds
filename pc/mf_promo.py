@@ -2333,6 +2333,9 @@ class Service:
         self.w3d_ctx = None
         self.on_w3d = None
         self.on_w3d_back = None
+        # Le logiciel en 3D (mf_app) : ses actions {nom: fonction}, et ce qu'il fait quand un réglage change
+        self.on_app = {}
+        self.on_app_set = None
 
     def token_for(self, path):
         path = Path(path)
@@ -2365,6 +2368,9 @@ class Service:
         """Commande du site → résultat (dict / liste). Lève PromoError avec un message clair."""
         args = args if isinstance(args, dict) else {}
         cfg = C.load_config()
+        if cmd == "lib" or cmd.startswith(("lib.", "app.")):  # le logiciel en 3D : projets du disque, réglages
+            import mf_app
+            return mf_app.call(self, cmd, args, cfg)
         if cmd == "hello":
             view, self.want_view = self.want_view, None
             return {"version": C.VERSION, "view": view, "ready": ready(), "accounts": ACCOUNTS, "styles": {k: v["label"] for k, v in STYLES.items()},

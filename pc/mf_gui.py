@@ -656,6 +656,30 @@ def run_embedtest(root, show, panel, out):
             res["bridge_again"] = json.loads(r3) if isinstance(r3, str) else r3
         except Exception as e:
             res["bridge_again"] = {"ok": False, "e": str(e)[:200]}
+        # mode 3D : la machine remplit toute la fenêtre, et lit les projets et les réglages du logiciel
+        try:
+            r5 = panel._eval("(async()=>{try{const l=await mfPc.call('lib');const a=await mfPc.call('app.get');"
+                             "return JSON.stringify({projects:Array.isArray(l.projects),v:a.version,pages:!document.querySelector('#view-flmake').hidden})}"
+                             "catch(e){return JSON.stringify({e:String(e)})}})()")
+            res["app"] = json.loads(r5) if isinstance(r5, str) else r5
+            show("search")
+            panel.mode3d(True)
+        except Exception as e:
+            res["app"] = {"e": str(e)[:200]}
+        t1 = time.time()
+
+        def full_check():
+            wide = root._full["on"] and abs(panel.size[0] - root.winfo_width()) <= 3
+            if not wide and time.time() - t1 < 10:
+                root.after(150, full_check)
+                return
+            res["full"] = [bool(wide)]
+            panel.mode3d(False)
+            root.after(1500, back_2d)
+        full_check()
+
+    def back_2d():  # coupé : la barre de gauche revient
+        res["full"].append(bool(not root._full["on"] and panel.size[0] < root.winfo_width() - 100))
         show("promo")  # la page Promo du logiciel : le studio Promo du site, rangé là
         root.after(6000, promo_check)
 
@@ -1009,6 +1033,9 @@ def manager_window(selftest=False, embedtest=None):
     def toast(msg, ms=4500):
         if not msg:
             return
+        if full["on"] and panel.alive():  # la machine couvre la fenêtre : c'est elle qui affiche le message
+            panel.service.emit({"type": "toast", "text": str(msg)})
+            return
         toast_lbl.configure(text=msg)
         t0 = time.time()
 
@@ -1035,6 +1062,8 @@ def manager_window(selftest=False, embedtest=None):
         return content
 
     on_show = {}
+    m3 = {"on": bool(C.load_config().get("mode3d"))}  # mode 3D du site : la machine est alors TOUT le logiciel
+    full = {"on": False}  # la machine remplit la fenêtre (barre de gauche rangée)
     studio = {"on": False, "leave": None}  # studio 3D affiché dans Promo (fenêtre du site rangée là)
     pweb = {"on": False, "leave": None, "placed": False}  # Promo : le studio Promo du site (fenêtre du site rangée là)
 
@@ -1073,8 +1102,27 @@ def manager_window(selftest=False, embedtest=None):
             f.place(x=int(ease(start, 0, k)), y=0, relwidth=1, relheight=1)
             slide["job"] = root.after(12, step) if k < 1 else None
         step()
+        full_apply()
         if key in on_show:
             on_show[key]()
+
+    def full_apply():
+        """Mode 3D : la machine prend toute la fenêtre, elle remplace la barre de gauche. La barre revient
+        en 2D, sur les pages du logiciel, ou si la page ne s'ouvre pas (jamais de fenêtre sans menu)."""
+        on = bool(E.WINDOWS and m3["on"] and current["page"] == "search" and panel.state != "error")
+        if on == full["on"]:
+            return
+        full["on"] = on
+        if on:
+            side.pack_forget()
+            side_line.pack_forget()
+        else:
+            side.pack(side="left", fill="y", before=main)
+            side_line.pack(side="left", fill="y", before=main)
+
+    def m3_set(v):
+        m3["on"] = bool(v)
+        full_apply()
 
     # ================= Rechercher : le VRAI site Melofinds, rangé dans le logiciel (Windows)
     s_outer = tk.Frame(body, bg=BG)
@@ -1166,6 +1214,9 @@ def manager_window(selftest=False, embedtest=None):
             web["seen"] = (st, panel.detail)
             if st in ("ready", "error", "loading"):
                 web_show_msg(st, panel.detail)
+            if st == "ready":
+                m3_sync()
+        full_apply()
         root.after(300, web_poll)
 
     web_host.bind("<Configure>", lambda e: None if (studio["on"] or pweb["on"]) else panel.resize(e.width, e.height))
@@ -2695,7 +2746,7 @@ def manager_window(selftest=False, embedtest=None):
     def m3_sync():
         def run():
             v = panel.mode3d_sync()
-            on_ui(lambda: sw_3d.set(v))
+            on_ui(lambda: (sw_3d.set(v), m3_set(v)))
         if panel.alive():
             threading.Thread(target=run, daemon=True).start()
 
@@ -2704,8 +2755,12 @@ def manager_window(selftest=False, embedtest=None):
         cfg["mode3d"], cfg["mode3d_wait"] = bool(v), True
         C.save_config(cfg)
         m3_sync()
-        toast("Mode 3D activé : ouvre « Rechercher »" if v else "Mode 3D désactivé")
-    sw_3d = setting_row(dc, "Activer le mode 3D", "Melofinds devient un studio en 3D : une machine géante sert de menu dans « Rechercher ». "
+        m3_set(v)
+        if v and E.WINDOWS:
+            show("search")  # la machine s'ouvre tout de suite
+        else:
+            toast("Mode 3D activé" if v else "Mode 3D désactivé")
+    sw_3d = setting_row(dc, "Activer le mode 3D", "Melofinds devient un studio en 3D : une machine géante remplace le menu. "
                             "Demande un PC assez puissant.",
                         lambda p: Switch(p, bool(C.load_config().get("mode3d")), set_3d))
     on_show["settings"] = m3_sync  # changé depuis la page elle-même (sa roue « Paramètres »)
@@ -2723,7 +2778,7 @@ def manager_window(selftest=False, embedtest=None):
         cfg["remote"] = bool(v)
         C.save_config(cfg)
         toast("Écoute et gestion depuis l'app web " + ("activées" if v else "désactivées"))
-    setting_row(rc, "Écouter et gérer depuis l'app web", "Ta liste de projets et des copies d'écoute légères passent par ntfy.sh pour "
+    sw_remote = setting_row(rc, "Écouter et gérer depuis l'app web", "Ta liste de projets et des copies d'écoute légères passent par ntfy.sh pour "
                     "l'onglet « File d'attente » de Melofinds Web (renommer, icône, couleur, favori, écouter, même PC éteint).",
                 lambda p: Switch(p, C.load_config().get("remote", True) is not False, set_remote))
     tc = card(setp)
@@ -2734,7 +2789,7 @@ def manager_window(selftest=False, embedtest=None):
         cfg["tunebat_analyzer"] = bool(v)
         C.save_config(cfg)
         toast("Tunebat Analyzer automatique " + ("activé" if v else "désactivé"))
-    setting_row(tc, "Clé et BPM automatiques", "Quand la clé ou le BPM ne sont ni dans la description ni trouvés sur Tunebat, "
+    sw_tba = setting_row(tc, "Clé et BPM automatiques", "Quand la clé ou le BPM ne sont ni dans la description ni trouvés sur Tunebat, "
                     "la prod est analysée (aussi pour le bouton « BPM » de l'app web).",
                 lambda p: Switch(p, C.load_config().get("tunebat_analyzer", True) is not False, set_tba))
 
@@ -2743,7 +2798,7 @@ def manager_window(selftest=False, embedtest=None):
         cfg["analyse_locale"] = bool(v)
         C.save_config(cfg)
         toast("Analyse sur le PC " + ("activée" if v else "désactivée : Tunebat.com sera utilisé"))
-    setting_row(tc, "Analyser sur ce PC (Essentia)", "Rapide, invisible, sans vérification « je ne suis pas un robot » : le moteur "
+    sw_local = setting_row(tc, "Analyser sur ce PC (Essentia)", "Rapide, invisible, sans vérification « je ne suis pas un robot » : le moteur "
                     "Essentia (UPF), la technologie que Tunebat utilise dans le navigateur, tourne sur ton PC. "
                     "Coupé : tunebat.com/Analyzer dans une petite fenêtre.",
                 lambda p: Switch(p, C.load_config().get("analyse_locale", True) is not False, set_local))
@@ -2998,7 +3053,27 @@ def manager_window(selftest=False, embedtest=None):
         I.ensure_autostart()
         if I.wants_online() and not I.worker_running():
             I.start_worker()  # ouvrir le panneau remet en ligne s'il le faut
-    show("home" if C.load_config()["devices"] else "devices")
+    # la machine en 3D : ses pages FLmake, Appareils et Réglages font agir le logiciel (mf_app.py)
+    def app_online():
+        if not I.worker_running() and not C.load_config()["devices"]:
+            return "Ajoute d'abord ton téléphone dans « Appareils »."
+        toggle_online()
+        return "Mise hors ligne…" if I.worker_running() else "Mise en ligne…"
+
+    def in_ui(fn):  # exécuté dans le fil de Tk ; la page attend la réponse
+        return lambda: on_ui(fn)
+    open_folder = lambda: (Path(fdir_var.get()).mkdir(parents=True, exist_ok=True), _open_path(fdir_var.get()))  # noqa: E731
+    panel.service.on_app = {k: in_ui(f) for k, f in {
+        "online": app_online, "folder.pick": change_proj_dir, "folder.open": open_folder, "tpl.pick": pick_tpl, "tpl.help": help_tpl,
+        "fl.pick": pick_fl, "fl.test": test_make, "script.install": inst_script, "script.help": help_script, "dev.add": add_dev,
+        "tunebat": tb_verify, "youtube": yt_click, "update": upd, "base.open": lambda: _open_path(P.base), "log": lambda: _open_path(P.log)}.items()}
+
+    def app_set(k, v):  # réglage changé dans la page : les pages du logiciel montrent la même chose
+        sw = {"mode3d": sw_3d, "remote": sw_remote, "tunebat_analyzer": sw_tba, "analyse_locale": sw_local, "fl.on": sw_on, "fl.open": sw_open}.get(k)
+        in_tk(lambda: (sw and sw.set(v), k == "mode3d" and m3_set(v)))
+    panel.service.on_app_set = app_set
+    root._full = full  # (test : la machine remplit la fenêtre)
+    show("search" if m3["on"] and E.WINDOWS else "home" if C.load_config()["devices"] else "devices")
     tick()
     def tick_listen():
         st = read_listen()
@@ -3015,7 +3090,7 @@ def manager_window(selftest=False, embedtest=None):
                 lb_draw_seek(listen_palette(st["color"]), st["pos"], st["len"])
             lb_len.configure(text=_mmss(st["len"] / 1000) if st["len"] else "")
             if not lbar.winfo_ismapped():
-                lbar.pack(side="bottom", fill="x", before=side)
+                lbar.pack(side="bottom", fill="x", before=side if side.winfo_manager() else main)
                 # un peu plus haute pendant l'écoute : le menu de gauche garde toute sa place
                 root.minsize(880, 690)
                 if root.winfo_height() < 690:
