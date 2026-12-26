@@ -6,30 +6,42 @@ import { spCone, spEll, spBox, spTorus, spCustom, spBasis, spField, spBounds, sp
 
 // matières : a = émail du poste, b = deuxième émail (couleurs du poste), l = laiton, s = acier, k = caoutchouc
 // [couleur, métal, rugosité, vernis]
-export const MACHINE_MAT = { a: [null, 0.05, 0.42, 1], b: [null, 0.05, 0.42, 1], l: [0xd6a04a, 1, 0.27, 0], s: [0xa4abb3, 1, 0.34, 0], k: [0x1a1b1e, 0, 0.75, 0] };
+export const MACHINE_MAT = { a: [null, 0.05, 0.42, 1], b: [null, 0.05, 0.42, 1], l: [0xd9a95a, 1, 0.27, 0], s: [0xb9a27c, 1, 0.34, 0], k: [0x121a24, 0, 0.7, 0] };
 
-// pos : place au sol ; view : à quelle hauteur la caméra le regarde, et de quelle distance
-// icon, hint : ce qu'on lit sur son panneau ; sign : [x, y, z, hauteur, sur des pieds ou non]
-// need : bouton de l'app qui doit être visible pour que le poste existe
+// Une seule palette pour tout : émail ivoire, laque bleu nuit, laiton, et une seule lumière, ambre.
+export const MACHINE_PAL = { ivory: 0xeadfc8, night: 0x1c2b3e, amber: 0xffa53a };
+// icon, hint : ce qu'on lit ; tall, wide, dy : taille de l'objet (pour le mettre à l'échelle de sa niche) et son pied
+// need : bouton de l'app qui doit être visible pour que le poste existe. L'ordre est celui des niches.
 export const MACHINE_STATIONS = [
-  { id: 'search', label: 'Rechercher', icon: 'search', hint: 'Trouver des prods', pos: [0, 0, 0], a: 0xeadfc6, b: 0xb8371f, glow: 0xffa53a, view: [4.4, 11], sign: [0, 0.6, 4.1, 0.95, 0] },
-  { id: 'promo', label: 'Promo', icon: 'spark', hint: 'Faire une vidéo pour ton son', pos: [-5.9, 0.28, -6.2], a: 0xb93a22, b: 0x2a2523, glow: 0xff6a2a, need: '#navPromo', view: [3.1, 8.6], sign: [-0.1, 4.05, 1.0, 0.86, 1] },
-  { id: 'train', label: 'Train', icon: 'train', hint: 'T’entraîner à rapper', pos: [-9.4, 0.28, -2.4], a: 0xd9902a, b: 0x3a2a1c, glow: 0xffc252, view: [2.6, 7.4], sign: [0, 6.25, 0, 0.86, 1] },
-  { id: 'recs', label: 'Recs', icon: 'mic', hint: 'Tes prises de voix', pos: [-10.3, 0.28, 3.0], a: 0xeadfc6, b: 0x23262b, glow: 0xff3b30, need: '#navRecs', view: [2.5, 7.2], sign: [0, 0.78, 1.0, 0.74, 0] },
-  { id: 'sounds', label: 'Mes sons', icon: 'music', hint: 'Tous tes sons : projets, prises, prods gardées', pos: [6.3, 0.28, -5.7], a: 0x2f4a9c, b: 0xeadfc6, glow: 0x7fb0ff, need: '#navPc', view: [2.9, 8.4], sign: [0, 6.15, 0.1, 0.92, 1] },
-  { id: 'pc', label: 'File d’attente', icon: 'down', hint: 'Les prods envoyées sur ton PC', pos: [9.7, 0.28, 2.7], a: 0x2c7a72, b: 0xeadfc6, glow: 0x5fe0c0, need: '#navPc', view: [2.8, 8.4], sign: [0, 0.74, 1.36, 0.6, 0] },
-  { id: 'saved', label: 'Favoris', icon: 'heart', hint: 'Les prods que tu as gardées', pos: [9.15, 0.28, -2.5], a: 0x8c2036, b: 0xeadfc6, glow: 0xff4a62, view: [2.6, 7.4], sign: [0.4, 5.75, 0, 0.86, 1] },
-  { id: 'history', label: 'Historique', icon: 'clock', hint: 'Tes anciennes recherches', pos: [10.0, 6.35, -5.6], a: 0x274d3d, b: 0xeadfc6, glow: 0xffe0a0, view: [3.05, 7.4], sign: [0, 1.35, 0.6, 0.8, 0] },
-  { id: 'verify', label: 'Vérifier', icon: 'shield', hint: 'Savoir si une prod est libre', pos: [3.8, 0, 3.4], a: 0x2f8a5e, b: 0x23262b, glow: 0x55f0a0, need: '#openVerify', view: [2, 5.6], sign: [0, 0.6, 0.7, 0.74, 0] },
-  { id: 'phone', label: 'Téléphone', icon: 'phone', hint: 'Les prods sur ton téléphone', pos: [-5.6, 0, 5.4], a: 0x3b5fa8, b: 0xeadfc6, glow: 0x8fb8ff, need: '#navPhone', view: [1.6, 5.2], sign: [0, 3.95, 0, 0.7, 1] },
+  { id: 'search', label: 'Rechercher', icon: 'search', hint: 'Trouver des prods', tall: 8.3, wide: 6.8 },
+  { id: 'promo', label: 'Promo', icon: 'spark', hint: 'Faire une vidéo pour ton son', need: '#navPromo', tall: 5.55, wide: 3.3 },
+  { id: 'sounds', label: 'Mes sons', icon: 'music', hint: 'Tous tes sons : projets, prises, prods gardées', need: '#navPc', tall: 3.98, wide: 7.15 },
+  { id: 'saved', label: 'Favoris', icon: 'heart', hint: 'Les prods que tu as gardées', tall: 5.0, wide: 2.8 },
+  { id: 'recs', label: 'Recs', icon: 'mic', hint: 'Tes prises de voix', need: '#navRecs', tall: 4.95, wide: 2.6 },
+  { id: 'train', label: 'Train', icon: 'train', hint: 'T’entraîner à rapper', tall: 5.5, wide: 2.8 },
+  { id: 'verify', label: 'Vérifier', icon: 'shield', hint: 'Savoir si une prod est libre', need: '#openVerify', tall: 4.95, wide: 2 },
+  { id: 'history', label: 'Historique', icon: 'clock', hint: 'Tes anciennes recherches', tall: 4.0, wide: 3.9, dy: -1.24 },
+  { id: 'pc', label: 'File d’attente', icon: 'down', hint: 'Les prods envoyées sur ton PC', need: '#navPc', tall: 5.5, wide: 3.2 },
+  { id: 'phone', label: 'Téléphone', icon: 'phone', hint: 'Les prods sur ton téléphone', need: '#navPhone', tall: 3.6, wide: 2.1 },
 ];
 
-// vers où un poste regarde : un point devant la machine (tous se tournent un peu vers toi)
-export const MACHINE_FRONT = [0, 0, 17];
-export function machineYaw(st) {
-  if (st.id === 'search' || st.id === 'verify') return 0;
-  if (st.id === 'history') return -0.42;
-  return Math.atan2(MACHINE_FRONT[0] - st.pos[0], MACHINE_FRONT[2] - st.pos[2]);
+// La machine est un grand meuble : la loupe au milieu, chaque autre poste dans sa niche éclairée, son nom
+// écrit dessous. « Mes sons » est un grand écran : il prend deux places. Écran large : deux tours de deux étages autour de la loupe. Téléphone : la loupe en haut, les
+// niches trois par trois dessous. Tout se voit d'un coup, rien ne se cache.
+export const MEUBLE = { bay: 4.2, col: 4, low3: 3.6, row: 5.1, low: 4.6, shelf: 0.95, front: 4.2, back: 0.8 };
+export function machineLayout(ids, portrait) {
+  const { bay, col, low3 } = MEUBLE, row = portrait ? MEUBLE.low : MEUBLE.row, big = ids.includes('sounds'), o = ids.filter((x) => x !== 'search' && x !== 'sounds'), cells = [];
+  const line = (list, x0, x1, y) => list.forEach((id, i) => { const w = (x1 - x0) / list.length; cells.push({ id, x: x0 + w * (i + 0.5), y, w }); });
+  if (portrait) {
+    const half = low3 * 1.5, rest = o.slice(); let r = 1;
+    if (big) { line(['sounds'], -half, half - low3, -row); if (rest.length) line([rest.shift()], half - low3, half, -row); r = 2; }
+    for (let n = Math.ceil(rest.length / 3); n > 0; n--, r++) line(rest.splice(0, Math.ceil(rest.length / n)), -half, half, -r * row);
+    return { portrait, row, cells, x0: -half, x1: half, y0: -(r - 1) * row, y1: 10.2 };
+  }
+  const end = bay + 2 * col, half = Math.ceil(o.length / 2), up = o.slice(0, 2), low = o.slice(2), m = Math.ceil(low.length / 2);
+  const [L, R] = big ? [[['sounds'], low.slice(0, m)], [up, low.slice(m)]] : [[o.slice(0, Math.ceil(half / 2)), o.slice(Math.ceil(half / 2), half)], [o.slice(half, half + Math.ceil((o.length - half) / 2)), o.slice(half + Math.ceil((o.length - half) / 2))]];
+  line(L[0], -end, -bay, row); line(L[1], -end, -bay, 0); line(R[0], bay, end, row); line(R[1], bay, end, 0);
+  return { portrait, row, cells, x0: -end, x1: end, y0: 0, y1: 10.9 };
 }
 
 // la grosse loupe : centre du verre, rayon, inclinaison (elle se penche vers le tapis), manche
@@ -111,11 +123,11 @@ const SHAPES = {
       spTorus([0.55, 2.55, 0], 0.87, 0.07, { tag: 'l', k: 0.03 }, FX),
       // la grande cheminée : pied évasé, fût, bagues, chapeau
       spCone([0.95, 2.6, -0.35], [0.95, 3.6, -0.35], 0.78, 0.5, { tag: 'a', k: 0.4 }),
-      spCone([0.95, 3.4, -0.35], [0.95, 8.1, -0.35], 0.52, 0.4, { tag: 'b', k: 0.12 }),
+      spCone([0.95, 3.4, -0.35], [0.95, 6.2, -0.35], 0.52, 0.42, { tag: 'b', k: 0.12 }),
       spTorus([0.95, 4.6, -0.35], 0.5, 0.08, { tag: 'l', k: 0.03 }),
-      spTorus([0.95, 6.2, -0.35], 0.46, 0.08, { tag: 'l', k: 0.03 }),
-      spCone([0.95, 7.9, -0.35], [0.95, 8.45, -0.35], 0.42, 0.66, { tag: 'a', k: 0.18 }),
-      maCyl([0.95, 8.7, -0.35], 0.42, 0.75, 0.03, { tag: 'k', k: 0.06, sub: true }),
+      spTorus([0.95, 5.5, -0.35], 0.47, 0.08, { tag: 'l', k: 0.03 }),
+      spCone([0.95, 6.1, -0.35], [0.95, 6.65, -0.35], 0.42, 0.66, { tag: 'a', k: 0.18 }),
+      maCyl([0.95, 6.9, -0.35], 0.42, 0.75, 0.03, { tag: 'k', k: 0.06, sub: true }),
       // petite soupape à gauche
       spCone([-1.05, 3.2, 0], [-1.05, 3.95, 0], 0.17, 0.13, { tag: 'l', k: 0.1 }),
       spEll([-1.05, 4.02, 0], [0.26, 0.2, 0.26], { tag: 'l', k: 0.06 }),
@@ -188,17 +200,13 @@ const SHAPES = {
       spTorus([0, 4.05, 0], 1.2, 0.11, { tag: 'l', k: 0.06 }),
       spCone([0, 3.6, 0], [0, 4.55, 0], 1.3, 0.42, { tag: 'a', k: 0.08, cut: (x, y) => 4.06 - y }),
       spCone([0, 4.6, 0], [0, 4.95, 0], 0.3, 0.2, { tag: 'l', k: 0.12 }),
-      // les tuyaux qui l'alimentent
-      spCone([-1.15, 0.9, -0.55], [-1.6, 1.1, -0.8], 0.16, 0.16, { tag: 'l', k: 0.1 }),
-      spCone([-1.6, 1.1, -0.8], [-1.6, 3.6, -0.8], 0.13, 0.13, { tag: 'l', k: 0.08 }),
-      spCone([-1.6, 3.6, -0.8], [-0.7, 4.3, -0.35], 0.13, 0.13, { tag: 'l', k: 0.08 }),
     ];
   },
   heart() { return [maHeart([0, 0, 0], 1, { tag: 'a' }), spCone([0.05, 0.62, -0.05], [0.12, 1.12, -0.05], 0.17, 0.13, { tag: 'a', k: 0.2 }), spCone([-0.2, 0.62, -0.05], [-0.42, 1.0, -0.05], 0.12, 0.09, { tag: 'a', k: 0.16 })]; },
   history() {
     return [
-      // les deux bras qui la tiennent au mur
-      ...[-0.8, 0.8].map((x) => spCone([x, 3.4, -0.3], [x * 1.3, 3.9, -2.2], 0.12, 0.12, { tag: 'l', k: 0.05 })),
+      // deux pieds, comme un gros réveil
+      ...[-1, 1].flatMap((s) => [spCone([0.85 * s, 1.75, 0], [1.12 * s, 1.4, 0], 0.17, 0.12, { tag: 'l', k: 0.08 }), spEll([1.14 * s, 1.36, 0], [0.2, 0.13, 0.24], { tag: 'l', k: 0.05 })]),
       // le boîtier rond
       maCyl([0, 3.05, 0], 1.62, 0.46, 0.16, { tag: 'a', k: 0.3 }, FZ),
       spTorus([0, 3.05, 0.45], 1.44, 0.12, { tag: 'l', k: 0.04 }, FZ),
@@ -220,20 +228,13 @@ const SHAPES = {
       maCyl([0, 3.5, -0.75], 0.3, 0.2, 0.08, { tag: 'l', k: 0.1 }),
     ];
   },
-  // le juke-box : arche, deux colonnes de lumière, la fenêtre où tourne le disque, les rayons de disques
+  // le grand écran de « Mes sons » : une coque arrondie, une lèvre de laiton, l'écran en creux
   sounds() {
-    const arch = (r, y1, hz, z, rr) => spCustom((x, y, zz) => { const dy = Math.max(y - y1, 0), q = Math.hypot(Math.max(Math.abs(x) - (y > y1 ? 0 : r - rr), 0), dy); const a = y > y1 ? Math.hypot(x, dy) - r + rr : Math.abs(x) - r + rr; void q; const b = Math.abs(zz - z) - hz + rr, c = 0.3 - y; const m = Math.max(a, c + rr); return Math.min(Math.max(m, b), 0) + Math.hypot(Math.max(m, 0), Math.max(b, 0)) - rr; }, [-r, 0.2, z - hz, r, y1 + r, z + hz]);
-    const put = (p, o) => ({ ...p, k: o.k, tag: o.tag, sub: Boolean(o.sub) });
     return [
-      ...feet(1.45, 0.75, 0.24),
-      put(arch(1.85, 3.35, 0.85, 0, 0.2), { tag: 'a', k: 0.05 }),
-      put(arch(1.7, 3.35, 0.12, 0.86, 0.06), { tag: 'b', k: 0.06 }),
-      // le creux des colonnes lumineuses, de la fenêtre ronde et des deux rayons
-      ...[-1, 1].map((s) => spCone([1.46 * s, 0.75, 1.0], [1.46 * s, 3.3, 1.0], 0.17, 0.17, { k: 0.04, sub: true })),
-      maCyl([0, 3.62, 1.0], 1.17, 0.42, 0.06, { k: 0.05, sub: true }, FZ),
-      ...[0.98, 1.86].map((y) => spBox([0, y, 0.95], [1.1, 0.3, 0.38], 0.04, { k: 0.04, sub: true })),
-      spTorus([0, 3.62, 0.98], 1.22, 0.07, { tag: 'l', k: 0.03 }, FZ),
-      spBox([0, 1.42, 0.96], [1.14, 0.03, 0.05], 0.03, { tag: 'l', k: 0.02 }),
+      ...feet(2.7, 0.4, 0.22),
+      spBox([0, 2.12, 0], [3.55, 1.84, 0.46], 0.3, { tag: 'a', k: 0.05 }),
+      spBox([0, 2.12, 0.42], [3.32, 1.61, 0.1], 0.14, { tag: 'l', k: 0.03 }),
+      spBox([0, 2.12, 0.62], [3.2, 1.5, 0.24], 0.12, { k: 0.03, sub: true }),
     ];
   },
   // le tampon de la presse : un bouclier (il descend sur les prods)
@@ -283,21 +284,74 @@ export function machineSculpt(id, h, colA, colB) {
 export const MACHINE_SHAPES = Object.keys(SHAPES);
 
 // le tapis roulant qui passe sous la loupe : bouts, place en z, hauteur du dessus
-export const TAPIS = { x0: -5.4, x1: 5.9, z: 3.4, y: 1.25, w: 1.1, v: 0.62 };
-// pose d'une prod sur le tapis : elle arrive debout (on voit sa pochette), se couche sous la presse,
-// puis tombe dans la file d'attente. a : inclinaison (0 debout, 1 à plat), drop : chute au bout
-export function tapisPose(x) {
-  const flat = Math.max(0, Math.min(1, (x - 2.2) / 0.9));
-  const out = Math.max(0, x - TAPIS.x1 + 0.35);
-  return { a: 0.3 + 0.7 * flat * flat * (3 - 2 * flat), drop: out * out * 2.6 };
+export const TAPIS = { x0: -4.15, x1: 4.15, z: 3.4, y: 1.25, w: 1.1, v: 0.62 };
+
+// ---------- les pages en 3D : le mur de lames et le vol des objets
+// Tout est donné en fonction pure du temps : on peut jouer un passage à l'endroit, à l'envers, ou l'arrêter.
+const cl01 = (v) => Math.max(0, Math.min(1, v));
+const smo = (v) => v * v * (3 - 2 * v);
+// décale un mouvement : d (0..1) la place dans la vague, w la part de temps de chacun
+export const wave = (t, d, w) => cl01((t - cl01(d) * (1 - w)) / w);
+// d'une page à l'autre (s : 0 à 1, x : place de gauche à droite) : une vague fait faire un demi-tour à chaque lame
+// (l'autre face a la couleur de la page qui arrive). L'ancien objet passe dans la fente quand la lame est de
+// profil, le nouveau en sort juste après.
+export const slatFlip = (s, x) => { const t = cl01((s - 0.1 - 0.36 * x) / 0.4); return t >= 1 ? Math.PI : Math.PI * (t + 0.11 * Math.sin(2 * Math.PI * t)); };  // elle s'attarde de profil
+export const swapTime = (s, x, dir) => (dir < 0 ? cl01((s - 0.11 - 0.36 * x) / 0.34) : 1 - cl01((s - 0.21 - 0.36 * x) / 0.35));
+// la page vue dans l'objet où l'on entre : ses blocs sortent du mur, un par un (k = 1 : encore dedans ; 0 : en place)
+export function risePose(k, r) {
+  const e = smo(cl01(k)), b = Math.sin(Math.PI * cl01(k / 0.55)) ** 2;  // le rebond n'arrive qu'une fois sorti
+  return { x: 0, y: 0, z: -2.1 * e + 0.5 * b, rx: -0.1 * b, ry: (r - 0.5) * 0.24 * b, rz: 0, s: 1, o: cl01(1 - 2.2 * e) };
+}
+// la caméra entre dans l'objet : distance à la porte, de d0 (le menu) à d1 (la page remplit l'écran). Un zoom
+// régulier à l'œil : à chaque instant on se rapproche de la même proportion.
+export const plunge = (d0, d1, e) => d0 * (d1 / d0) ** cl01(e);
+// dir -1 : l'ancien objet se met de profil puis passe derrière les lames ; +1, le nouveau en sort
+export function swapPose(k, dir, r) {
+  const e = smo(cl01(k)), a = smo(cl01(e / 0.5)), g = cl01((e - 0.4) / 0.6);
+  return { x: dir * 0.9 * g, y: (r - 0.5) * 0.5 * g, z: 0.7 * Math.sin(Math.PI * cl01(e * 2)) - 13 * g ** 1.25, rx: 0, ry: dir * 1.5 * a, rz: (r - 0.5) * 0.12 * a, s: 1, o: cl01(3 - 7 * g) };
 }
 
-// ---------- passage machine ↔ page (p : 0 la page, 1 la machine)
-// 'door' : la page pivote sur son bord gauche, comme une porte ; 'dive' : elle recule et s'efface, la
-// caméra ressort du poste. Renvoie la transformation et l'opacité de la page.
-export function pageLeaf(p, how) {
-  if (p <= 0) return { t: '', o: 1 };
-  if (how === 'door') return { t: `perspective(1500px) rotateY(${(82 * p).toFixed(2)}deg)`, o: Math.max(0, Math.min(1, (1 - p) / 0.3)) };
-  const k = Math.min(1, p / 0.45);
-  return { t: `perspective(1200px) translateZ(${(-520 * k).toFixed(1)}px) rotateX(${(5 * k).toFixed(2)}deg)`, o: 1 - k };
+// ---------- contours d'une image (pour sculpter les titres) : suite de boucles fermées [[x, y], …]
+// a : opacités, w × h ; iso : seuil. Plein à droite du trait : l'extérieur et les trous tournent en sens contraire.
+const TRACE = [[], ['LB'], ['BR'], ['LR'], ['RT'], ['LB', 'RT'], ['BT'], ['LT'], ['TL'], ['TB'], ['TL', 'BR'], ['TR'], ['RL'], ['RB'], ['BL'], []];
+export function traceLoops(a, w, h, iso = 127.5, eps = 0.35) {
+  const next = new Map(), at = (x, y) => a[y * w + x];
+  const id = { T: (x, y) => 2 * (y * w + x), B: (x, y) => 2 * ((y + 1) * w + x), L: (x, y) => 2 * (y * w + x) + 1, R: (x, y) => 2 * (y * w + x + 1) + 1 };
+  for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
+    const c = (at(x, y) > iso ? 8 : 0) | (at(x + 1, y) > iso ? 4 : 0) | (at(x + 1, y + 1) > iso ? 2 : 0) | (at(x, y + 1) > iso ? 1 : 0);
+    for (const s of TRACE[c]) next.set(id[s[0]](x, y), id[s[1]](x, y));
+  }
+  const pt = (e) => { const i = e >> 1, x = i % w, y = (i - x) / w, u = at(x, y), v = e & 1 ? at(x, y + 1) : at(x + 1, y), t = (iso - u) / (v - u || 1); return e & 1 ? [x, y + t] : [x + t, y]; };
+  const out = [];
+  while (next.size) {
+    const s = next.keys().next().value, L = []; let e = s;
+    while (next.has(e)) { L.push(pt(e)); const n = next.get(e); next.delete(e); e = n; }
+    if (L.length < 6) continue;
+    const m = L.length >> 1, r = [...thin(L.slice(0, m + 1), eps).slice(0, -1), ...thin([...L.slice(m), L[0]], eps).slice(0, -1)];
+    if (r.length > 2) out.push(r);
+  }
+  return out;
+}
+function thin(P, eps) {  // Douglas-Peucker
+  const [a, b] = [P[0], P[P.length - 1]], dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) || 1; let k = 0, m = eps;
+  for (let i = 1; i < P.length - 1; i++) { const d = Math.abs((P[i][0] - a[0]) * dy - (P[i][1] - a[1]) * dx) / n; if (d > m) { m = d; k = i; } }
+  return k ? [...thin(P.slice(0, k + 1), eps).slice(0, -1), ...thin(P.slice(k), eps)] : [a, b];
+}
+export const loopArea = (P) => P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+
+// ---------- le bloc et le creux : une seule maille, étirée à la taille de chaque élément sans déformer ses arêtes.
+// Chaque point : coin (sx, sy), direction (dx, dy), retrait [biseau, bord, fond], hauteur [moitié, biseau, creux], normale [n, z]
+export function solidMesh(tray, cor = 6, bev = 4) {
+  const ring = [], v = { aC: [], aOff: [], aZk: [], aNr: [] }, idx = [], H = Math.PI / 2;
+  for (let i = -bev; i <= 0; i++) { const t = (i / bev) * H; ring.push([1 - Math.cos(t), 0, 0, -1, 1 + Math.sin(t), 0, Math.cos(t), Math.sin(t)]); }
+  for (let i = 0; i <= bev; i++) { const t = (i / bev) * H; ring.push([1 - Math.cos(t), 0, 0, 1, Math.sin(t) - 1, 0, Math.cos(t), Math.sin(t)]); }
+  if (tray) ring.push([1, 1, 0, 1, 0, 0, 0, 1], [1, 1, 0, 1, 0, 0, -1, 0], [1, 1, 0, 1, 0, -1, -1, 0], [1, 1, 1, 1, 0, -1, 0, 1]);
+  const put = (c, r) => { v.aC.push(...c); v.aOff.push(r[0], r[1], r[2]); v.aZk.push(r[3], r[4], r[5]); v.aNr.push(r[6], r[7]); };
+  const N = 4 * (cor + 1), S = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+  for (const r of ring) for (let q = 0; q < 4; q++) for (let j = 0; j <= cor; j++) { const t = (q + j / cor) * H; put([...S[q], Math.cos(t), Math.sin(t)], r); }
+  for (let i = 0; i < ring.length - 1; i++) for (let j = 0; j < N; j++) { const k = (j + 1) % N, a = i * N; idx.push(a + j, a + k, a + N + k, a + j, a + N + k, a + N + j); }
+  const last = (ring.length - 1) * N, c = ring.length * N;
+  put([0, 0, 0, 0], ring[0]); put([0, 0, 0, 0], ring[ring.length - 1]);
+  for (let j = 0; j < N; j++) { const k = (j + 1) % N; idx.push(c, k, j, c + 1, last + j, last + k); }
+  return { ...v, idx, n: c + 2 };
 }

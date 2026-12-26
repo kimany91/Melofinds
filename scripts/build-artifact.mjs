@@ -59,7 +59,7 @@ const html = read('artifact/template.html')
   .replace('__BUILD__', () => new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(' ', ' à '))
   .replace('/*__STYLE__*/', () => `${read('artifact/style.css')}\n${read('artifact/mode3d.css')}`)
   .replace('/*__CORE__*/', () => core.replace(/<\/script/gi, '<\\/script'))
-  .replace('/*__APP__*/', () => read('artifact/app.js').replace('/*__STUDIO3D__*/', () => `${read('artifact/studio3d.js')}\n${read('artifact/special3d.js')}`).replace('/*__MACHINE3D__*/', () => read('artifact/machine3d.js')).replace(/<\/script/gi, '<\\/script'));
+  .replace('/*__APP__*/', () => read('artifact/app.js').replace('/*__STUDIO3D__*/', () => `${read('artifact/studio3d.js')}\n${read('artifact/special3d.js')}`).replace('/*__MACHINE3D__*/', () => `${read('artifact/machine3d.js')}\n${read('artifact/pages3d.js')}`).replace(/<\/script/gi, '<\\/script'));
 
 mkdirSync(join(ROOT, 'dist'), { recursive: true });
 writeFileSync(join(ROOT, 'dist/melofinds.html'), html);

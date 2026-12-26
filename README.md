@@ -62,13 +62,16 @@ si tu peux vraiment sortir ton son sur Spotify sans payer.
 
 ## Mode 3D (facultatif)
 
-Le bouton **3D** en haut transforme Melofinds en studio : une machine géante sert de menu principal.
-Chaque poste ouvre une page (la loupe : Rechercher, la machine à cheminée : Promo, le juke-box : Mes sons…).
-La machine reste visible derrière chaque page ; l'onglet **Menu** à droite y ramène. **Version classique** remet
-l'affichage d'avant. Rien de 3D n'est téléchargé tant que le mode n'est pas activé.
+Le bouton **3D** en haut transforme Melofinds en studio : un grand meuble-machine sert de menu principal.
+Chaque objet a sa niche et son nom (la loupe : Rechercher, la machine à cheminée : Promo, le grand écran : Mes sons…).
+On clique, et la caméra **entre dans l'objet** (le verre de la loupe, l'écran de Promo, le cœur, le cadran…) : la page y est déjà.
+Le grand écran montre le dernier son modifié sur le PC, puis les autres, en boucle. L'onglet **Menu** à droite ramène au
+menu. **Version classique** remet l'affichage d'avant. Rien de 3D n'est téléchargé tant que le mode n'est pas activé.
 
-- `src/core/machine.js` : les formes sculptées, la place des postes, le passage machine ↔ page (testé par `test/machine.test.js`)
-- `artifact/machine3d.js` : le rendu (Three.js) et l'interface ; `artifact/mode3d.css` : les pages en volume
+- `src/core/machine.js` : formes sculptées, plan du meuble, palette, mouvements (testé par `test/machine.test.js`)
+- `artifact/machine3d.js` : la scène, les portes (`gate`), la caméra et l'interface
+- `artifact/pages3d.js` : les pages ; chaque carte, bouton et titre est un vrai volume placé pile sous son texte
+- `artifact/mode3d.css` : la place et la couleur de chaque matière (`column-rule-color` donne la couleur du volume)
 - Si une forme ou une couleur change dans `machine.js`, augmenter `M3_SHAPE_V` (les sculptures sont gardées en cache)
 
 ## L'ouvrir dans Claude (sans rien installer)

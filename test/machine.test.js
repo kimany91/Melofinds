@@ -2,15 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as M from '../src/core/machine.js';
 
-const { MACHINE_STATIONS, MACHINE_SHAPES, machineSculpt, machineYaw, tapisPose, TAPIS, pageLeaf } = M;
+const { MACHINE_STATIONS, MACHINE_SHAPES, machineSculpt, machineLayout, MEUBLE, TAPIS, slatFlip, risePose, plunge, swapPose, swapTime, traceLoops, loopArea, solidMesh } = M;
 
 test('chaque poste a un nom, une icône, une forme et une couleur', () => {
   const ids = new Set();
   for (const s of MACHINE_STATIONS) {
     assert.ok(s.label && s.icon && s.hint, s.id);
-    assert.equal(s.pos.length, 3, s.id);
-    assert.equal(s.sign.length, 5, s.id);
-    assert.ok(Number.isFinite(machineYaw(s)), s.id);
+    assert.ok(s.tall > 0 && s.wide > 0, s.id);
     assert.ok(!ids.has(s.id), `doublon ${s.id}`);
     ids.add(s.id);
   }
@@ -29,17 +27,63 @@ test('toutes les formes se sculptent : volume non vide, index et nombres valides
   }
 });
 
-test('le tapis avance de gauche à droite', () => {
-  const poses = Array.from({ length: 21 }, (_, i) => tapisPose(i / 20));
-  for (const p of poses) assert.ok(Object.values(p).every((v) => typeof v !== 'number' || Number.isFinite(v)));
-  assert.ok(TAPIS.x1 > TAPIS.x0);
+test('le meuble : chaque poste a sa niche, sans chevauchement, à toutes les tailles', () => {
+  const all = MACHINE_STATIONS.map((s) => s.id);
+  assert.ok(TAPIS.x1 > TAPIS.x0 && TAPIS.x1 <= MEUBLE.bay);
+  for (const portrait of [false, true]) for (let n = 3; n <= all.length; n++) {
+    const L = machineLayout(all.slice(0, n), portrait);
+    assert.equal(L.cells.length, n - 1);
+    for (const [i, a] of L.cells.entries()) {
+      assert.ok(a.x - a.w / 2 >= L.x0 - 1e-9 && a.x + a.w / 2 <= L.x1 + 1e-9 && a.y >= L.y0, a.id);
+      if (portrait) assert.ok(a.y + L.row <= 1e-9, a.id); else assert.ok(Math.abs(a.x) - a.w / 2 >= MEUBLE.bay - 1e-9, a.id);
+      for (const b of L.cells.slice(i + 1)) assert.ok(a.y !== b.y || Math.abs(a.x - b.x) >= (a.w + b.w) / 2 - 1e-9, `${a.id} ${b.id}`);
+    }
+  }
 });
 
-test('passage machine ↔ page : la page est intacte à 0, invisible à 1', () => {
-  for (const how of ['door', 'dive']) {
-    assert.deepEqual(pageLeaf(0, how), { t: '', o: 1 });
-    assert.equal(pageLeaf(1, how).o, 0);
-    let last = 1;
-    for (let p = 0.05; p <= 1; p += 0.05) { const { o } = pageLeaf(p, how); assert.ok(o <= last + 1e-9 && o >= 0); last = o; }
+test('passages : tout est à sa place au repos, parti à la fin', () => {
+  for (const d of [0, 0.4, 1]) {
+    assert.equal(slatFlip(0, d), 0); assert.ok(Math.abs(slatFlip(1, d) - Math.PI) < 1e-9);
+  }
+  for (const f of [(k) => risePose(k, 0.7), (k) => swapPose(k, 1, 0.3)]) {
+    const a = f(0), b = f(1);
+    for (const k of ['x', 'y', 'z', 'rx', 'ry', 'rz']) assert.ok(Math.abs(a[k]) < 1e-9, k);
+    assert.equal(a.s, 1); assert.equal(a.o, 1); assert.equal(b.o, 0); assert.ok(b.z < -2);
+  }
+});
+
+test('entrer dans un objet : la caméra part du menu, finit à la porte et ne recule jamais', () => {
+  assert.ok(Math.abs(plunge(30, 0.6, 0) - 30) < 1e-9 && Math.abs(plunge(30, 0.6, 1) - 0.6) < 1e-9);
+  let d = 31; for (let i = 0; i <= 20; i++) { const n = plunge(30, 0.6, i / 20); assert.ok(n < d); d = n; }
+});
+
+test('contours : un anneau donne deux boucles, l’extérieur et le trou en sens contraire', () => {
+  const w = 60, a = new Uint8Array(w * w);
+  for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) { const r = Math.hypot(x - 30, y - 30); a[y * w + x] = Math.max(0, Math.min(255, 127.5 + 127.5 * Math.min(22 - r, r - 10))); }
+  const L = traceLoops(a, w, w), ar = L.map(loopArea).sort((p, q) => Math.abs(q) - Math.abs(p));
+  assert.equal(L.length, 2);
+  assert.ok(ar[0] * ar[1] < 0);
+  assert.ok(Math.abs(Math.abs(ar[0]) - Math.PI * 484) < 40 && Math.abs(Math.abs(ar[1]) - Math.PI * 100) < 20, String(ar));
+});
+
+test('le bloc et le creux sont des volumes fermés, faces vers l’extérieur', () => {
+  for (const tray of [false, true]) {
+    const m = solidMesh(tray), h = [2, 1, 0.3], P = [0.2, 0.05, 0.1, 0.2], pos = [];
+    for (let i = 0; i < m.n; i++) {
+      const [sx, sy, dx, dy] = m.aC.slice(i * 4, i * 4 + 4), [ob, ot] = m.aOff.slice(i * 3, i * 3 + 3), [zh, zb, zd] = m.aZk.slice(i * 3, i * 3 + 3), o = ob * P[1] + ot * P[2];
+      pos.push([sx * (h[0] - Math.max(P[0], o)) + dx * Math.max(P[0] - o, 0), sy * (h[1] - Math.max(P[0], o)) + dy * Math.max(P[0] - o, 0), zh * h[2] + zb * P[1] + zd * P[3]]);
+    }
+    let vol = 0;
+    for (let i = 0; i < m.idx.length; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => pos[m.idx[i + k]]); vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; }
+    const full = 4 * 2 * 0.6, want = tray ? full - 3.7 * 1.7 * 0.2 : full;
+    assert.ok(Math.abs(vol - want) < 0.12, `${tray} ${vol} ${want}`);
+  }
+});
+
+test('d’une page à l’autre : un objet ne traverse le mur que si sa lame est presque de profil', () => {
+  for (const x of [0, 0.3, 0.7, 1]) for (const dir of [-1, 1]) {
+    assert.equal(swapTime(dir < 0 ? 0 : 1, x, dir), 0);
+    assert.equal(swapTime(dir < 0 ? 1 : 0, x, dir), 1);
+    for (let s = 0; s <= 1; s += 0.01) { const z = swapPose(swapTime(s, x, dir), dir, 0.5).z; if (z < -0.7 && z > -2) assert.ok(Math.abs(Math.cos(slatFlip(s, x))) < 0.75, `x ${x} dir ${dir} s ${s.toFixed(2)} z ${z.toFixed(2)} cos ${Math.cos(slatFlip(s, x)).toFixed(2)}`); }
   }
 });
