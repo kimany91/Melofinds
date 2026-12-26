@@ -758,6 +758,13 @@ class Bridge:
             self.js(f"__mfPcReply({rid}, true, null)")
             return
 
+        if cmd == "paste":  # « Coller » du clic droit : comme Ctrl+V dans le champ choisi
+            k = {"modifiers": 2, "key": "v", "code": "KeyV", "windowsVirtualKeyCode": 86}
+            self.send("Input.dispatchKeyEvent", {"type": "rawKeyDown", "commands": ["paste"], **k})
+            self.send("Input.dispatchKeyEvent", {"type": "keyUp", **k})
+            self.js(f"__mfPcReply({rid}, true, null)")
+            return
+
         def progress(text="", pct=None):
             self.event({"type": "progress", "id": rid, "cmd": cmd, "text": str(text)[:200], "pct": pct})
         try:

@@ -122,6 +122,7 @@ jobs:
           if (-not $r.bridge_again.ok) { Write-Error "Lien page ↔ logiciel pas revenu après une coupure + rechargement"; exit 1 }
           if (($r.mode3d -join ',') -ne 'False,True,False') { Write-Error "Le réglage « mode 3D » n'arrive pas jusqu'au site ($($r.mode3d -join ','))"; exit 1 }
           if (-not $r.app.projects -or -not $r.app.pages -or -not $r.app.v) { Write-Error "La machine 3D ne lit pas le logiciel ($($r.app | ConvertTo-Json -Compress))"; exit 1 }
+          if (-not $r.app.menu) { Write-Error "Le clic droit ouvre encore le menu d'Edge"; exit 1 }
           if (($r.full -join ',') -ne 'True,True') { Write-Error "La machine 3D ne remplit pas la fenêtre ($($r.full -join ','))"; exit 1 }
           if ($r.state -ne 'ready' -or -not $r.parent_ok -or -not $r.fit) { Write-Error "Le site ne s'est pas rangé dans la page Rechercher"; exit 1 }
           if (-not $r.promo.view -or -not $r.promo.studio -or -not $r.promo.parent) { Write-Error "Le studio Promo du site ne s'est pas ouvert dans la page Promo"; exit 1 }

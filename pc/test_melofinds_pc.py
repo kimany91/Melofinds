@@ -960,6 +960,7 @@ class EcouteEtGestionDepuisLApp(unittest.TestCase):
     def test_le_logiciel_en_3d(self):
         """La machine 3D lit les projets du disque et change les réglages, sans jamais recevoir de chemin."""
         import mf_app
+        import mf_embed
         import mf_promo as PM
         svc = PM.Service()
         go = lambda cmd_, /, **a: svc.call(cmd_, a, lambda *x: None)  # noqa: E731
@@ -1001,6 +1002,53 @@ class EcouteEtGestionDepuisLApp(unittest.TestCase):
         self.assertEqual(go("app.do", do="log")["msg"], "ouvert")
         with self.assertRaises(L.LibError):
             go("app.do", do="os.system")
+        # tout ce que fait la page 2D « Mes projets FL »
+        two = self.root / "Autre [D min, 140 BPM]"
+        two.mkdir()
+        (two / f"{two.name}.wav").write_bytes(fake_wav(1))
+        ids = [x["p"] for x in go("lib")["projects"]]
+        go("lib.cmd", cmd="order", ids=ids[::-1])
+        self.assertEqual([x["p"] for x in go("lib")["projects"]], ids[::-1])
+        for bad in (None, "x", [], [1], ["a", "a"], ["x" * 300]):
+            with self.assertRaises(L.LibError):
+                go("lib.cmd", cmd="order", ids=bad)
+        lib = {x["t"]: x for x in go("lib")["projects"]}
+        p, f = lib["Brouillard"]["p"], lib["Brouillard"]["files"][0]["f"]
+        opened = []
+        with mock.patch.object(mf_app, "_open", lambda path, show=False: opened.append((Path(path).name, show))):
+            go("lib.cmd", cmd="dir", p=p)
+            go("lib.cmd", cmd="sound", f=f)
+            for bad in ({"cmd": "dir", "p": str(self.root)}, {"cmd": "sound", "f": "../config.json"}):
+                with self.assertRaises(L.LibError):
+                    go("lib.cmd", **bad)
+            with mock.patch.object(mf_embed, "OPEN_URL", lambda u: opened.append((u, None))):
+                go("lib.kb", do="web", p=p)
+        new = "Brouillard [C# min, 150 BPM] [FFP]"
+        self.assertEqual(opened, [(new, False), (f"{new}.wav", False), ("https://tunebat.com/Analyzer", None), (f"{new}.wav", True)])
+        plan = go("lib.cmd", cmd="plan", p=p, t="Brume")
+        self.assertEqual((plan["new"], plan["folder"]), ("Brume [C# min, 150 BPM] [FFP]", True))
+        self.assertTrue((self.root / new).is_dir())  # l'aperçu ne renomme rien
+        with self.assertRaises(L.LibError):
+            go("lib.cmd", cmd="plan", p=p, t="")
+        self.assertEqual(go("lib.kb", do="get", p=p), {"key": "C# min", "bpm": 150, "found": False, "wav": f"{new}.wav"})
+        self.assertEqual(go("lib.kb", do="name", p=p, key="F# maj", bpm=76)["name"], "Brouillard [F# maj, 76 BPM] [FFP]")
+        import mf_tunebat
+        with mock.patch.object(mf_tunebat, "analyze", lambda wav, **k: {"key": "A min", "bpm": 141}):
+            self.assertEqual(go("lib.kb", do="auto", p=p), {"key": "A min", "bpm": 141})
+        with self.assertRaises(L.LibError):
+            go("lib.kb", do="set", p=p, key="<x>", bpm=9999)
+        self.assertIn("Clé / BPM", go("lib.kb", do="set", p=p, key="A min", bpm=141, found=False, fl=False)["msg"])
+        self.assertTrue((self.root / "Brouillard [A min, 141 BPM] [FFP]").is_dir())
+        # File d'attente : ce qui arrive, et une erreur expliquée
+        self.assertIsNone(go("app.get")["dl"])
+        mpc.P.progress.write_text(json.dumps({"t": "Lune", "stage": "download", "pct": 41.6, "queue": 1, "pending": ["Sable", 3], "at": time.time()}), encoding="utf-8")
+        d = go("app.get")["dl"]
+        self.assertEqual((d["t"], d["pct"], d["queue"], d["wait"]), ("Lune", 42, 1, ["Sable"]))
+        mpc.P.progress.unlink()
+        st = mpc.load_state()
+        st["history"].insert(0, {"ok": False, "t": "Rouge", "detail": "ERROR: Private video", "at": 1})
+        mpc.save_state(st)
+        self.assertIn("privée", go("app.get")["hist"][0]["help"])
         # un identifiant inconnu ne donne jamais de chemin
         self.assertEqual(L.find_audio("deadbeef0000"), (None, None))
 

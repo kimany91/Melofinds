@@ -16,6 +16,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import mf_app
 import mf_core as C
 import mf_embed as E
 import mf_promo as PM
@@ -25,6 +26,7 @@ import mf_library as L
 import mf_tunebat as T
 import mf_webwin as WW
 import mf_ytlogin as Y
+from mf_app import STAGES, error_help, read_progress
 from mf_core import P
 
 # Couleurs de Melofinds Web (artifact/style.css)
@@ -129,26 +131,6 @@ def _hls(h, l, s):
     import colorsys
     r, g, b = colorsys.hls_to_rgb((h % 360) / 360, max(0.0, min(1.0, l)), max(0.0, min(1.0, s)))
     return f"#{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}"
-
-
-def error_help(detail):
-    """Ce qu'une erreur de téléchargement veut dire, et quoi faire."""
-    d = str(detail or "")
-    low = d.lower()
-    if "sign in to confirm" in low or "not a bot" in low or "pas un robot" in low:
-        return ("YouTube bloque les téléchargements depuis ce PC et demande de se connecter. Réglages → « Compte YouTube » → "
-                "Connecter YouTube (une fois), puis renvoie la prod depuis l'appli.")
-    if "vérification" in low and "tunebat" in low:
-        return "Réglages → « Vérifier Tunebat » : coche « je ne suis pas un robot » dans la fenêtre, ferme-la, puis réessaie."
-    if re.search(r"winerror (3|206)\b", low) or "nom de fichier ou l'extension est trop long" in low:
-        return "Chemin trop long pour Windows : la version 1.20.7 raccourcit le nom tout seul. Renvoie la prod."
-    if "winerror 32" in low or "utilisé par un autre processus" in low or "used by another process" in low:
-        return "Un fichier était bloqué (antivirus ou autre programme) : la version 1.20.7 n'en fait plus une erreur. Renvoie la prod."
-    if "winerror 5" in low or "accès refusé" in low or "access is denied" in low:
-        return "Windows refuse d'écrire dans le dossier des projets : choisis-en un autre dans Réglages."
-    if "private video" in low or "video unavailable" in low or "vidéo indisponible" in low:
-        return "La vidéo est privée ou supprimée."
-    return "Le détail complet est aussi dans le journal (Réglages → Journal)."
 
 
 _ICON_CACHE = {}
@@ -370,22 +352,6 @@ def _release(item):
 
 
 L.BEFORE_MOVE.append(_release)
-
-
-def read_progress():
-    """Téléchargement en cours (écrit par le programme en ligne), ou None."""
-    try:
-        p = json.loads(P.progress.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(p, dict) or time.time() - float(p.get("at") or 0) > 120:
-        return None
-    return p
-
-
-STAGES = {"info": "Recherche de la vidéo…", "download": "Téléchargement", "convert": "Conversion en WAV…",
-          "tunebat": "Clé / BPM manquants : recherche sur Tunebat…", "tba": "Clé / BPM : Tunebat Analyzer écoute la prod (fenêtre Tunebat)…", "flp": "Création du projet FL…",
-          "login": "YouTube bloque : connecte-toi dans la fenêtre YouTube ouverte, puis ferme-la…"}
 
 
 # ---------------------------------------------------------------------------
@@ -659,7 +625,7 @@ def run_embedtest(root, show, panel, out):
         # mode 3D : la machine remplit toute la fenêtre, et lit les projets et les réglages du logiciel
         try:
             r5 = panel._eval("(async()=>{try{const l=await mfPc.call('lib');const a=await mfPc.call('app.get');"
-                             "return JSON.stringify({projects:Array.isArray(l.projects),v:a.version,pages:!document.querySelector('#view-flmake').hidden})}"
+                             "return JSON.stringify({projects:Array.isArray(l.projects),v:a.version,pages:!document.querySelector('#view-flmake').hidden,menu:(()=>{const e=new MouseEvent('contextmenu',{bubbles:true,cancelable:true});document.body.dispatchEvent(e);return e.defaultPrevented})()})}"
                              "catch(e){return JSON.stringify({e:String(e)})}})()")
             res["app"] = json.loads(r5) if isinstance(r5, str) else r5
             show("search")
@@ -3066,7 +3032,8 @@ def manager_window(selftest=False, embedtest=None):
     panel.service.on_app = {k: in_ui(f) for k, f in {
         "online": app_online, "folder.pick": change_proj_dir, "folder.open": open_folder, "tpl.pick": pick_tpl, "tpl.help": help_tpl,
         "fl.pick": pick_fl, "fl.test": test_make, "script.install": inst_script, "script.help": help_script, "dev.add": add_dev,
-        "tunebat": tb_verify, "youtube": yt_click, "update": upd, "base.open": lambda: _open_path(P.base), "log": lambda: _open_path(P.log)}.items()}
+        "tunebat": tb_verify, "youtube": yt_click, "update": upd, "base.open": lambda: _open_path(P.base), "log": lambda: _open_path(P.log),
+        "uninstall": lambda: root.after(300, remove) and ""}.items()}
 
     def app_set(k, v):  # réglage changé dans la page : les pages du logiciel montrent la même chose
         sw = {"mode3d": sw_3d, "remote": sw_remote, "tunebat_analyzer": sw_tba, "analyse_locale": sw_local, "fl.on": sw_on, "fl.open": sw_open}.get(k)
