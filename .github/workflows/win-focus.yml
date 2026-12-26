@@ -1,0 +1,23 @@
+# Le clavier dans le logiciel PC : clique et tape dans la barre de recherche sur un vrai Windows. Ne publie rien.
+name: Clavier dans le logiciel PC (essai)
+
+on:
+  push:
+    paths:
+      - 'scripts/win-focus.py'
+      - '.github/workflows/win-focus.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  clavier:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -X utf8 scripts/win-focus.py
