@@ -1500,21 +1500,23 @@ function adFreeFrame(vid) {
   let ended = false;
   let gone = false;
   let dog = 0;
-  const fake = { adFree: true, vid, audio: a, contentWindow: null, remove() { gone = true; clearInterval(dog); try { a.pause(); a.removeAttribute('src'); a.load(); } catch { /* rien */ } } };
+  // busy : le son d'une autre prod se cherche ; l'ancienne se tait tout de suite. want : la lancer dès qu'il est là
+  let want = false;
+  const fake = { adFree: true, busy: false, vid, audio: a, contentWindow: null, remove() { gone = true; clearInterval(dog); try { a.pause(); a.removeAttribute('src'); a.load(); } catch { /* rien */ } } };
   const live = () => player.frame === fake && !gone;
-  const stateNow = () => (ended ? 0 : a.paused ? (a.currentTime > 0 ? 2 : 5) : a.readyState < 3 ? 3 : 1);
-  const info = () => { if (live()) ytEvent({ event: 'infoDelivery', info: { playerState: stateNow(), currentTime: a.currentTime || 0, duration: Number.isFinite(a.duration) ? a.duration : 0 } }); };
+  const stateNow = () => (fake.busy ? -1 : ended ? 0 : a.paused ? (a.currentTime > 0 ? 2 : 5) : a.readyState < 3 ? 3 : 1);
+  const info = () => { if (live()) ytEvent({ event: 'infoDelivery', info: { playerState: stateNow(), currentTime: fake.busy ? 0 : a.currentTime || 0, duration: !fake.busy && Number.isFinite(a.duration) ? a.duration : 0 } }); };
   ['playing', 'pause', 'waiting', 'timeupdate', 'loadedmetadata', 'seeked'].forEach((ev) => a.addEventListener(ev, () => { if (ev === 'playing') ended = false; info(); }));
   const isDirect = () => Boolean(adFreeCache.get(fake.vid)?.direct) && !a.src.startsWith('blob:') && a.src === adFreeCache.get(fake.vid)?.url;
   // Le lien direct a coupé (YouTube ferme la connexion d'un lecteur web) : on reprend au même
   // endroit sur le son entier téléchargé à côté
   let rescuing = false;
   const rescue = async () => {
-    if (rescuing || !live() || !isDirect()) return false;
+    if (rescuing || fake.busy || !live() || !isDirect()) return false;
     rescuing = true;
     const id = fake.vid;
     const pos = a.currentTime || 0;
-    const want = Boolean(player.item) && !player.userPaused;
+    const go = Boolean(player.item) && !player.userPaused;
     try {
       const url = await withTimeout(adFreeWholeOf(id), 60000);
       if (!url || !live() || fake.vid !== id) return false;
@@ -1523,11 +1525,12 @@ function adFreeFrame(vid) {
       a.src = url;
       await new Promise((ok, no) => { a.addEventListener('loadedmetadata', ok, { once: true }); a.addEventListener('error', no, { once: true }); });
       try { a.currentTime = pos; } catch { /* début */ }
-      if (want) a.play().catch(() => info());
+      if (go) a.play().catch(() => info());
       return true;
     } catch { return false; } finally { rescuing = false; }
   };
   a.addEventListener('ended', () => {
+    if (fake.busy) return;  // la fin de l'ancienne prod
     // fin trop tôt (le lien a coupé en plein milieu) : on reprend, ce n'est pas la fin de la prod
     // (la vraie durée est dans le lien de YouTube : « dur= »)
     const full = Number((a.src.match(/[?&]dur=(\d+(?:\.\d+)?)/) || [])[1]) || (Number.isFinite(a.duration) ? a.duration : 0);
@@ -1538,7 +1541,7 @@ function adFreeFrame(vid) {
   let lastT = -1;
   let stuck = 0;
   dog = setInterval(() => {
-    if (!live()) return;
+    if (!live() || fake.busy) return;
     const playing = !a.paused && !ended && a.getAttribute('src');
     stuck = playing && (a.readyState < 3 || a.currentTime === lastT) ? stuck + 1 : 0;
     lastT = a.currentTime;
@@ -1546,7 +1549,7 @@ function adFreeFrame(vid) {
   }, 1000);
   // son illisible (lien expiré, serveur Piped en panne) : lecteur YouTube à la place
   a.addEventListener('error', async () => {
-    if (!live() || !a.getAttribute('src') || rescuing) return;
+    if (!live() || !a.getAttribute('src') || rescuing || fake.busy) return;
     const c = adFreeCache.get(fake.vid);
     if (c?.direct) {  // lien direct illisible : le son entier, sinon Piped, avant le lecteur YouTube
       const pos = a.currentTime || 0;
@@ -1561,12 +1564,19 @@ function adFreeFrame(vid) {
   const load = async (id, play, at = 0) => {
     fake.vid = id;
     ended = false;
+    fake.busy = true;
+    want = play;
+    // écran éteint : muet au lieu d'arrêté, sinon le téléphone endort la page avant la prod suivante
+    if (document.hidden && !a.paused) a.muted = true; else a.pause();
+    if (player.ready) info();
     try {
       const url = await adFreeSrc(id);
       if (gone || fake.vid !== id) return;
+      fake.busy = false;
       a.src = url;
+      a.muted = false;
       if (at > 0) a.addEventListener('loadedmetadata', () => { try { a.currentTime = at; } catch { /* début */ } }, { once: true });
-      if (play) a.play().catch(() => info());
+      if (want) a.play().catch(() => info());
       // le son entier se prépare à côté : une coupure du lien direct ne s'entend presque pas
       if (adFreeCache.get(id)?.direct) setTimeout(() => { if (live() && fake.vid === id) adFreeWholeOf(id).catch(() => {}); }, 1500);
       if (live() && !player.ready) ytEvent({ event: 'onReady' });
@@ -1578,16 +1588,23 @@ function adFreeFrame(vid) {
   const fallBack = (id) => {
     if (!adFreeCache.has(id) && !adFreeDirectOk()) local.set('adFreeDown', Date.now());
     adFreeCache.delete(id);
-    const want = Boolean(player.item) && !player.userPaused;
+    const go = Boolean(player.item) && !player.userPaused;
     player.ready = false;
     if (adFreeOn() && !adFreeAllow.has(id)) { adFreeRefused(id); return; }
-    createYtFrame(id, want);
+    createYtFrame(id, go);
   };
   fake.contentWindow = {
     postMessage(msg) {
       let d;
       try { d = typeof msg === 'string' ? JSON.parse(msg) : msg; } catch { return; }
       const args = d?.args || [];
+      if (fake.busy) {  // l'ancien son est encore là : on n'y touche plus
+        if (d?.func === 'playVideo') want = true;
+        else if (d?.func === 'pauseVideo' || d?.func === 'stopVideo') { want = false; a.pause(); }
+        else if (d?.func === 'loadVideoById') load(String(args[0] || ''), true);
+        else if (d?.func === 'setVolume') a.volume = Math.max(0, Math.min(1, (Number(args[0]) || 0) / 100));
+        return;
+      }
       switch (d?.func) {
         case 'playVideo': if (a.getAttribute('src')) { if (ended) { a.currentTime = 0; ended = false; } a.play().catch(() => info()); } break;
         case 'pauseVideo': a.pause(); break;
@@ -1664,6 +1681,7 @@ function playItem(item) {
   if (player.frame && !player.frame.adFree && adFreeOn() && !adFreeAllow.has(vid)) { destroyFrame(); player.ready = false; }
   if (!player.frame) createFrame(vid, true);
   else if (player.ready) startVideo();
+  else if (player.frame.adFree && player.loadedVid !== vid) { player.loadedVid = vid; player.frame.load(vid, false); }  // il préparait une autre prod
   // sinon : le lecteur finit de charger, onPlayerReady lancera la vidéo
   later(() => { if (!player.ready) playerBlocked('Le lecteur YouTube ne répond pas. Vérifie ta connexion.', true); }, 9000);
   renderMini();
@@ -1679,7 +1697,11 @@ function startVideo() {
   }
   // Lecture auto refusée (souvent sur iPhone) : on relance, puis on demande un toucher.
   later(() => { if (player.item && !isPlaying() && player.state !== 0 && player.state !== 2) ytSend('playVideo'); }, 2200);
-  later(() => { if (player.item && !isPlaying() && player.state !== 0 && player.state !== 2) { player.status = 'tap'; renderMini(); } }, 4500);
+  const ask = () => {
+    if (player.frame?.busy) { later(ask, 1500); return; }  // le son se cherche encore : « Chargement… »
+    if (player.item && !isPlaying() && player.state !== 0 && player.state !== 2) { player.status = 'tap'; renderMini(); }
+  };
+  later(ask, 4500);
 }
 
 function onPlayerReady() {
