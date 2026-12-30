@@ -115,6 +115,22 @@ export function spField(prims) {
     }
     return best;
   };
+  // le même champ, exact à moins de `margin` de la surface, mais bien plus rapide : l'espace est rangé en
+  // cases, chaque case ne connaît que les formes proches d'elle
+  f.fast = (lo, hi, margin, S) => {
+    const nx = Math.max(1, Math.ceil((hi[0] - lo[0]) / S)), ny = Math.max(1, Math.ceil((hi[1] - lo[1]) / S)), nz = Math.max(1, Math.ceil((hi[2] - lo[2]) / S));
+    const cells = new Array(nx * ny * nz);
+    const near = (list, a) => list.filter((p) => { let s = 0; for (let i = 0; i < 3; i++) s += Math.max(p.box[i] - a[i] - S, 0, a[i] - p.box[i + 3]) ** 2; return Math.sqrt(s) - p.amp - p.k <= margin; });
+    const cl = (v, n) => (v < 0 ? 0 : v >= n ? n - 1 : v);
+    const at = (x, y, z) => {
+      if (x < lo[0] || y < lo[1] || z < lo[2] || x > lo[0] + nx * S || y > lo[1] + ny * S || z > lo[2] + nz * S) return null;
+      const i = cl(Math.floor((x - lo[0]) / S), nx), j = cl(Math.floor((y - lo[1]) / S), ny), k = cl(Math.floor((z - lo[2]) / S), nz), q = i + nx * (j + ny * k);
+      return (cells[q] ||= (() => { const a = [lo[0] + i * S, lo[1] + j * S, lo[2] + k * S]; return spField([...near(add, a), ...near(sub, a)]); })());
+    };
+    const g = (x, y, z) => { const c = at(x, y, z); return c ? Math.min(c(x, y, z), 1e8) : f(x, y, z); };
+    g.nearest = (x, y, z) => at(x, y, z)?.nearest(x, y, z) || f.nearest(x, y, z);
+    return g;
+  };
   return f;
 }
 // boîte englobant toutes les formes ajoutées (+ marge)
@@ -134,6 +150,7 @@ export function spMesh(f, lo, hi, h) {
   for (let k = 0; k < cz; k++) for (let j = 0; j < cy; j++) for (let i = 0; i < cx; i++) G[i + cx * (j + cy * k)] = f(lo[0] + i * C * h, lo[1] + j * C * h, lo[2] + k * C * h);
   const band = (C * 0.87 + 2.5) * h;
   const F = new Float32Array(nx * ny * nz);
+  const ff = f.fast ? f.fast(lo, hi, band + 2 * h, 10 * h) : f;
   let evals = 0;
   for (let k = 0; k < nz; k++) {
     const kk = Math.min(cz - 1, Math.round(k / C));
@@ -142,7 +159,7 @@ export function spMesh(f, lo, hi, h) {
       for (let i = 0; i < nx; i++) {
         const q = G[Math.min(cx - 1, Math.round(i / C)) + cx * (jj + cy * kk)];
         if (Math.abs(q) > band) { F[i + nx * (j + ny * k)] = q; continue; }
-        F[i + nx * (j + ny * k)] = f(lo[0] + i * h, lo[1] + j * h, lo[2] + k * h);
+        F[i + nx * (j + ny * k)] = ff(lo[0] + i * h, lo[1] + j * h, lo[2] + k * h);
         evals++;
       }
     }

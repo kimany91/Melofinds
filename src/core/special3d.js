@@ -88,7 +88,10 @@ function spChaines(dur, seed, camSeed, opt) {
     const look = [spLerp(c.P[0], M[0], 0.12), spLerp(c.P[1], M[1], 0.12), spLerp(c.P[2], M[2], 0.12)];
     const low = c.P[1] < 0.6 ? 0.35 : 0;  // chaînes des pieds : la caméra descend au ras du sol
     keys.push({ t: S * (i + 0.4), p: at(1.75, 0.45, -0.25 + low), l: look, roll: -0.05 * mir, fov: 40, k: 0.35 });
-    keys.push({ t: S * (i + 0.9), p: at(1.2, -0.2, 0.05 + low * 0.6), l: look, roll: 0.03 * mir, fov: 35, k: 0.35 });
+    const to = (f) => [spLerp(c.P[0], M[0], f), spLerp(c.P[1], M[1] + 0.1, f), spLerp(c.P[2], M[2], f)];
+    keys.push({ t: S * (i + 0.76), p: at(1.3, 0.05, 0.05 + low * 0.7), l: to(0.14), roll: 0.03 * mir, fov: 38, k: 0.4 });
+    // la chaîne vient de casser : le regard file jusqu'à lui, on voit ce que ça lui fait
+    keys.push({ t: S * (i + 0.98), p: at(1.45, -0.3, 0.25 + low * 0.8), l: to(0.9), roll: 0.02 * mir, fov: 48, k: 0.6 });
     if (i < n - 1) {  // le tour jusqu'à la chaîne suivante : rapide, autour de lui
       const a2 = list[i + 1].a;
       let da = a2 - c.a;
@@ -800,6 +803,29 @@ export function w3dSpecialPlan(name, dur, seed = 1, camSeed = 1, opt = {}) {
   return spSquelette(dur, seed, camSeed);
 }
 // la caméra à l'instant t : {x,y,z, lx,ly,lz, roll, fov}
+// tourne le regard juste ce qu'il faut pour garder le sujet dans l'image (format vertical) : [x, z] et la hauteur
+// de son corps entre y0 et y1 ; w : force (0 à 1). La caméra elle-même ne bouge pas.
+function spAim(c, x, y0, y1, z, w) {
+  if (w <= 0) return;
+  const lx = c.lx - c.x, ly = c.ly - c.y, lz = c.lz - c.z, h = Math.hypot(lx, lz), L = Math.hypot(h, ly) || 1;
+  const sx = x - c.x, sz = z - c.z, sh = Math.max(0.3, Math.hypot(sx, sz));
+  let yaw = Math.atan2(lx, lz), pit = Math.atan2(ly, h);
+  let d = Math.atan2(sx, sz) - yaw;
+  d = Math.atan2(Math.sin(d), Math.cos(d));
+  const hv = (c.fov * Math.PI) / 360, ay = Math.atan(Math.tan(hv) * 0.5625) * 0.55, ap = hv * 0.55;
+  w *= 1 - spSmooth(2.3, 3, Math.abs(d));  // passe derrière la caméra : on ne fait pas demi-tour d'un coup
+  yaw += (d - spClamp(d, -ay, ay)) * w;
+  const a = Math.atan2(spClamp(c.y + Math.tan(pit) * sh, y0, y1) - c.y, sh) - pit;
+  pit += (a - spClamp(a, -ap, ap)) * w;
+  c.lx = c.x + Math.sin(yaw) * Math.cos(pit) * L; c.ly = c.y + Math.sin(pit) * L; c.lz = c.z + Math.cos(yaw) * Math.cos(pit) * L;
+}
+const spSmooth = (a, b, x) => spE((x - a) / (b - a));
+// la chaîne vient de casser : le regard file jusqu'à lui, puis part vers la suivante
+function spChainAim(plan, t) {
+  let w = 0;
+  plan.chains.forEach((c, i) => { const n = plan.chains[i + 1]; w = Math.max(w, spSmooth(c.tb + 0.1, c.tb + 0.45, t) * (n ? 1 - spSmooth(n.tb - 0.62, n.tb - 0.15, t) : 1)); });
+  return w * (1 - spSmooth(plan.tl.blast - 0.4, plan.tl.blast, t));
+}
 export function w3dSpecialCam(plan, t) {
   let c;
   if (plan.name === 'prison') c = spPrisonCam(plan, t);
@@ -826,5 +852,7 @@ export function w3dSpecialCam(plan, t) {
   if (f > -Infinity) c.y = spSoftMax(c.y, f, 0.6);
   w3dSpecialKeep(plan, t, c);
   c.lx += c.x - x0; c.ly += c.y - y0; c.lz += c.z - z0;
+  if (plan.name === 'squelette') { const s = w3dSkelAt(plan, t), g = w3dSkelGround(plan, s.x, s.z); spAim(c, s.x, g + 0.35, g + 1.6, s.z, 1); }
+  if (plan.name === 'chaines') spAim(c, 0, 0.5, 1.5, 0, spChainAim(plan, t));
   return c;
 }
