@@ -49,6 +49,10 @@ export function analyzeVideo(video, plan) {
   if (video.views) score += Math.min(8, Math.log10(video.views + 1) * 1.3);
   if (!isBeat) score -= 30;
 
+  // Artiste ou mot précis demandé : une vidéo qui n'a rien à voir (ni lui, ni un artiste proche, ni
+  // son style) reste visible, mais après les autres
+  const onTopic = !plan?.terms?.length || [...plan.terms, ...plan.artists.map((a) => a.name)].some((t) => hasWord(nt, normalize(t)))
+    || styles.some((s) => plan.genres.some((g) => g.id === s.id));
   const keyLines = extractKeyLines(description);
-  return { ...video, license, bpm, key, styles, moods, isBeat, keyLines, score: Math.round(score * 10) / 10 };
+  return { ...video, onTopic, license, bpm, key, styles, moods, isBeat, keyLines, score: Math.round(score * 10) / 10 };
 }

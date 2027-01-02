@@ -106,6 +106,15 @@ const FILLER = new Set(('a au aux avec beat beats ce cette comme d de des du en 
   + 'tes ton tu type un une veux vibe vibes cherche cherches trouve trouver album albums truc trucs y free profit for ffp bpm hard')
   .split(' '));
 
+// Une lettre en trop, en moins, changée, ou deux inversées
+function nearWord(a, b) {
+  if (a === b) return true;
+  if (a.length < 3 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  const x = a.slice(i); const y = b.slice(i);
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x.length > 1 && x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+}
+
 /** Ce que l'algo n'a pas reconnu dans ta demande (« yeezus », un nom de beatmaker…) */
 function leftoverWords(n, { moods, instruments, found, albums }) {
   let t = ` ${n} `;
@@ -116,8 +125,12 @@ function leftoverWords(n, { moods, instruments, found, albums }) {
   for (const m of moods) m.matched.forEach(cut);
   for (const i of NORM_INSTR) if (instruments.includes(i.id)) i.nwords.forEach(cut);
   t = t.replace(/\b\d{2,3}\s*bpm\b|\bbpm\s*\d{2,3}\b/g, ' ');
-  return t.split(/[^a-z0-9$&']+/).filter((w) => w.length > 1 && !FILLER.has(w)).join(' ').trim();
+  // « travis scot » : « scot » est un bout mal écrit de l'artiste reconnu, pas un autre mot à chercher
+  const parts = found.flatMap((f) => normalize(f.name).split(/[^a-z0-9$]+/)).filter((w) => w.length > 3);
+  return t.split(/[^a-z0-9$&']+/).filter((w) => w.length > 1 && !FILLER.has(w) && !parts.some((p) => nearWord(w, p))).join(' ').trim();
 }
+// L'année des « type beat » récents : en janvier et début février, presque tout est encore daté de l'année d'avant
+export const recentYear = (now = Date.now()) => new Date(now - 45 * 864e5).getFullYear();
 // Nom à taper sur YouTube (« Bu$hi » → « Bushi », apostrophes simples)
 const ytName = (name) => name.replace(/[’‘]/g, "'").replace(/\$/g, 's');
 
@@ -267,7 +280,7 @@ export function buildPlan(prompt = '', opts = {}) {
     addQuery(`${free} type beat${sfx}`, `« ${free} » tel quel`);
     if (!top || top.score <= 0 || !found.length) {
       addQuery(`${free} instrumental${sfx}`, `« ${free} » tel quel`);
-      addQuery(`${free} type beat 2026${sfx}`, `« ${free} » tel quel`);
+      addQuery(`${free} type beat ${recentYear()}${sfx}`, `« ${free} » tel quel`);
     }
   }
 
@@ -278,7 +291,7 @@ export function buildPlan(prompt = '', opts = {}) {
     ...named.slice(0, 2).map((a) => ({ name: a.name, why: 'artiste que tu as cité', with: null }))];
   for (const d of direct) addQuery(`${d.name} type beat${sfx}`, d.why);
   for (const d of direct) {
-    addQuery(`${d.name} type beat 2026${sfx}`, `${d.why} (récentes)`);
+    addQuery(`${d.name} type beat ${recentYear()}${sfx}`, `${d.why} (récentes)`);
     addQuery(`type beat ${d.name}${sfx}`, d.why);
     if (d.with) addQuery(`${d.name} x ${d.with} type beat${sfx}`, `${d.why}, façon ${d.with}`);
   }

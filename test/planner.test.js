@@ -67,3 +67,11 @@ test('BPM et tonalité', () => {
   assert.equal(extractKey('', '🎹 Beat made in FL'), null);
   assert.equal(extractKey('', '150 BPM am I right'), null);
 });
+
+test('nom mal écrit : l’artiste, sans chercher le bout mal écrit', () => {
+  for (const q of ['travis scot', 'travis scottt', 'Travis Scott']) {
+    const p = buildPlan(q, { licenses: ['ffp', 'upto'], device: 'mobile', depth: 'rapide' });
+    assert.ok(p.queries[0].q.startsWith('Travis Scott type beat'), `${q} → ${p.queries[0].q}`);
+    assert.deepEqual(p.terms, ['Travis Scott']);
+  }
+});

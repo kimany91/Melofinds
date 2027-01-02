@@ -366,7 +366,7 @@ mark.kw { background: none; color: var(--text); font-weight: 700; text-decoratio
 .qlist a:hover { color: var(--text); }
 
 /* toast */
-.toast { position: fixed; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom, 0px)); z-index: 90; display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px); padding: 11px 16px; border-radius: 10px; background: var(--text); color: var(--bg); font-weight: 700; font-size: 14px; box-shadow: var(--shadow); transform: translate(-50%, 24px); opacity: 0; pointer-events: none; transition: transform .35s var(--ease), opacity .25s; }
+.toast { position: fixed; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom, 0px)); z-index: 90; display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 32px); padding: 11px 16px; border-radius: 10px; background: var(--text); color: var(--bg); font-weight: 700; font-size: 14px; box-shadow: var(--shadow); transform: translate(-50%, 24px); opacity: 0; pointer-events: none; transition: transform .35s var(--ease), opacity .25s; }
 .toast.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
 .toast button { border: 0; background: none; color: var(--accent-strong); font-weight: 700; padding: 0; }
 
@@ -1834,7 +1834,7 @@ html.m3-hold :is(main, header.top) { pointer-events: none; }
         <button type="button" class="link" id="howBtn">Comment j’ai cherché</button>
       </div>
     </div>
-    <p class="build-stamp">Version du 30/12/2026 à 01:55</p>
+    <p class="build-stamp">Version du 02/01/2027 à 01:03</p>
   </section>
 
   <!-- ================= FAVORIS ================= -->
@@ -3770,6 +3770,15 @@ const FILLER = new Set(('a au aux avec beat beats ce cette comme d de des du en 
   + 'tes ton tu type un une veux vibe vibes cherche cherches trouve trouver album albums truc trucs y free profit for ffp bpm hard')
   .split(' '));
 
+// Une lettre en trop, en moins, changée, ou deux inversées
+function nearWord(a, b) {
+  if (a === b) return true;
+  if (a.length < 3 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  const x = a.slice(i); const y = b.slice(i);
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x.length > 1 && x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+}
+
 /** Ce que l'algo n'a pas reconnu dans ta demande (« yeezus », un nom de beatmaker…) */
 function leftoverWords(n, { moods, instruments, found, albums }) {
   let t = ` ${n} `;
@@ -3780,8 +3789,12 @@ function leftoverWords(n, { moods, instruments, found, albums }) {
   for (const m of moods) m.matched.forEach(cut);
   for (const i of NORM_INSTR) if (instruments.includes(i.id)) i.nwords.forEach(cut);
   t = t.replace(/\b\d{2,3}\s*bpm\b|\bbpm\s*\d{2,3}\b/g, ' ');
-  return t.split(/[^a-z0-9$&']+/).filter((w) => w.length > 1 && !FILLER.has(w)).join(' ').trim();
+  // « travis scot » : « scot » est un bout mal écrit de l'artiste reconnu, pas un autre mot à chercher
+  const parts = found.flatMap((f) => normalize(f.name).split(/[^a-z0-9$]+/)).filter((w) => w.length > 3);
+  return t.split(/[^a-z0-9$&']+/).filter((w) => w.length > 1 && !FILLER.has(w) && !parts.some((p) => nearWord(w, p))).join(' ').trim();
 }
+// L'année des « type beat » récents : en janvier et début février, presque tout est encore daté de l'année d'avant
+const recentYear = (now = Date.now()) => new Date(now - 45 * 864e5).getFullYear();
 // Nom à taper sur YouTube (« Bu$hi » → « Bushi », apostrophes simples)
 const ytName = (name) => name.replace(/[’‘]/g, "'").replace(/\$/g, 's');
 
@@ -3931,7 +3944,7 @@ function buildPlan(prompt = '', opts = {}) {
     addQuery(`${free} type beat${sfx}`, `« ${free} » tel quel`);
     if (!top || top.score <= 0 || !found.length) {
       addQuery(`${free} instrumental${sfx}`, `« ${free} » tel quel`);
-      addQuery(`${free} type beat 2026${sfx}`, `« ${free} » tel quel`);
+      addQuery(`${free} type beat ${recentYear()}${sfx}`, `« ${free} » tel quel`);
     }
   }
 
@@ -3942,7 +3955,7 @@ function buildPlan(prompt = '', opts = {}) {
     ...named.slice(0, 2).map((a) => ({ name: a.name, why: 'artiste que tu as cité', with: null }))];
   for (const d of direct) addQuery(`${d.name} type beat${sfx}`, d.why);
   for (const d of direct) {
-    addQuery(`${d.name} type beat 2026${sfx}`, `${d.why} (récentes)`);
+    addQuery(`${d.name} type beat ${recentYear()}${sfx}`, `${d.why} (récentes)`);
     addQuery(`type beat ${d.name}${sfx}`, d.why);
     if (d.with) addQuery(`${d.name} x ${d.with} type beat${sfx}`, `${d.why}, façon ${d.with}`);
   }
@@ -4090,8 +4103,12 @@ function analyzeVideo(video, plan) {
   if (video.views) score += Math.min(8, Math.log10(video.views + 1) * 1.3);
   if (!isBeat) score -= 30;
 
+  // Artiste ou mot précis demandé : une vidéo qui n'a rien à voir (ni lui, ni un artiste proche, ni
+  // son style) reste visible, mais après les autres
+  const onTopic = !plan?.terms?.length || [...plan.terms, ...plan.artists.map((a) => a.name)].some((t) => hasWord(nt, normalize(t)))
+    || styles.some((s) => plan.genres.some((g) => g.id === s.id));
   const keyLines = extractKeyLines(description);
-  return { ...video, license, bpm, key, styles, moods, isBeat, keyLines, score: Math.round(score * 10) / 10 };
+  return { ...video, onTopic, license, bpm, key, styles, moods, isBeat, keyLines, score: Math.round(score * 10) / 10 };
 }
 
 
@@ -10877,7 +10894,8 @@ function adFreeFrame(vid) {
     adFreeCache.delete(id);
     const go = Boolean(player.item) && !player.userPaused;
     player.ready = false;
-    if (adFreeOn() && !adFreeAllow.has(id)) { adFreeRefused(id); return; }
+    // prod seulement préparée d'avance : pas de message, personne n'a appuyé sur lecture
+    if (adFreeOn() && !adFreeAllow.has(id)) { if (player.item) adFreeRefused(id); else destroyFrame(); return; }
     createYtFrame(id, go);
   };
   fake.contentWindow = {
@@ -12489,19 +12507,41 @@ function markPiped(api, ok) {
   if (local.get('pipedGood', null) === api) local.set('pipedGood', null);
 }
 
-// Appelle le premier serveur qui répond (en commençant par celui qui a marché).
-async function pipedGet(path, { stick = true, only = null } = {}) {
-  const list = only ? [only] : await pipedInstances();
-  let lastErr = null;
-  for (const api of list.slice(0, 8)) {
-    try {
-      const body = await fetchJson(`${api}${path}`);
-      if (stick) markPiped(api, true);
-      return { body, api };
-    } catch (e) { lastErr = e; if (stick) markPiped(api, false); }
-  }
-  throw { code: 'piped_down', message: String(lastErr?.message || lastErr?.status || 'aucun serveur ne répond') };
+// Appelle le premier serveur qui répond (en commençant par celui qui a marché). Un serveur
+// muet n'est pas attendu : le suivant part au bout de 2,5 s, et la première bonne réponse gagne.
+// `good` dit si la réponse est utilisable : certains serveurs bloqués par YouTube répondent
+// « 0 résultat » au lieu d'une erreur, on passe alors au suivant.
+async function pipedGet(path, { stick = true, only = null, good = null } = {}) {
+  const list = (only ? [only] : await pipedInstances()).slice(0, 10);
+  return new Promise((resolve, reject) => {
+    let next = 0, left = list.length, over = false, timer = 0, empty = null, empties = 0, lastErr = null;
+    const bad = [];
+    const end = (fn, v) => { over = true; clearTimeout(timer); fn(v); };
+    const launch = () => {
+      clearTimeout(timer);
+      if (over || next >= list.length) return;
+      const api = list[next++];
+      if (next < list.length) timer = setTimeout(launch, 2500);
+      fetchJson(`${api}${path}`).then((body) => {
+        if (over) return;
+        if (good && !good(body)) { empty ||= { body, api }; empties++; throw { message: 'réponse vide' }; }
+        // en panne seulement si un autre a répondu : sans réseau, aucun serveur n'est en faute
+        if (stick) { bad.forEach((x) => markPiped(x, false)); markPiped(api, true); }
+        end(resolve, { body, api });
+      }).catch((e) => {
+        if (over) return;
+        lastErr = e; bad.push(api); left--;
+        if (!left || empties >= 4) {
+          // plusieurs serveurs d'accord : il n'y a vraiment rien
+          if (empties >= 2) end(resolve, empty);
+          else end(reject, { code: 'piped_down', message: String(lastErr?.message || lastErr?.status || 'aucun serveur ne répond') });
+        } else launch();
+      });
+    };
+    launch();
+  });
 }
+const pipedHasVideos = (body) => (body?.items || []).some((it) => pipedId(it));
 
 function enAgeToFr(s) {
   const m = String(s || '').match(/(\d+)\s*(second|minute|hour|day|week|month|year)s?\s+ago/i);
@@ -12526,39 +12566,84 @@ function pipedChannelInfo(cur, it) {
   if (it.uploaded > 0) cur.ts = it.uploaded;
 }
 
+// L'appli Android cherche aussi elle-même sur YouTube (sans serveur entre les deux)
+const nativeSearchOk = () => isNative() && nativeYt.used;
+async function nativeSearch(q) {
+  const res = await withTimeout(mfn().usedBySearch({ queries: [q], sc: false }), 20000);
+  return (res?.items || []).filter((v) => v.service === 'yt' && /^[\w-]{11}$/.test(v.id || ''));
+}
+function nativeAdd(list, q, add) {
+  for (const v of list) {
+    if (v.duration > 0 && v.duration < 61) continue;  // shorts
+    add({ id: v.id, title: v.title || '', views: v.views > 0 ? v.views : null }, q);
+    const cur = session.items.get(v.id);
+    if (!cur) continue;
+    if (v.duration > 0) cur.duration ||= v.duration;
+    if (v.uploader) cur.channel ||= String(v.uploader).slice(0, 80);
+    cur.channelId ||= (String(v.uploaderUrl || '').match(/\/channel\/(UC[\w-]{22})/) || [])[1];
+  }
+}
 async function pipedSearch(queries, add, before) {
   let doneQ = 0;
-  let failures = 0;
   let firstErr = null;
   const pages = device === 'mobile' ? 1 : 2;
-  await pool(queries, 3, async (q) => {
-    try {
-      let { body, api } = await pipedGet(`/search?q=${encodeURIComponent(q)}&filter=videos`);
-      for (let p = 0; p < pages && body; p++) {
-        for (const it of body.items || []) {
-          const id = pipedId(it);
-          if (!id || it.type !== 'stream' || it.isShort) continue;
-          add({ id, title: it.title || '', views: it.views }, q, it.shortDescription || '');
-          const cur = session.items.get(id);
-          if (cur && it.duration > 0) cur.duration = it.duration;
-          if (cur) pipedChannelInfo(cur, it);
-          if (cur && cur.status === 'pending') {
-            if (it.views >= 0) { cur.viewCount = it.views; cur.views = fmtViews(it.views); }
-            if (it.uploaded > 0) cur.age = ageFrom(new Date(it.uploaded).toISOString());
-            else if (it.uploadedDate) cur.age = enAgeToFr(it.uploadedDate);
-          }
+  const mine = session;
+  if (isNative() && !nativeYt.checked) await withTimeout(nativeReady, 4000).catch(() => {});
+  const viaPiped = async (q) => {
+    let { body, api } = await pipedGet(`/search?q=${encodeURIComponent(q)}&filter=videos`, { good: pipedHasVideos });
+    let n = 0;
+    for (let p = 0; p < pages && body && session === mine; p++) {
+      for (const it of body.items || []) {
+        const id = pipedId(it);
+        if (!id || it.type !== 'stream' || it.isShort) continue;
+        n++;
+        add({ id, title: it.title || '', views: it.views }, q, it.shortDescription || '');
+        const cur = session.items.get(id);
+        if (cur && it.duration > 0) cur.duration = it.duration;
+        if (cur) pipedChannelInfo(cur, it);
+        if (cur && cur.status === 'pending') {
+          if (it.views >= 0) { cur.viewCount = it.views; cur.views = fmtViews(it.views); }
+          if (it.uploaded > 0) cur.age = ageFrom(new Date(it.uploaded).toISOString());
+          else if (it.uploadedDate) cur.age = enAgeToFr(it.uploadedDate);
         }
-        if (p + 1 < pages && body.nextpage) {
-          try { body = (await fetchJson(`${api}/nextpage/search?nextpage=${encodeURIComponent(body.nextpage)}&q=${encodeURIComponent(q)}&filter=videos`)); } catch { body = null; }
-        } else body = null;
       }
-    } catch (e) { failures++; firstErr ||= e; }
-    doneQ++;
+      if (p + 1 < pages && body.nextpage) {
+        try { body = (await fetchJson(`${api}/nextpage/search?nextpage=${encodeURIComponent(body.nextpage)}&q=${encodeURIComponent(q)}&filter=videos`)); } catch { body = null; }
+      } else body = null;
+    }
+    return n;
+  };
+  // une recherche : les serveurs et (dans l'appli) le téléphone en même temps ; un seul suffit
+  const one = async (q) => {
+    const srv = viaPiped(q);
+    if (!nativeSearchOk()) return srv;
+    srv.catch(() => {});
+    let n = 0, err = null;
+    try { const got = await nativeSearch(q); nativeAdd(got, q, add); n = got.length; } catch (e) { err = e; }
+    // le téléphone a trouvé : les serveurs n'ont plus que 4 s pour compléter (dates, descriptions)
+    try { n += n >= 5 ? await withTimeout(srv, 4000) : await srv; } catch (e) { if (!n) throw err && !e?.code ? err : e; }
+    return n;
+  };
+  const answered = new Set();
+  const t0 = Date.now();
+  const round = (list, count) => pool(list, 3, async (q) => {
+    try { await one(q); answered.add(q); } catch (e) { firstErr ||= e; }
+    if (count) doneQ++;
     setStatus(`Je cherche sur YouTube… ${session.items.size - before} vidéos trouvées`, 0.08 + 0.3 * (doneQ / queries.length));
   });
+  await round(queries, true);
+  // celles qui n'ont pas eu de réponse repartent une fois (le bon serveur est connu maintenant) :
+  // sinon il ne resterait que les sons voisins, pas l'artiste demandé
+  const lost = () => queries.filter((q) => !answered.has(q));
+  if (lost().length && (answered.size || Date.now() - t0 < 15000)) { setStatus('Un serveur n’a pas répondu, je réessaie…', 0.38); await round(lost(), false); }
+  const failures = lost().length;
+  // jamais comptées comme faites : « Plus de résultats » et « Réessayer » les relancent
+  session.done = session.done.filter((q) => answered.has(q) || !queries.includes(q));
+  session.lost = failures;
   const pending = [...session.items.values()].filter((i) => i.status === 'pending').slice(0, LIMITS().read);
   if (!pending.length) {
     if (failures === queries.length && firstErr) throw firstErr;
+    if (!session.items.size) { session.lost = 0; setStatus(null); showNotice('empty'); return false; }
     setStatus('Aucune nouvelle vidéo pour ces recherches. Essaie d’autres mots.', 1, true);
     return false;
   }
@@ -13136,7 +13221,10 @@ function showNotice(kind, extra, detail) {
   if (!kind) { box.replaceChildren(); return; }
   const retry = h('button', { type: 'button', class: 'primary', onclick: () => { showNotice(null); startSearch(); } }, 'Réessayer');
   let n;
-  if (kind === 'piped') {
+  if (kind === 'empty') {
+    n = h('div', { class: 'notice' }, h('h3', {}, 'Aucune prod trouvée'),
+      h('p', {}, 'YouTube n’a rien renvoyé pour cette recherche. Ça peut être passager : réessaie, ou vérifie l’orthographe du nom.'), h('div', { class: 'actions' }, retry));
+  } else if (kind === 'piped') {
     n = h('div', { class: 'notice error' }, h('h3', {}, 'Les serveurs de recherche ne répondent pas'),
       h('p', {}, 'Melofinds cherche sans clé via des serveurs gratuits (Piped). Ils sont tous injoignables en ce moment. Réessaie dans quelques minutes, ou ajoute une clé YouTube gratuite pour ne plus dépendre d’eux.'),
       h('div', { class: 'actions' }, retry, h('button', { type: 'button', class: 'ghost', onclick: openKeySettings }, 'Ajouter une clé YouTube')));
@@ -13180,12 +13268,13 @@ function nextQueries(first) {
   const lim = LIMITS();
   const done = new Set(session.done);
   if (first) return session.plan.queries.map((q) => q.q).slice(0, lim.firstQueries);
+  const missed = session.plan.queries.map((q) => q.q).slice(0, lim.firstQueries).filter((q) => !done.has(q));
   const deep = buildPlan(session.prompt, { licenses: searchPrefs.licenses, device, depth: 'approfondie' }).queries.map((q) => q.q);
   const sfx = licenseSuffix(searchPrefs.licenses) ? ` ${licenseSuffix(searchPrefs.licenses)}` : '';
   const variants = [];
-  for (const a of session.plan.artists) variants.push(`${a.name} type beat 2026${sfx}`, `${a.name} type beat hard${sfx}`, `${a.name} type beat melodic${sfx}`);
-  for (const g of session.plan.genres) variants.push(`${GENRE_BY_ID[g.id]?.query || g.label.toLowerCase()} type beat 2026${sfx}`);
-  return [...deep, ...variants].filter((q) => !done.has(q)).slice(0, lim.moreQueries);
+  for (const a of session.plan.artists) variants.push(`${a.name} type beat ${recentYear()}${sfx}`, `${a.name} type beat hard${sfx}`, `${a.name} type beat melodic${sfx}`);
+  for (const g of session.plan.genres) variants.push(`${GENRE_BY_ID[g.id]?.query || g.label.toLowerCase()} type beat ${recentYear()}${sfx}`);
+  return [...new Set([...missed, ...deep, ...variants])].filter((q) => !done.has(q)).slice(0, lim.moreQueries);
 }
 
 $('#searchForm').addEventListener('submit', (e) => { e.preventDefault(); startSearch(); });
@@ -13204,6 +13293,7 @@ function startSearch() {
   session = { prompt, plan, done: [], items: new Map(), at: new Date().toISOString() };
   beforeChannel = null;
   if (($('#sort').value === 'recent' && searchPrefs.sort !== 'recent') || $('#sort').value === 'ajout') $('#sort').value = searchPrefs.sort || 'licence';
+  $('#findInput').value = '';  // le mot filtré dans la recherche d'avant cacherait celle-ci
   renderChannelBar();
   rendered = new Set();
   $('#grid').replaceChildren();
@@ -13320,6 +13410,8 @@ async function runSearch(first) {
     setStatus(partialN
       ? `${all.length} prods · ${partialN} avec seulement le début de la description (YouTube bloque la suite)`
       : `${all.length} prods · ${all.length - unread} descriptions lues et vérifiées${unread ? ` · ${unread} illisibles` : ''}`, 1, true);
+    if (session.lost) toast(`${session.lost} recherche${session.lost > 1 ? 's' : ''} sans réponse de YouTube : il manque des prods`, { label: 'Réessayer', run: () => runSearch(false), ms: 9000 });
+    session.lost = 0;
     saveSession();
     if (!session.channel) updateHistory();
     renderChannelBar();
@@ -13524,6 +13616,7 @@ function findTerms() { const t = $('#findInput').value.trim(); return t ? parseT
 function sortRows(rows, how) {
   const rank = { ffp: 0, upto: 1, fnp: 2, paid: 3, unknown: 4 };
   const unreadPenalty = (r) => (r._item.status === 'unread' ? 1 : 0);
+  const licRank = (r) => (r.license.titleOnly ? 1.5 : rank[r.license.category]);
   if (how === 'ratio') {
     // Les vidéos à moins de 300 vues passent après : leur ratio ne veut pas dire grand-chose.
     const key = (r) => { const x = ratioOf(r._item); const v = r._item.viewCount ?? parseCount(r._item.views) ?? 0; return x == null ? -2 : v < 300 ? -1 + x / 1000 : x; };
@@ -13548,7 +13641,7 @@ function sortRows(rows, how) {
     return [...rows].sort((a, b) => v(b) - v(a) || b.score - a.score);
   }
   if (how === 'licence') {
-    return [...rows].sort((a, b) => unreadPenalty(a) - unreadPenalty(b) || rank[a.license.category] - rank[b.license.category]
+    return [...rows].sort((a, b) => (a.onTopic === false) - (b.onTopic === false) || unreadPenalty(a) - unreadPenalty(b) || licRank(a) - licRank(b)
       || (a.license.category === 'upto' ? (b.license.limit || 0) - (a.license.limit || 0) : 0) || b.score - a.score);
   }
   return sortResults(rows, how);
@@ -13577,8 +13670,12 @@ function renderResults() {
   });
   const text = $('#findInput').value.trim();
   const bpm = ch ? null : searchPrefs.bpm;
-  const filtered = filterResults(rows.map((r) => ({ ...r, isBeat: true })), {
-    licenses: lics.length ? lics : LIC_ORDER,
+  // « FFP ? à vérifier » (le titre le dit, YouTube cache la fin de la description) : montrée avec
+  // les free for profit, après les sûres ; sinon une recherche entière peut disparaître
+  const wanted = lics.length ? lics : LIC_ORDER;
+  const maybe = (r) => r.license.titleOnly && wanted.includes('ffp') && !(searchPrefs.verifiedOnly && !ch);
+  const filtered = filterResults(rows.filter((r) => wanted.includes(r.license.category) || maybe(r)).map((r) => ({ ...r, isBeat: true })), {
+    licenses: LIC_ORDER,
     text,
     bpm: bpm ? { enabled: true, min: bpm.min, max: bpm.max, requireBpm: false } : undefined,
   });
@@ -13601,12 +13698,30 @@ function renderResults() {
     return card;
   });
   if (!cards.length && !skels.length && rows.length) {
-    grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column: 1 / -1' }, h('h3', {}, 'Rien avec ces filtres'), h('p', {}, 'Active d’autres licences au-dessus, ou retire le filtre texte / BPM.')));
+    const on = [text ? `le mot « ${text} »` : null, bpm ? `le BPM (${bpm.min || '…'}–${bpm.max || '…'})` : null, minDur ? `la durée (${fmtTime(minDur)}+)` : null,
+      searchPrefs.verifiedOnly && !ch ? '« vérifiées »' : null, rows.some((r) => !wanted.includes(r.license.category) && !maybe(r)) ? 'les licences' : null].filter(Boolean);
+    grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column: 1 / -1' }, h('h3', {}, `${rows.length} prod${rows.length > 1 ? 's' : ''} trouvée${rows.length > 1 ? 's' : ''}, mais cachée${rows.length > 1 ? 's' : ''} par tes filtres`),
+      on.length ? h('p', {}, `Filtres en cause : ${on.join(', ')}.`) : null,
+      h('div', { class: 'actions', style: 'justify-content:center' }, h('button', { type: 'button', class: 'primary', onclick: clearFilters }, 'Tout afficher'))));
     return;
   }
   grid.replaceChildren(...cards, ...skels);
 }
 
+// Enlève les filtres (texte, BPM, durée, vérifiées), puis les licences si ça ne suffit pas
+function clearFilters() {
+  $('#findInput').value = '';
+  Object.assign(searchPrefs, { bpm: null, minDur: null, verifiedOnly: false });
+  if ($('#sort').value.startsWith('bpm')) { $('#sort').value = 'licence'; searchPrefs.sort = 'licence'; }
+  $('#bpmPop').hidden = true; $('#durPop').hidden = true;
+  syncBpmPill(); syncDurPill(); syncVerifiedPill();
+  renderResults();
+  if (!$('#grid').querySelector(':scope > :not(.empty)')) {
+    if (session?.channel) session.channel.lics = LIC_ORDER.slice(); else searchPrefs.licenses = LIC_ORDER.slice();
+    renderResults();
+  }
+  local.set('searchPrefs', searchPrefs);
+}
 function syncVerifiedPill() {
   $('#verifiedPill').classList.toggle('on', !!searchPrefs.verifiedOnly);
   $('#verifiedPill').setAttribute('aria-pressed', String(!!searchPrefs.verifiedOnly));
@@ -24922,7 +25037,7 @@ async function trainSearch(q) {
     }
     return found;
   }
-  const { body } = await pipedGet(`/search?q=${encodeURIComponent(q)}&filter=videos`);
+  const { body } = await pipedGet(`/search?q=${encodeURIComponent(q)}&filter=videos`, { good: pipedHasVideos });
   for (const it of body?.items || []) {
     const id = pipedId(it);
     if (!id || it.type !== 'stream' || it.isShort) continue;
